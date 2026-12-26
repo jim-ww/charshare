@@ -3,13 +3,13 @@
 package api
 
 import (
-	"encoding/json/jsontext"
-	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sync"
 
 	"charshare/core/card"
+	"charshare/core/data"
 	"charshare/core/identity"
 	"charshare/core/jsonx"
 	"charshare/core/share"
@@ -29,16 +29,6 @@ type exportBackupInput struct {
 	Profile *identity.ProfileFields `json:"profile"`
 }
 
-type setInput struct {
-	Key   string         `json:"key"`
-	Value jsontext.Value `json:"value"`
-}
-
-type changePassphraseInput struct {
-	Current string `json:"current"`
-	Next    string `json:"next"`
-}
-
 type nothing struct{}
 
 // Core runs operations on one data store.
@@ -48,7 +38,8 @@ type Core struct {
 	kdf        vault.KDF
 
 	mu    sync.Mutex
-	vault *vault.Vault
+	vault *vault.Vault // nil until opened
+	data  *data.Data
 }
 
 // New returns a core that calls openStore when data is first needed, and
@@ -67,32 +58,9 @@ func New(openStore func() (store.Store, error), kdf vault.KDF) *Core {
 		"identity.parseBackup": wrap(identity.ParseBackup),
 		"share.encode":         wrap(share.Encode),
 		"share.decode":         wrap(share.Decode),
-		"storage.status": withVault(c, func(v *vault.Vault, _ nothing) (vault.Status, error) {
-			return v.Status()
-		}),
-		// Returns null if the key doesn't exist.
-		"storage.get": withVault(c, func(v *vault.Vault, key string) (jsontext.Value, error) {
-			var value jsontext.Value
-			_, err := v.Get(key, &value)
-			return value, err
-		}),
-		"storage.set": withVault(c, func(v *vault.Vault, in setInput) (nothing, error) {
-			if len(in.Value) == 0 {
-				return nothing{}, errors.New("no value to save")
-			}
-			return nothing{}, v.Set(in.Key, in.Value)
-		}),
-		"storage.delete":  withVault(c, func(v *vault.Vault, key string) (nothing, error) { return nothing{}, v.Delete(key) }),
-		"storage.unlock":  withVault(c, func(v *vault.Vault, passphrase string) (nothing, error) { return nothing{}, v.Unlock(passphrase) }),
-		"storage.encrypt": withVault(c, func(v *vault.Vault, passphrase string) (nothing, error) { return nothing{}, v.Enable(passphrase) }),
-		"storage.decrypt": withVault(c, func(v *vault.Vault, passphrase string) (nothing, error) { return nothing{}, v.Disable(passphrase) }),
-		"storage.changePassphrase": withVault(c, func(v *vault.Vault, in changePassphraseInput) (nothing, error) {
-			return nothing{}, v.ChangePassphrase(in.Current, in.Next)
-		}),
-		"storage.import": withVault(c, func(v *vault.Vault, documents map[string]jsontext.Value) (nothing, error) {
-			return nothing{}, v.Import(documents)
-		}),
 	}
+	maps.Copy(c.operations, c.storageOperations())
+	maps.Copy(c.operations, c.dataOperations())
 	return c
 }
 
@@ -110,36 +78,25 @@ func (c *Core) Call(name string, input []byte) (output []byte, err error) {
 	return op(input)
 }
 
-func (c *Core) openVault() (*vault.Vault, error) {
+func (c *Core) open() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.vault != nil {
-		return c.vault, nil
+		return nil
 	}
 	s, err := c.openStore()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	v, err := vault.Open(s, c.kdf)
 	if err != nil {
 		if closer, ok := s.(io.Closer); ok {
 			closer.Close()
 		}
-		return nil, err
+		return err
 	}
-	c.vault = v
-	return v, nil
-}
-
-func withVault[In, Out any](c *Core, f func(*vault.Vault, In) (Out, error)) operation {
-	return wrap(func(in In) (Out, error) {
-		v, err := c.openVault()
-		if err != nil {
-			var none Out
-			return none, err
-		}
-		return f(v, in)
-	})
+	c.vault, c.data = v, data.New(v)
+	return nil
 }
 
 func wrap[In, Out any](f func(In) (Out, error)) operation {

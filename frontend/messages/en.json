@@ -331,6 +331,7 @@
 	"core_load_failed": "Couldn't load a required part of the app. Check your connection and try again.",
 	"core_retry": "Retry",
 	"storage_save_failed": "Couldn't save your changes: {message}",
+	"chats_damaged": "{count} saved chat(s) can't be read, so they aren't shown. They haven't been deleted.",
 	"storage_open_failed": "Couldn't open your saved data: {message}",
 	"shared_chat_not_found": "This link doesn't contain a valid shared conversation.",
 	"shared_chat_you": "You",

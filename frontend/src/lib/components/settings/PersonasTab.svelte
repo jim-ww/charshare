@@ -83,7 +83,7 @@
 		const file = input.files?.[0];
 		if (!file) return;
 		try {
-			const draft = importPersonaDraft(await file.text());
+			const draft = await importPersonaDraft(await file.text());
 			await createPersona(draft);
 		} catch (err) {
 			error = m.error_generic({

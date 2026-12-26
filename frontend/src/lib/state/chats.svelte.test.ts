@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { run } from '$lib/storage';
+import type { Chat } from '$lib/types';
+import { endStreaming, startStreaming } from './messageStreaming.svelte';
 import {
 	__setChatsForTests,
 	addChatBackground,
@@ -18,7 +21,9 @@ import {
 	removeChatBackground,
 	renameChat,
 	setChatActiveBackground,
-	switchBranch
+	setChatDraft,
+	switchBranch,
+	updateMessageContent
 } from './chats.svelte';
 
 beforeEach(() => {
@@ -97,7 +102,7 @@ describe('exportChat / importChat', () => {
 		const chat = await createChat('char-1', 'Test chat');
 		await addMessage(chat.id, 'user', 'hello');
 
-		const json = exportChat(chat.id);
+		const json = await exportChat(chat.id);
 		const imported = await importChat('char-2', json);
 
 		expect(imported.id).not.toBe(chat.id);
@@ -228,5 +233,45 @@ describe('message tree: branches, getActivePath, switchBranch', () => {
 		const stored = getChat(chat.id)!;
 		expect(stored.root_id).toBe(reply.id);
 		expect(getActivePath(stored).map((m) => m.id)).toEqual([reply.id]);
+	});
+});
+
+describe('changes made while another one is being saved', () => {
+	const saved = async (id: string) =>
+		(await run<{ chats: Chat[] }>('chats.list')).chats.find((chat) => chat.id === id)!;
+
+	it('keeps text typed in the meantime, and saves it', async () => {
+		const chat = await createChat('char-1', 'Test chat');
+		setChatDraft(chat.id, 'a');
+		const renamed = renameChat(chat.id, 'New name');
+		setChatDraft(chat.id, 'ab');
+		await renamed;
+		expect(getChat(chat.id)).toMatchObject({ name: 'New name', draft: 'ab' });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(await saved(chat.id)).toMatchObject({ name: 'New name', draft: 'ab' });
+		expect(getChat(chat.id)).toEqual(await saved(chat.id));
+	});
+
+	it('keeps a reply that is still streaming in', async () => {
+		const chat = await createChat('char-1', 'Test chat');
+		const reply = await addMessage(chat.id, 'character', '');
+		startStreaming(reply.id);
+		await updateMessageContent(chat.id, reply.id, 'Hel');
+		const renamed = renameChat(chat.id, 'New name');
+		await updateMessageContent(chat.id, reply.id, 'Hello');
+		await renamed;
+		expect(getChat(chat.id)!.messages[0].content).toBe('Hello');
+		await updateMessageContent(chat.id, reply.id, 'Hello!', { persist: true });
+		endStreaming(reply.id);
+		expect((await saved(chat.id)).messages[0].content).toBe('Hello!');
+	});
+
+	it('does not bring back a deleted chat', async () => {
+		const chat = await createChat('char-1', 'Test chat');
+		setChatDraft(chat.id, 'a');
+		await deleteChat(chat.id);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(getChats()).toEqual([]);
+		expect(await saved(chat.id)).toBeUndefined();
 	});
 });

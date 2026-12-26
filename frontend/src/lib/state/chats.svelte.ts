@@ -1,15 +1,22 @@
 import { browser } from '$app/environment';
 import type { Chat, ChatId, CharacterId, Message, MessageId, MessageRole, PersonaId } from '$lib/types';
-import { loadChats, saveChats } from '$lib/db/chats';
-import { getPreferences } from '$lib/state/preferences.svelte';
+import { run, save } from '$lib/storage';
 import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
+import { isMessageStreaming } from '$lib/state/messageStreaming.svelte';
+import { notify } from '$lib/state/notifications.svelte';
 import type { ImportConflictState } from '$lib/export/importConflict';
 import { m } from '$lib/paraglide/messages.js';
 
+/** Chats are local-only, never published to any relay. The Go core owns them
+ *  (see core/data/chats.go); this is a copy for the UI to show. */
 let chats = $state<Record<ChatId, Chat>>({});
 let ready = $state(false);
 let initPromise: Promise<void> | null = null;
-let persistenceEnabled = true;
+
+/** Changes shown already but not saved yet, as they come with every keystroke. */
+const unsaved = new Map<ChatId, Partial<Chat>>();
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+const SAVE_DELAY_MS = 400;
 
 export function getChats(): Chat[] {
 	return Object.values(chats);
@@ -34,33 +41,50 @@ export function chatLastMessageAt(chat: Chat): number {
 
 export function initChats(): Promise<void> {
 	if (!browser) return Promise.resolve();
-	if (!initPromise) {
-		initPromise = (async () => {
-			const loaded = await loadChats();
-			// migrate chats saved before `draft`/`image_index`/backgrounds existed
-			for (const chat of Object.values(loaded)) {
-				if (chat.draft === undefined) chat.draft = '';
-				if (chat.image_index === undefined) chat.image_index = 0;
-				if (chat.persona_id === undefined) chat.persona_id = null;
-				if (chat.backgrounds === undefined) chat.backgrounds = [];
-				if (chat.active_background === undefined) chat.active_background = null;
-				if (chat.tts_provider === undefined) chat.tts_provider = { provider: 'local' };
-				if (chat.tts_voice_id === undefined) chat.tts_voice_id = 'f1';
-				if (chat.tts_pitch === undefined) chat.tts_pitch = 1;
-				if (chat.tts_speed === undefined) chat.tts_speed = 1;
-				if (chat.editing_message_id === undefined) chat.editing_message_id = null;
-				if (chat.editing_draft === undefined) chat.editing_draft = '';
-			}
-			chats = loaded;
-			ready = true;
-		})();
-	}
+	initPromise ??= (async () => {
+		const { chats: list, damaged } = await run<{ chats: Chat[]; damaged: ChatId[] }>('chats.list');
+		chats = Object.fromEntries(list.map((chat) => [chat.id, chat]));
+		if (damaged.length > 0) notify(m.chats_damaged({ count: damaged.length }), { kind: 'warning', duration: 0 });
+		ready = true;
+	})();
 	return initPromise;
 }
 
-async function persist(): Promise<void> {
-	if (!persistenceEnabled) return;
-	await saveChats($state.snapshot(chats));
+/** Shows a chat returned by the core, except for what is newer here. */
+function show(chat: Chat): Chat {
+	const local = new Map(chats[chat.id]?.messages.map((message) => [message.id, message]));
+	const messages = chat.messages.map((message) =>
+		isMessageStreaming(message.id) ? (local.get(message.id) ?? message) : message
+	);
+	chats = { ...chats, [chat.id]: { ...chat, messages, ...unsaved.get(chat.id) } };
+	return chats[chat.id];
+}
+
+async function change(operation: string, input: unknown): Promise<Chat> {
+	return show(await save<Chat>(`chats.${operation}`, input));
+}
+
+async function update(id: ChatId, fields: Partial<Chat>): Promise<void> {
+	await change('update', { id, fields });
+}
+
+function updateSoon(id: ChatId, fields: Partial<Chat>): void {
+	chats = { ...chats, [id]: { ...chats[id], ...fields } };
+	unsaved.set(id, { ...unsaved.get(id), ...fields });
+	clearTimeout(saveTimer);
+	saveTimer = setTimeout(saveUnsaved, SAVE_DELAY_MS);
+}
+
+function saveUnsaved(): void {
+	for (const [id, fields] of unsaved) {
+		const done = () => {
+			if (unsaved.get(id) === fields) unsaved.delete(id);
+		};
+		save<Chat>('chats.update', { id, fields }).then((chat) => {
+			done();
+			show(chat);
+		}, done);
+	}
 }
 
 export async function createChat(
@@ -68,281 +92,125 @@ export async function createChat(
 	name: string,
 	personaId: PersonaId | null = null
 ): Promise<Chat> {
-	const defaultBackground = getPreferences().defaultBackground.trim();
-	const chat: Chat = {
-		id: crypto.randomUUID(),
-		character_id: characterId,
-		persona_id: personaId,
-		name,
-		messages: [],
-		root_id: null,
-		active_child: {},
-		created_at: Date.now(),
-		draft: '',
-		image_index: 0,
-		backgrounds: defaultBackground ? [defaultBackground] : [],
-		active_background: defaultBackground || null,
-		tts_provider: { provider: 'local' },
-		tts_voice_id: 'f1',
-		tts_pitch: 1,
-		tts_speed: 1,
-		editing_message_id: null,
-		editing_draft: ''
-	};
-	chats = { ...chats, [chat.id]: chat };
-	await persist();
-	return chat;
+	return change('create', { characterId, name, personaId });
 }
 
 export async function renameChat(id: ChatId, name: string): Promise<void> {
-	const chat = chats[id];
-	if (!chat) throw new Error('Chat not found.');
-	chats = { ...chats, [id]: { ...chat, name } };
-	await persist();
+	await update(id, { name });
 }
 
-/** Re-points a chat at a different character — recovery path for when the
- *  original character can no longer be loaded (deleted upstream, relay
- *  unreachable, etc.), letting the chat history survive by attaching it to a
- *  replacement instead of being stuck unusable forever. */
+/** Re-points a chat at a different character, for when the original can no
+ *  longer be loaded. */
 export async function setChatCharacter(id: ChatId, characterId: CharacterId): Promise<void> {
-	const chat = chats[id];
-	if (!chat) throw new Error('Chat not found.');
-	chats = { ...chats, [id]: { ...chat, character_id: characterId } };
-	await persist();
+	await update(id, { character_id: characterId });
 }
 
-// Shared by setChatDraft and setChatImageIndex — both debounce into the same
-// full-snapshot persist(), so one pending timer covers whichever fired last.
-let draftPersistTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** Persists the composer's unsent text so it survives a page reload/close.
- *  Called on every keystroke — updates in-memory state immediately but
- *  debounces the IndexedDB write so typing doesn't hit disk on every
- *  character. */
+/** Keeps the composer's unsent text across reloads. */
 export function setChatDraft(id: ChatId, draft: string): void {
-	const chat = chats[id];
-	if (!chat || chat.draft === draft) return;
-	chats = { ...chats, [id]: { ...chat, draft } };
-	if (draftPersistTimer) clearTimeout(draftPersistTimer);
-	draftPersistTimer = setTimeout(() => {
-		draftPersistTimer = null;
-		void persist();
-	}, 400);
+	if (chats[id] && chats[id].draft !== draft) updateSoon(id, { draft });
 }
 
-/** Persists the character image viewer's selected index, debounced like
- *  setChatDraft (arrow-key navigation can fire rapidly). The caller is
- *  responsible for clamping against the current image count — this just
- *  stores whatever index it's given. */
+/** The caller clamps the index to the current image count. */
 export function setChatImageIndex(id: ChatId, imageIndex: number): void {
-	const chat = chats[id];
-	if (!chat || chat.image_index === imageIndex) return;
-	chats = { ...chats, [id]: { ...chat, image_index: imageIndex } };
-	if (draftPersistTimer) clearTimeout(draftPersistTimer);
-	draftPersistTimer = setTimeout(() => {
-		draftPersistTimer = null;
-		void persist();
-	}, 400);
+	if (chats[id] && chats[id].image_index !== imageIndex) updateSoon(id, { image_index: imageIndex });
 }
 
-/** Records which message is being edited (and seeds its draft to the
- *  message's current content), or clears it when `messageId` is null —
- *  a discrete state transition, persisted immediately rather than
- *  debounced like the draft text itself. */
+/** Records which message is being edited, or none. */
 export async function setChatEditingMessage(
 	id: ChatId,
 	messageId: MessageId | null,
 	initialDraft = ''
 ): Promise<void> {
-	const chat = chats[id];
-	if (!chat) return;
-	chats = {
-		...chats,
-		[id]: { ...chat, editing_message_id: messageId, editing_draft: messageId ? initialDraft : '' }
-	};
-	await persist();
+	if (!chats[id]) return;
+	const { editing_draft: _, ...rest } = unsaved.get(id) ?? {};
+	unsaved.set(id, rest);
+	await update(id, { editing_message_id: messageId, editing_draft: messageId ? initialDraft : '' });
 }
 
-/** Persists the in-progress edit text, debounced like setChatDraft so
- *  every keystroke doesn't hit disk. Only meaningful while editing_message_id
- *  is set — callers shouldn't call this once editing has stopped. */
 export function setChatEditingDraft(id: ChatId, draft: string): void {
-	const chat = chats[id];
-	if (!chat || chat.editing_draft === draft) return;
-	chats = { ...chats, [id]: { ...chat, editing_draft: draft } };
-	if (draftPersistTimer) clearTimeout(draftPersistTimer);
-	draftPersistTimer = setTimeout(() => {
-		draftPersistTimer = null;
-		void persist();
-	}, 400);
+	if (chats[id] && chats[id].editing_draft !== draft) updateSoon(id, { editing_draft: draft });
 }
 
 export async function addChatBackground(id: ChatId, url: string): Promise<void> {
-	const chat = chats[id];
-	if (!chat) throw new Error('Chat not found.');
-	const trimmed = url.trim();
-	if (!trimmed || chat.backgrounds.includes(trimmed)) return;
-	chats = { ...chats, [id]: { ...chat, backgrounds: [...chat.backgrounds, trimmed] } };
-	await persist();
+	await change('addBackground', { id, url });
 }
 
-/** Removes a background from the list; if it was the active one, clears the
- *  active selection too so the chat doesn't reference a deleted url. */
 export async function removeChatBackground(id: ChatId, url: string): Promise<void> {
-	const chat = chats[id];
-	if (!chat) throw new Error('Chat not found.');
-	chats = {
-		...chats,
-		[id]: {
-			...chat,
-			backgrounds: chat.backgrounds.filter((b) => b !== url),
-			active_background: chat.active_background === url ? null : chat.active_background
-		}
-	};
-	await persist();
+	await change('removeBackground', { id, url });
 }
 
 export async function setChatActiveBackground(id: ChatId, url: string | null): Promise<void> {
-	const chat = chats[id];
-	if (!chat || chat.active_background === url) return;
-	chats = { ...chats, [id]: { ...chat, active_background: url } };
-	await persist();
+	await update(id, { active_background: url });
 }
 
 export async function setChatTtsProvider(id: ChatId, provider: Chat['tts_provider']): Promise<void> {
-	const chat = chats[id];
-	if (!chat) return;
-	chats = { ...chats, [id]: { ...chat, tts_provider: provider } };
-	await persist();
+	await update(id, { tts_provider: provider });
 }
 
 export async function setChatTtsVoice(id: ChatId, voiceId: Chat['tts_voice_id']): Promise<void> {
-	const chat = chats[id];
-	if (!chat) return;
-	chats = { ...chats, [id]: { ...chat, tts_voice_id: voiceId } };
-	await persist();
+	await update(id, { tts_voice_id: voiceId });
 }
 
 export async function setChatTtsPitch(id: ChatId, pitch: number): Promise<void> {
-	const chat = chats[id];
-	if (!chat) return;
-	chats = { ...chats, [id]: { ...chat, tts_pitch: pitch } };
-	await persist();
+	await update(id, { tts_pitch: pitch });
 }
 
 export async function setChatTtsSpeed(id: ChatId, speed: number): Promise<void> {
-	const chat = chats[id];
-	if (!chat) return;
-	chats = { ...chats, [id]: { ...chat, tts_speed: speed } };
-	await persist();
+	await update(id, { tts_speed: speed });
 }
 
 export async function deleteChat(id: ChatId): Promise<void> {
+	unsaved.delete(id);
+	await save('chats.delete', id);
 	const { [id]: _removed, ...rest } = chats;
 	chats = rest;
-	await persist();
 }
 
-/** Wipes every chat on this device — the DataTab "danger zone" action. */
 export async function deleteAllChats(): Promise<void> {
+	unsaved.clear();
+	await save('chats.deleteAll');
 	chats = {};
-	await persist();
 }
 
-/** Serializes a chat for the "Export" action — plain JSON so it round-trips
- *  through importChat (see below). */
-export function exportChat(id: ChatId): string {
-	const chat = chats[id];
-	if (!chat) throw new Error('Chat not found.');
-	return JSON.stringify(chat, null, 2);
+export function exportChat(id: ChatId): Promise<string> {
+	return run('chats.export', id);
 }
 
-/** Imports a previously-exported chat JSON for a given character, assigning a
- *  fresh id/created_at rather than reusing the export's (avoids collisions
- *  and lets the same export be imported more than once). */
+/** Adds a previously exported chat as a new one. */
 export async function importChat(
 	characterId: CharacterId,
 	json: string,
 	personaId: PersonaId | null = null
 ): Promise<Chat> {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(json);
-	} catch {
-		throw new Error('Not valid JSON.');
-	}
-	if (
-		typeof parsed !== 'object' ||
-		parsed === null ||
-		!Array.isArray((parsed as Chat).messages) ||
-		typeof (parsed as Chat).name !== 'string'
-	) {
-		throw new Error('Not a valid chat export.');
-	}
-	const source = parsed as Chat;
-	const chat: Chat = {
-		id: crypto.randomUUID(),
-		character_id: characterId,
-		persona_id: personaId,
-		name: source.name,
-		messages: source.messages,
-		root_id: source.root_id ?? null,
-		active_child: source.active_child ?? {},
-		created_at: Date.now(),
-		draft: '',
-		image_index: 0,
-		backgrounds: [],
-		active_background: null,
-		tts_provider: source.tts_provider ?? { provider: 'local' },
-		tts_voice_id: source.tts_voice_id ?? 'f1',
-		tts_pitch: source.tts_pitch ?? 1,
-		tts_speed: source.tts_speed ?? 1,
-		// Not carried from the export, same as `draft` above — an in-progress
-		// edit is ephemeral device-side UI state, not something that makes
-		// sense to hand to whoever imports this chat.
-		editing_message_id: null,
-		editing_draft: ''
-	};
-	chats = { ...chats, [chat.id]: chat };
-	await persist();
-	return chat;
+	return show(await run<Chat>('chats.import', { characterId, json, personaId }));
 }
 
-/** Restores a chat from a full data backup, preserving its original id
- *  (unlike importChat, which is for importing a single shared chat and
- *  deliberately mints a new id). Used by dataExport.ts's bulk "chats"
- *  category import, so re-restoring the same backup merges instead of
- *  piling up duplicate copies every time.
- *
- *  Chats have no version field, so an id collision with different content is
- *  resolved by asking the user which to keep. */
+/** Restores a chat from a data backup under its original id, asking the user
+ *  if a different chat with that id exists. */
 export async function restoreChat(
 	chat: Chat,
 	options: { conflict?: ImportConflictState } = {}
 ): Promise<'added' | 'updated' | 'skipped'> {
-	const existing = chats[chat.id];
-	if (!existing) {
-		chats = { ...chats, [chat.id]: chat };
-		await persist();
-		return 'added';
-	}
-	if (JSON.stringify(existing) === JSON.stringify(chat)) return 'skipped';
-
-	if (!options.conflict?.replaceAll) {
-		const result = await confirmDialogWithExtra({
+	type Result = 'added' | 'updated' | 'skipped' | 'conflict';
+	const restore = (replace: boolean) => run<Result>('chats.restore', { item: chat, replace });
+	let result = await restore(options.conflict?.replaceAll ?? false);
+	if (result === 'conflict') {
+		const choice = await confirmDialogWithExtra({
 			title: m.import_conflict_title(),
-			message: m.chats_restore_conflict_message({ name: existing.name }),
+			message: m.chats_restore_conflict_message({ name: chats[chat.id]?.name ?? chat.name }),
 			confirmLabel: m.import_conflict_replace(),
 			extraLabel: m.import_conflict_replace_all()
 		});
-		if (result === 'cancel') return 'skipped';
-		if (result === 'extra' && options.conflict) options.conflict.replaceAll = true;
+		if (choice === 'cancel') return 'skipped';
+		if (choice === 'extra' && options.conflict) options.conflict.replaceAll = true;
+		result = await restore(true);
 	}
-
-	chats = { ...chats, [chat.id]: chat };
-	await persist();
-	return 'updated';
+	if (result === 'conflict') return 'skipped';
+	if (result !== 'skipped') {
+		unsaved.delete(chat.id);
+		await update(chat.id, {}); // read it back with missing fields filled in
+	}
+	return result;
 }
 
 /** Walks the chat's active_child pointers from root_id to the leaf,
@@ -363,13 +231,6 @@ export function getActivePath(chat: Chat): Message[] {
 	return path;
 }
 
-/** Id of the last message on the active path — where a newly-appended
- *  message attaches by default (see addMessage). */
-function activeLeafId(chat: Chat): MessageId | null {
-	const path = getActivePath(chat);
-	return path.length > 0 ? path[path.length - 1].id : null;
-}
-
 /** All messages sharing the same parent as the given one, oldest first —
  *  the alternate "routes" at that point in the tree, including the message
  *  itself. A message regenerated only once returns just itself. */
@@ -381,127 +242,59 @@ export function getSiblings(chat: Chat, messageId: MessageId): Message[] {
 		.sort((a, b) => a.created_at - b.created_at);
 }
 
-/** Makes `messageId` the active branch at its position in the tree — either
- *  a new root, or the active_child of its parent. */
+/** Makes `messageId` the active branch at its position in the tree. */
 export async function switchBranch(chatId: ChatId, messageId: MessageId): Promise<void> {
-	updateChat(chatId, (chat) => {
-		const message = chat.messages.find((m) => m.id === messageId);
-		if (!message) return chat;
-		if (message.parent_id === null) {
-			return { ...chat, root_id: messageId };
-		}
-		return { ...chat, active_child: { ...chat.active_child, [message.parent_id]: messageId } };
-	});
-	await persist();
+	await change('switchBranch', { chatId, messageId });
 }
 
-function updateChat(id: ChatId, update: (chat: Chat) => Chat): void {
-	const chat = chats[id];
-	if (!chat) throw new Error('Chat not found.');
-	chats = { ...chats, [id]: update(chat) };
-}
-
-/** Appends a new message, attached under `parentId` — or, if omitted, under
- *  the current active leaf (the normal case: continuing the visible
- *  conversation). Passing an earlier message's id as `parentId` instead adds
- *  a sibling branch there and switches the active path to it (see
- *  regenerateMessage and editMessage) without touching the old branch, which
- *  stays in `messages` and can be switched back to. */
+/** Appends a message to the visible conversation, or, given a `parentId`, adds
+ *  an alternative branch there and switches to it. */
 export async function addMessage(
 	chatId: ChatId,
 	role: MessageRole,
 	content: string,
 	parentId?: MessageId | null
 ): Promise<Message> {
-	const chat = chats[chatId];
-	if (!chat) throw new Error('Chat not found.');
-	const parent = parentId !== undefined ? parentId : activeLeafId(chat);
-	const now = Date.now();
-	const message: Message = {
-		id: crypto.randomUUID(),
-		parent_id: parent,
-		role,
-		content,
-		created_at: now,
-		updated_at: now
-	};
-	updateChat(chatId, (chat) => ({
-		...chat,
-		messages: [...chat.messages, message],
-		root_id: parent === null ? message.id : chat.root_id,
-		active_child: parent === null ? chat.active_child : { ...chat.active_child, [parent]: message.id }
-	}));
-	await persist();
+	const { chat, message } = await save<{ chat: Chat; message: Message }>('chats.addMessage', {
+		chatId, role, content, parentId: parentId === null ? '' : parentId
+	});
+	show(chat);
 	return message;
 }
 
-/** Rewrites a message's content in place, without creating a new node —
- *  used while a streamed reply is still arriving. Persistence is skipped by
- *  default since this fires on every chunk; pass persist: true for the final
- *  write once the stream ends. */
+/** Rewrites a message in place. Only saved with `persist`, as this runs on
+ *  every chunk of a streamed reply. */
 export async function updateMessageContent(
 	chatId: ChatId,
 	messageId: MessageId,
 	content: string,
 	opts: { persist?: boolean } = {}
 ): Promise<void> {
-	updateChat(chatId, (chat) => ({
-		...chat,
-		messages: chat.messages.map((m) => (m.id === messageId ? { ...m, content, updated_at: Date.now() } : m))
-	}));
-	if (opts.persist) await persist();
-}
-
-/** Edits a message by adding a sibling branch under the same parent and
- *  switching to it — the same tree-branching mechanism regenerateMessage
- *  uses, so edits and regenerations show up as one unified set of branches
- *  rather than two separate mechanisms. No-ops if the content didn't
- *  actually change. */
-export async function editMessage(chatId: ChatId, messageId: MessageId, content: string): Promise<Message | undefined> {
 	const chat = chats[chatId];
 	if (!chat) throw new Error('Chat not found.');
-	const message = chat.messages.find((m) => m.id === messageId);
-	if (!message || message.content === content) return undefined;
-	return addMessage(chatId, message.role, content, message.parent_id);
+	const messages = chat.messages.map((m) => (m.id === messageId ? { ...m, content, updated_at: Date.now() } : m));
+	chats = { ...chats, [chatId]: { ...chat, messages } };
+	if (opts.persist) await change('setMessage', { chatId, messageId, content });
 }
 
-/** Deletes a single message, splicing it out of the tree — its children are
- *  reparented onto its own parent rather than deleted with it, so removing
- *  one message doesn't wipe out everything built on top of it. Fixes up
- *  root_id/active_child so the tree stays consistent: if the deleted message
- *  was on the active path, its own active child (if any) takes its place;
- *  otherwise the parent falls back to being a leaf, or another root is
- *  picked if the root itself was deleted. */
-export async function deleteMessage(chatId: ChatId, messageId: MessageId): Promise<void> {
-	updateChat(chatId, (chat) => {
-		const target = chat.messages.find((m) => m.id === messageId);
-		if (!target) return chat;
-
-		const messages = chat.messages
-			.filter((m) => m.id !== messageId)
-			.map((m) => (m.parent_id === messageId ? { ...m, parent_id: target.parent_id } : m));
-
-		const activeChildOfTarget = chat.active_child[messageId];
-		const active_child = { ...chat.active_child };
-		delete active_child[messageId];
-		if (target.parent_id !== null && active_child[target.parent_id] === messageId) {
-			if (activeChildOfTarget !== undefined) active_child[target.parent_id] = activeChildOfTarget;
-			else delete active_child[target.parent_id];
-		}
-
-		let root_id = chat.root_id;
-		if (root_id === messageId) {
-			root_id = activeChildOfTarget ?? messages.find((m) => m.parent_id === null)?.id ?? null;
-		}
-		return { ...chat, messages, active_child, root_id };
+/** Adds the new text as an alternative branch and switches to it. Returns
+ *  nothing if the text didn't change. */
+export async function editMessage(chatId: ChatId, messageId: MessageId, content: string): Promise<Message | undefined> {
+	const { chat, message } = await save<{ chat: Chat; message: Message | null }>('chats.editMessage', {
+		chatId, messageId, content
 	});
-	await persist();
+	show(chat);
+	return message ?? undefined;
 }
 
-/** Test-only escape hatch: bypasses IndexedDB persistence (unavailable
- *  under plain Node/vitest), mirroring __setPoolForTests/__setKeyringForTests. */
+/** Deletes a single message, keeping its replies. */
+export async function deleteMessage(chatId: ChatId, messageId: MessageId): Promise<void> {
+	await change('deleteMessage', { chatId, messageId });
+}
+
 export function __setChatsForTests(next: Record<ChatId, Chat>): void {
 	chats = next;
 	ready = true;
-	persistenceEnabled = false;
+	unsaved.clear();
+	void run('storage.set', { key: 'charshare:chats', value: next });
 }

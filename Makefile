@@ -8,6 +8,7 @@ wasm:
 	GOFLAGS= CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o $(CORE_WASM_DIR)/core.wasm ./cmd/core-wasm
 	gzip -9 -n -f $(CORE_WASM_DIR)/core.wasm
 	{ echo '// @ts-nocheck'; cat "$$(go env GOROOT)/lib/wasm/wasm_exec.js"; } > $(CORE_WASM_DIR)/wasm_exec.js
+	GOFLAGS= CGO_ENABLED=0 go run ./cmd/core-defaults > $(CORE_WASM_DIR)/defaults.json
 
 dev:
 	nix develop -c $(MAKE) wasm

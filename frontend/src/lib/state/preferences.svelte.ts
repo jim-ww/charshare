@@ -1,160 +1,16 @@
 import { browser } from "$app/environment";
-import { get, set } from "$lib/storage";
-import type {
-	HuggingFaceProviderConfig,
-	OllamaProviderConfig,
-	OpenAiCompatibleProviderConfig,
-	OpenRouterProviderConfig,
-	Preferences,
-	ProviderConfig,
-} from "$lib/types";
-import { DEFAULT_NOSTR_RELAYS } from "$lib/nostr/relays";
+import defaults from "$lib/core/gen/defaults.json";
+import { run, save } from "$lib/storage";
+import type { Preferences, ProviderConfig } from "$lib/types";
 
-const STORAGE_KEY = "charshare:preferences";
+/** Shown until the saved preferences are loaded. */
+export const DEFAULT_PREFERENCES = defaults as unknown as Preferences;
 
-/** Defaults used both for initial preferences and when the user switches
- *  provider in Settings, so each provider's fields start from something sane. */
-export const DEFAULT_OPENROUTER_CONFIG: OpenRouterProviderConfig = {
-	provider: "openrouter",
-	apiKey: "",
-	model: "openrouter/free", //"tencent/hy3:free",
-	temperature: 1,
-	max_tokens: 512,
-	context_size: 8192,
-	top_k: 0,
-	top_p: 1,
-	min_p: 0,
-	repetition_penalty: 1,
-	frequency_penalty: 0,
-	forbidden_words: [],
-	disable_thinking: true,
-	request_timeout_seconds: 120,
-	tosAgreed: false,
-};
-
-export const DEFAULT_OLLAMA_CONFIG: OllamaProviderConfig = {
-	provider: "ollama",
-	baseUrl: "http://localhost:11434",
-	model: "hf.co/bartowski/L3-8B-Stheno-v3.2-GGUF:Q4_K_M",
-	temperature: 1.15, // 0.8
-	max_tokens: 512,
-	context_size: 4096, // 8192,
-	top_k: 50, // 40
-	top_p: 0.9,
-	min_p: 0.075, // 0
-	repetition_penalty: 1.1, // 1
-	frequency_penalty: 0,
-	forbidden_words: [],
-	disable_thinking: true,
-	request_timeout_seconds: 120,
-	// Ollama talks to a server the user runs themselves — no third-party ToS to agree to.
-	tosAgreed: true,
-	keep_alive_minutes: 10,
-};
-
-export const DEFAULT_HUGGINGFACE_CONFIG: HuggingFaceProviderConfig = {
-	provider: "huggingface",
-	apiKey: "",
-	model: "Sao10K/L3-8B-Stheno-v3.2",
-	temperature: 1,
-	max_tokens: 512,
-	context_size: 8192,
-	top_k: 0,
-	top_p: 1,
-	min_p: 0,
-	repetition_penalty: 1,
-	frequency_penalty: 0,
-	forbidden_words: [],
-	disable_thinking: true,
-	request_timeout_seconds: 120,
-	tosAgreed: false,
-};
-
-export const DEFAULT_OPENAI_COMPATIBLE_CONFIG: OpenAiCompatibleProviderConfig =
-	{
-		provider: "openai_compatible",
-		baseUrl: "",
-		apiKey: "",
-		model: "",
-		temperature: 1,
-		max_tokens: 512,
-		context_size: 8192,
-		top_k: 0,
-		top_p: 1,
-		min_p: 0,
-		repetition_penalty: 1,
-		frequency_penalty: 0,
-		forbidden_words: [],
-		disable_thinking: true,
-		request_timeout_seconds: 120,
-		tosAgreed: false,
-	};
-
-export const DEFAULT_PREFERENCES: Preferences = {
-	nostrRelays: DEFAULT_NOSTR_RELAYS,
-	theme: "dracula", // best: dark forest halloween dracula night coffee dim sunset
-	blockedTags: [],
-	blockedAuthors: [],
-	hiddenCharacterIds: [],
-	hiddenCommentIds: [],
-	personaSelections: {},
-	defaultBackground: "",
-	chatOpacity: 100,
-	showNsfw: false,
-	whisperConsentGiven: false,
-	whisperModelSize: "tiny",
-	micSilenceTimeoutMs: 1500,
-	ttsConsentGiven: false,
-	voicevoxBaseUrl: "http://localhost:50021",
-	autoReadAloud: false,
-	disableSlideshows: false,
-	provider: DEFAULT_OLLAMA_CONFIG,
-	providerConfigs: {
-		openrouter: DEFAULT_OPENROUTER_CONFIG,
-		ollama: DEFAULT_OLLAMA_CONFIG,
-		huggingface: DEFAULT_HUGGINGFACE_CONFIG,
-		openai_compatible: DEFAULT_OPENAI_COMPATIBLE_CONFIG,
-	},
-};
-
-/** The "nerdy" fields grouped under the Advanced collapse in Settings. Model
- *  and disable_thinking are deliberately excluded — they stay top-level. */
-const ADVANCED_DEFAULT_KEYS = [
-	"temperature",
-	"max_tokens",
-	"context_size",
-	"top_k",
-	"top_p",
-	"min_p",
-	"repetition_penalty",
-	"frequency_penalty",
-	"forbidden_words",
-	"request_timeout_seconds",
-] as const satisfies (keyof OpenRouterProviderConfig)[];
-
+/** The Go core owns preferences (see core/data/preferences.go); this is a copy
+ *  for the UI to show. */
 let preferences = $state<Preferences>(DEFAULT_PREFERENCES);
 let ready = $state(false);
 let initPromise: Promise<void> | null = null;
-
-/** Backfills `tosAgreed` on configs saved before the field existed. Ollama
- *  talks to a server the user runs themselves, so it never needed agreement.
- *  Also backfills fields added later that only apply to one provider
- *  (min_p to every provider, keep_alive_minutes to Ollama only). */
-function withTosAgreed<T extends ProviderConfig>(config: T): T {
-	const withDefaults: T = {
-		...config,
-		tosAgreed: config.tosAgreed ?? config.provider === "ollama",
-		min_p: config.min_p ?? 0,
-		request_timeout_seconds: config.request_timeout_seconds ?? 120,
-	};
-	if (withDefaults.provider === "ollama") {
-		return {
-			...withDefaults,
-			keep_alive_minutes: withDefaults.keep_alive_minutes ?? 10,
-		};
-	}
-	return withDefaults;
-}
 
 export function getPreferences(): Preferences {
 	return preferences;
@@ -184,83 +40,60 @@ export function isPreferencesReady(): boolean {
 	return ready;
 }
 
-/** Loads preferences from IndexedDB, falling back to defaults on first run.
- *  Safe to call multiple times; the underlying load only happens once. */
+/** Safe to call multiple times; the underlying load only happens once. */
 export function initPreferences(): Promise<void> {
 	if (!browser) return Promise.resolve();
 	if (!initPromise) {
-		initPromise = (async () => {
-			const stored = await get<Preferences>(STORAGE_KEY);
-			if (stored) {
-				preferences = stored;
-				// Migrate preferences saved before per-provider configs (or newer
-				// providers) existed, backfilling anything missing with defaults.
-				preferences = {
-					...preferences,
-					blockedAuthors: preferences.blockedAuthors ?? [],
-					hiddenCharacterIds: preferences.hiddenCharacterIds ?? [],
-					hiddenCommentIds: preferences.hiddenCommentIds ?? [],
-					personaSelections: preferences.personaSelections ?? {},
-					defaultBackground: preferences.defaultBackground ?? "",
-					chatOpacity: preferences.chatOpacity ?? 100,
-					showNsfw: preferences.showNsfw ?? false,
-					whisperConsentGiven: preferences.whisperConsentGiven ?? false,
-					whisperModelSize: preferences.whisperModelSize ?? "tiny",
-					micSilenceTimeoutMs: preferences.micSilenceTimeoutMs ?? 1500,
-					ttsConsentGiven: preferences.ttsConsentGiven ?? false,
-					voicevoxBaseUrl:
-						preferences.voicevoxBaseUrl ?? "http://localhost:50021",
-					autoReadAloud: preferences.autoReadAloud ?? false,
-					disableSlideshows: preferences.disableSlideshows ?? false,
-					provider: withTosAgreed(preferences.provider),
-					providerConfigs: Object.fromEntries(
-						Object.entries({
-							...DEFAULT_PREFERENCES.providerConfigs,
-							...preferences.providerConfigs,
-							[preferences.provider.provider]: preferences.provider,
-						}).map(([key, config]) => [
-							key,
-							withTosAgreed(config as ProviderConfig),
-						]),
-					) as typeof preferences.providerConfigs,
-				};
-			}
+		initPromise = run<Preferences>("preferences.get").then((loaded) => {
+			preferences = loaded;
 			ready = true;
-		})();
+		});
 		initPromise.catch(() => (initPromise = null));
 	}
 	return initPromise;
 }
 
-export async function updatePreferences(
-	patch: Partial<Preferences>,
+let latestChange = 0;
+
+/** Shows `optimistic` right away, so that sliders and text fields follow the
+ *  user, then what the core made of it unless there's a newer change. */
+async function change(
+	operation: string,
+	input: unknown = null,
+	optimistic: Partial<Preferences> = {},
+	send: typeof run = save,
 ): Promise<void> {
-	preferences = { ...preferences, ...patch };
-	await set(STORAGE_KEY, $state.snapshot(preferences));
+	const id = ++latestChange;
+	preferences = { ...preferences, ...optimistic };
+	const result = await send<Preferences>(`preferences.${operation}`, input);
+	if (id === latestChange) preferences = result;
 }
 
-/** Updates the active provider's config, keeping its saved slot in
- *  providerConfigs in sync so switching providers and back preserves it. */
-export async function updateProviderConfig(
+export function updatePreferences(patch: Partial<Preferences>): Promise<void> {
+	return change("update", patch, patch);
+}
+
+/** Applies preferences from a backup, which may be from an older version. */
+export function importPreferences(backup: object): Promise<void> {
+	return change("import", backup, {}, run);
+}
+
+/** Updates the active provider's config, which is also kept for when the user
+ *  switches providers and back. */
+export function updateProviderConfig(
 	patch: Partial<ProviderConfig>,
 ): Promise<void> {
 	const provider = { ...preferences.provider, ...patch } as ProviderConfig;
-	await updatePreferences({
-		provider,
-		providerConfigs: {
-			...preferences.providerConfigs,
-			[provider.provider]: provider,
-		},
-	});
+	const providerConfigs = { ...preferences.providerConfigs, [provider.provider]: provider };
+	return change("updateProvider", patch, { provider, providerConfigs });
 }
 
-/** Switches the active provider, restoring that provider's own last-saved
- *  config instead of resetting or borrowing settings from the old one. */
+/** Switches the active provider, restoring its last-saved config. */
 export async function switchProvider(
 	next: ProviderConfig["provider"],
 ): Promise<void> {
 	if (next === preferences.provider.provider) return;
-	await updatePreferences({ provider: preferences.providerConfigs[next] });
+	await change("switchProvider", next, { provider: preferences.providerConfigs[next] });
 }
 
 export function isCharacterHidden(characterId: string): boolean {
@@ -329,20 +162,12 @@ export async function unblockAuthor(authorPubkey: string): Promise<void> {
 	});
 }
 
-/** Test-only escape hatch: sets preferences directly, bypassing the
- *  IndexedDB-backed persistence in updatePreferences (unavailable under
- *  plain Node/vitest). */
-export function __setPreferencesForTests(patch: Partial<Preferences>): void {
-	preferences = { ...preferences, ...patch };
+/** Resets the fields in the Advanced section of the active provider. */
+export function resetAdvancedProviderDefaults(): Promise<void> {
+	return change("resetSampling");
 }
 
-/** Resets only the nerdy/advanced fields of the active provider back to
- *  defaults, leaving model, connection details and disable_thinking as-is. */
-export async function resetAdvancedProviderDefaults(): Promise<void> {
-	const defaults =
-		DEFAULT_PREFERENCES.providerConfigs[preferences.provider.provider];
-	const patch = Object.fromEntries(
-		ADVANCED_DEFAULT_KEYS.map((key) => [key, defaults[key]]),
-	) as Partial<ProviderConfig>;
-	await updateProviderConfig(patch);
+export function __setPreferencesForTests(patch: Partial<Preferences>): void {
+	preferences = { ...preferences, ...patch };
+	void run("storage.set", { key: "charshare:preferences", value: preferences });
 }

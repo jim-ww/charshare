@@ -47,13 +47,6 @@ vi.mock('$lib/db/characters', () => ({
 
 const { __refreshCharactersForTests } = await import('$lib/state/characters.svelte');
 
-let stored = new Map<string, unknown>();
-vi.mock('$lib/storage', () => ({
-	get: async (key: string) => stored.get(key),
-	set: async (key: string, value: unknown) => void stored.set(key, value),
-	del: async (key: string) => void stored.delete(key)
-}));
-
 // $lib/db/savedCharacters wraps idb-keyval, which needs a real IndexedDB that
 // isn't available under plain Node/vitest — swap it for an in-memory map,
 // same pattern as characters-relay-resync.test.ts / savedCharacters.svelte.test.ts.
@@ -118,7 +111,6 @@ beforeEach(() => {
 	__setChatsForTests({});
 	__setPersonasForTests({});
 	savedCharacterStore = new Map();
-	stored = new Map();
 	characterEntryStore = new Map();
 	__setPreferencesForTests(DEFAULT_PREFERENCES);
 	confirmDialogWithExtra.mockReset();

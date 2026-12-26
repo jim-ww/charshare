@@ -113,13 +113,58 @@ inEachBrowser((t) => {
 		assert.equal(decrypted['charshare:encryption-meta'], undefined);
 	});
 
-	it('keeps changes made right before a reload', async () => {
+	it('keeps changes made right before a reload, or asks before leaving', async () => {
+		let asked = false;
+		t.page.on('dialog', async (dialog) => {
+			asked = dialog.type() === 'beforeunload';
+			await dialog.dismiss();
+		});
 		await t.page.goto(`${origin}/chats`);
 		await openSettings('General');
 		await t.page.locator('dialog[open] [aria-haspopup=listbox]').first().click();
 		await t.page.getByRole('option', { name: 'light' }).click();
-		await t.page.reload();
+		await t.page.reload({ timeout: 5000 }).catch((error) => assert.ok(asked, error));
+		if (process.env.E2E_VERBOSE) console.log('# asked before leaving:', asked);
+		if (asked) {
+			await t.page.waitForTimeout(500);
+			asked = false;
+			await t.page.reload();
+			assert.equal(asked, false);
+		}
 		await t.page.waitForFunction(() => document.documentElement.dataset.theme === 'light', null, { timeout: 20_000 });
+	});
+
+	it('sends a message, streams the reply, and keeps both', async () => {
+		const character = {
+			id: 'pk:id', version: 1, name: 'Aria', media: [], description: '', personality: '', scenario: '', tags: [], nsfw: false,
+			language: 'en', system_prompt: '', first_message: '', alternate_greetings: [], example_dialogues: [],
+			comments_enabled: false, slideshow_enabled: false, forked_from: null, author: 'pk', created_at: 1, updated_at: 1,
+			deleted: false, deleted_at: null
+		};
+		await seed({
+			'charshare:chats': { a: chat('a', 'My chat') },
+			'charshare:my-characters': { 'pk:id': { id: 'pk:id', published: false, character } }
+		});
+		let sent;
+		await t.context.route('http://localhost:11434/**', (route) => {
+			const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+			if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+			sent = route.request().postDataJSON();
+			const lines = ['Hello ', 'there 👋'].map((content) => JSON.stringify({ message: { content }, done: false }));
+			return route.fulfill({ headers, body: [...lines, '{"done":true,"done_reason":"stop"}', ''].join('\n') });
+		});
+		await t.page.goto(`${origin}/chats/a`);
+		await t.page.locator('textarea').last().fill('How are you?', { timeout: 20_000 });
+		await t.page.locator('textarea').last().press('Enter');
+		await seen('Hello there 👋');
+		assert.deepEqual(sent.messages.slice(1).map((message) => message.content), ['Hi', 'How are you?']);
+		await t.page.locator('textarea').last().fill('unsent');
+		await t.page.waitForTimeout(700);
+		await t.page.reload();
+		await seen('Hello there 👋');
+		await seen('How are you?');
+		assert.equal(await t.page.locator('textarea').last().inputValue(), 'unsent');
+		assert.deepEqual(t.errors, []);
 	});
 
 	it('shows an error instead of an empty app when the core cannot load', async () => {

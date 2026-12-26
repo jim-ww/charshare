@@ -127,6 +127,7 @@
               ./Makefile
               ./core
               ./cmd/core-wasm
+              ./cmd/core-defaults
             ];
           };
           inherit vendorHash;

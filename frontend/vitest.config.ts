@@ -11,10 +11,12 @@ export default defineConfig({
 		testTimeout: 15000
 	},
 	resolve: {
-		alias: {
-			'$app/environment': path.resolve(__dirname, 'src/test/mocks/app-environment.ts'),
-			'$app/navigation': path.resolve(__dirname, 'src/test/mocks/app-navigation.ts'),
-			$lib: path.resolve(__dirname, 'src/lib')
-		}
+		alias: [
+			{ find: '$app/environment', replacement: path.resolve(__dirname, 'src/test/mocks/app-environment.ts') },
+			{ find: '$app/navigation', replacement: path.resolve(__dirname, 'src/test/mocks/app-navigation.ts') },
+			// Node has no workers, so tests run the core directly.
+			{ find: /^\$lib\/core$/, replacement: path.resolve(__dirname, 'src/lib/core/testCore.ts') },
+			{ find: '$lib', replacement: path.resolve(__dirname, 'src/lib') }
+		]
 	}
 });

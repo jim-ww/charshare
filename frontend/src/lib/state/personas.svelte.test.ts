@@ -87,17 +87,17 @@ describe('personaDisplayName', () => {
 describe('exportPersona / importPersonaDraft', () => {
 	it('round-trips through export/import', async () => {
 		const original = await createPersona({ name: 'Exported', description: 'Round-trips' });
-		const json = exportPersona(original.id);
-		const draft = importPersonaDraft(json);
+		const json = await exportPersona(original.id);
+		const draft = await importPersonaDraft(json);
 		expect(draft).toEqual({ name: 'Exported', description: 'Round-trips' });
 	});
 
-	it('rejects invalid JSON', () => {
-		expect(() => importPersonaDraft('not json')).toThrow('Not valid JSON.');
+	it('rejects invalid JSON', async () => {
+		await expect(importPersonaDraft('not json')).rejects.toThrow('Not valid JSON.');
 	});
 
-	it('rejects JSON missing a name field', () => {
-		expect(() => importPersonaDraft(JSON.stringify({ description: 'no name' }))).toThrow(
+	it('rejects JSON missing a name field', async () => {
+		await expect(importPersonaDraft(JSON.stringify({ description: 'no name' }))).rejects.toThrow(
 			'Not a valid persona export.'
 		);
 	});
