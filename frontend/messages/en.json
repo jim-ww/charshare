@@ -327,6 +327,9 @@
 	"chat_settings_tts_speed_fast": "Fast",
 	"chat_settings_tts_speed_very_fast": "Very fast",
 
+	"core_loading": "Loading…",
+	"core_load_failed": "Couldn't load a required part of the app. Check your connection and try again.",
+	"core_retry": "Retry",
 	"shared_chat_not_found": "This link doesn't contain a valid shared conversation.",
 	"shared_chat_you": "You",
 	"shared_chat_open_app": "Open Charshare",

@@ -65,4 +65,5 @@ tasks:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
     cmds:
+      - make -C .. wasm
       - pnpm run build

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { buildShareUrl, buildSharedChatData, decodeSharedChat, encodeSharedChat, SHARE_FORMAT_VERSION } from './chatShare';
+import { buildShareUrl, buildSharedChatData } from './chatShare';
 import type { Chat, Character } from '$lib/types';
 
 vi.mock('$lib/wails', () => ({ isWailsDesktop: vi.fn(() => false) }));
+vi.mock('$lib/core', () => ({ callCore: vi.fn(async () => 'ENCODED') }));
 import { isWailsDesktop } from '$lib/wails';
 
 function makeChat(overrides: Partial<Chat> = {}): Chat {
@@ -59,27 +60,7 @@ function makeCharacter(overrides: Partial<Character> = {}): Character {
 	} as Character;
 }
 
-describe('encodeSharedChat / decodeSharedChat', () => {
-	it('round-trips a chat built via buildSharedChatData, including unicode content', () => {
-		const chat = makeChat();
-		const character = makeCharacter();
-		const data = buildSharedChatData(chat, character, 'Jim');
-		const encoded = encodeSharedChat(data);
-
-		expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
-
-		const decoded = decodeSharedChat(encoded);
-		expect(decoded).toEqual(data);
-		expect(decoded.characterId).toBe('char-1');
-		expect(decoded.messages.map((m) => m.content)).toEqual(['Hi there!', 'Hello 👋 with unicode ünïcödé']);
-	});
-
-	it('rejects a share link from an incompatible format version', () => {
-		const data = buildSharedChatData(makeChat(), makeCharacter(), 'Jim');
-		const encoded = encodeSharedChat({ ...data, v: (SHARE_FORMAT_VERSION + 1) as typeof SHARE_FORMAT_VERSION });
-		expect(() => decodeSharedChat(encoded)).toThrow();
-	});
-
+describe('buildSharedChatData', () => {
 	it('only includes the active path, not other branches', () => {
 		const chat = makeChat({
 			messages: [
@@ -93,11 +74,6 @@ describe('encodeSharedChat / decodeSharedChat', () => {
 		const data = buildSharedChatData(chat, makeCharacter(), null);
 		expect(data.messages.map((m) => m.content)).toEqual(['root', 'active branch']);
 	});
-
-	it('rejects garbage input', () => {
-		expect(() => decodeSharedChat('not-valid-base64!!!')).toThrow();
-		expect(() => decodeSharedChat(btoa('{"foo":"bar"}'))).toThrow();
-	});
 });
 
 describe('buildShareUrl', () => {
@@ -109,17 +85,17 @@ describe('buildShareUrl', () => {
 		vi.mocked(isWailsDesktop).mockReturnValue(false);
 	});
 
-	it('uses the current origin outside Wails, so self-hosted deployments link to themselves', () => {
+	it('uses the current origin outside Wails, so self-hosted deployments link to themselves', async () => {
 		const data = buildSharedChatData(makeChat(), makeCharacter(), 'Jim');
-		const url = buildShareUrl(data, '/shared');
-		expect(url.startsWith('https://self-hosted.example/shared?d=')).toBe(true);
+		const url = await buildShareUrl(data, '/shared');
+		expect(url.startsWith('https://self-hosted.example/shared?d=ENCODED')).toBe(true);
 	});
 
-	it("uses the public web app's origin inside Wails, whose own origin isn't a normal http(s) URL", () => {
+	it("uses the public web app's origin inside Wails, whose own origin isn't a normal http(s) URL", async () => {
 		vi.mocked(isWailsDesktop).mockReturnValue(true);
 		const data = buildSharedChatData(makeChat(), makeCharacter(), 'Jim');
-		const url = buildShareUrl(data, '/shared');
-		expect(url.startsWith('https://jim-ww.github.io/charshare/shared?d=')).toBe(true);
+		const url = await buildShareUrl(data, '/shared');
+		expect(url.startsWith('https://jim-ww.github.io/charshare/shared?d=ENCODED')).toBe(true);
 		expect(url).not.toContain('self-hosted.example');
 	});
 });

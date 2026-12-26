@@ -18,6 +18,7 @@
 	import NotificationStack from '$lib/components/NotificationStack.svelte';
 	import GlobalConfirmDialog from '$lib/components/GlobalConfirmDialog.svelte';
 	import UnlockGate from '$lib/components/UnlockGate.svelte';
+	import { preloadCore } from '$lib/core';
 	import { installWailsConsoleForward } from '$lib/wailsConsoleForward';
 
 	let { children, data } = $props();
@@ -40,6 +41,7 @@
 
 	onMount(() => {
 		installWailsConsoleForward();
+		preloadCore();
 		// Safe to call unconditionally here — +layout.ts's `load()` has already
 		// awaited this exact promise before this component (or any route
 		// content) rendered at all, so preferences are guaranteed loaded before

@@ -2,23 +2,15 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { decodeSharedChat, type SharedChatData } from '$lib/share/chatShare';
+	import CoreAwait from '$lib/core/CoreAwait.svelte';
 	import type { Chat, Character, Message } from '$lib/types';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import ChatBubble from '$lib/components/ChatBubble.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 
-	// Purely client-derived from the `d` query param — no dependency on
-	// IndexedDB/network state, since whoever opens a share link may not have this
-	// character (or an account at all).
-	const shared = $derived.by((): SharedChatData | null => {
-		const encoded = page.url.searchParams.get('d');
-		if (!encoded) return null;
-		try {
-			return decodeSharedChat(encoded);
-		} catch {
-			return null;
-		}
-	});
+	// Decoded entirely from the `d` query param: whoever opens a share link may
+	// not have this character, or an account at all.
+	const encoded = $derived(page.url.searchParams.get('d') ?? '');
 
 	// ChatBubble expects a real Chat/Character/Message shape (it's the same
 	// component used in the live chat view) — reconstruct a linear chain and a
@@ -26,8 +18,7 @@
 	// duplicating bubble markup. `readonly` hides all the editing/regenerate/
 	// branch-switch controls and the links into a character page that may not
 	// resolve for whoever opened this link.
-	const fakeChat = $derived.by((): Chat | null => {
-		if (!shared) return null;
+	function toChat(shared: SharedChatData): Chat {
 		const messages: Message[] = shared.messages.map((sm, i) => ({
 			id: `shared-${i}`,
 			parent_id: i === 0 ? null : `shared-${i - 1}`,
@@ -58,10 +49,9 @@
 			tts_pitch: 1,
 			tts_speed: 1
 		};
-	});
+	}
 
-	const fakeCharacter = $derived.by((): Character | null => {
-		if (!shared) return null;
+	function toCharacter(shared: SharedChatData): Character {
 		return {
 			id: shared.characterId,
 			version: 1,
@@ -88,16 +78,19 @@
 			deleted: false,
 			deleted_at: null
 		};
-	});
+	}
 </script>
 
 <div class="mx-auto flex h-[calc(100vh-4rem)] max-w-3xl flex-col overflow-hidden p-4">
-	{#if !shared || !fakeChat || !fakeCharacter}
+	{#snippet notFound()}
 		<div class="flex flex-1 flex-col items-center justify-center gap-4 text-sm opacity-70">
 			<p>{m.shared_chat_not_found()}</p>
 			<a class="btn btn-sm" href={resolve('/')}>{m.shared_chat_open_app()}</a>
 		</div>
-	{:else}
+	{/snippet}
+	{#snippet conversation(shared: SharedChatData)}
+		{@const fakeChat = toChat(shared)}
+		{@const fakeCharacter = toCharacter(shared)}
 		<div class="mb-2 flex shrink-0 items-center gap-3">
 			<a href={resolve('/characters/[id]', { id: fakeCharacter.id })}>
 				<Avatar name={shared.characterName} imageUrl={shared.characterImageUrl ?? undefined} class="w-10" />
@@ -121,5 +114,6 @@
 				/>
 			{/each}
 		</div>
-	{/if}
+	{/snippet}
+	<CoreAwait run={() => decodeSharedChat(encoded)} children={conversation} failed={notFound} />
 </div>

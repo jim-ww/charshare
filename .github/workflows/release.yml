@@ -76,6 +76,7 @@ jobs:
 
       - name: Build frontend
         run: |
+          make wasm
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend run build
 

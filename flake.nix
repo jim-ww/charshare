@@ -112,6 +112,38 @@
           ];
         };
 
+        # Shared by both Go builds, which use the same go.mod.
+        vendorHash = "sha256-O/2BQrOerVr1+J3cPAuo2+UpsGYGuFrNG2OvYRkjR/8=";
+
+        # The Go core as WASM, which the web build loads (see `make wasm`).
+        coreWasm = pkgs.buildGo127Module {
+          pname = "charshare-core-wasm";
+          version = "0.3.0";
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./go.mod
+              ./go.sum
+              ./Makefile
+              ./core
+              ./cmd/core-wasm
+            ];
+          };
+          inherit vendorHash;
+          proxyVendor = true;
+          doCheck = false;
+          buildPhase = ''
+            runHook preBuild
+            make wasm
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            cp -r frontend/src/lib/core/gen $out
+            runHook postInstall
+          '';
+        };
+
         frontendDist = pkgs.stdenv.mkDerivation (finalAttrs: {
           pname = "charshare-frontend";
           version = "0.3.0";
@@ -137,6 +169,7 @@
           preBuild = ''
             cp ${./LICENSE} ../LICENSE
             cp ${./LICENSE-ASSETS} ../LICENSE-ASSETS
+            cp -r ${coreWasm} src/lib/core/gen
           '';
 
           buildPhase = ''
@@ -158,7 +191,7 @@
           version = "0.3.0";
           src = ./.;
 
-          vendorHash = "sha256-GbqPNTbAt46GGAOmYIzu7jIQomaJsNvAsHz9I9OOQ6Y=";
+          inherit vendorHash;
 
           # `go mod vendor` (buildGoModule's default) unconditionally resolves
           # every dependency's go:embed patterns for every GOOS/GOARCH, and

@@ -59,17 +59,19 @@ nix build           # produces the desktop binary at ./result/bin/charshare
 
 ### Without Nix
 
-Requires Go 1.23+, [Wails CLI](https://wails.io/docs/gettingstarted/installation), Node.js, and pnpm. On Linux you'll also need `webkit2gtk` (4.1) and `gtk3` dev packages.
+Requires Go 1.27+, [Wails CLI](https://wails.io/docs/gettingstarted/installation), Node.js, and pnpm. On Linux you'll also need `webkit2gtk` (4.1) and `gtk3` dev packages.
 
 ```sh
+make wasm
 cd frontend && pnpm install && cd ..
 wails build         # desktop binary in ./build/bin
 ```
 
-To build the frontend alone as a static site (no Wails/Go needed):
+To build the frontend alone as a static site (no Wails needed):
 
 ```sh
 cd frontend
+make -C .. wasm
 pnpm install
 pnpm run build      # outputs to frontend/dist
 ```

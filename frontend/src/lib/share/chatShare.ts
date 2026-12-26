@@ -2,6 +2,7 @@ import type { Chat, Character, CharacterId, MessageRole } from '$lib/types';
 import { firstImageUrl } from '$lib/types/media';
 import { getActivePath } from '$lib/state/chats.svelte';
 import { isWailsDesktop } from '$lib/wails';
+import { callCore } from '$lib/core';
 
 // The desktop build's webview serves its own assets under a custom scheme
 // (e.g. `wails://wails.localhost`), not a normal http(s) origin — pasting
@@ -12,9 +13,7 @@ import { isWailsDesktop } from '$lib/wails';
 // BASE_PATH the pages.yml workflow builds that deployment with.
 const PUBLIC_WEB_APP_URL = 'https://jim-ww.github.io/charshare';
 
-// Bump when SharedChatData's shape changes in a way old decoders can't just
-// ignore (renamed/removed field, changed meaning) — decodeSharedChat rejects
-// anything with an unknown version rather than silently misrendering it.
+// Matches FormatVersion in core/share/share.go.
 export const SHARE_FORMAT_VERSION = 1;
 
 export interface SharedChatMessage {
@@ -55,56 +54,19 @@ export function buildSharedChatData(chat: Chat, character: Character, userName: 
 	};
 }
 
-/** Base64url-encodes the shared chat data for embedding in a URL query
- *  param — url-safe alphabet (no +/=) so it survives copy/paste untouched. */
-export function encodeSharedChat(data: SharedChatData): string {
-	const json = JSON.stringify(data);
-	const bytes = new TextEncoder().encode(json);
-	let binary = '';
-	for (const byte of bytes) binary += String.fromCharCode(byte);
-	const base64 = btoa(binary);
-	return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 /** Builds the full copyable share URL, routing around Wails' non-http
  *  origin (see PUBLIC_WEB_APP_URL above) — the one place callers should
  *  assemble this rather than concatenating location.origin themselves.
  *  `resolvedSharedPath` is `resolve('/shared')` from the caller (kept out of
  *  this module so it stays plain-importable from vitest, which can't resolve
  *  `$app/paths` outside a SvelteKit app context). */
-export function buildShareUrl(data: SharedChatData, resolvedSharedPath: string): string {
-	const query = `?d=${encodeSharedChat(data)}`;
+export async function buildShareUrl(data: SharedChatData, resolvedSharedPath: string): Promise<string> {
+	const query = `?d=${await callCore<string>('share.encode', data)}`;
 	if (isWailsDesktop()) return `${PUBLIC_WEB_APP_URL}/shared${query}`;
 	return `${location.origin}${resolvedSharedPath}${query}`;
 }
 
-export function decodeSharedChat(encoded: string): SharedChatData {
-	const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
-	const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-	let json: string;
-	try {
-		const binary = atob(padded);
-		const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-		json = new TextDecoder().decode(bytes);
-	} catch {
-		throw new Error('Not a valid share link.');
-	}
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(json);
-	} catch {
-		throw new Error('Not a valid share link.');
-	}
-	if (
-		typeof parsed !== 'object' ||
-		parsed === null ||
-		!Array.isArray((parsed as SharedChatData).messages) ||
-		typeof (parsed as SharedChatData).characterName !== 'string'
-	) {
-		throw new Error('Not a valid share link.');
-	}
-	if ((parsed as SharedChatData).v !== SHARE_FORMAT_VERSION) {
-		throw new Error('This share link was made by an incompatible version of Charshare.');
-	}
-	return parsed as SharedChatData;
+/** Rejects with a CoreError if `encoded` isn't a share link this version can read. */
+export function decodeSharedChat(encoded: string): Promise<SharedChatData> {
+	return callCore('share.decode', encoded);
 }

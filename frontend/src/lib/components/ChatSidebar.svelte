@@ -168,7 +168,13 @@
 		const persona = chat.persona_id ? getPersona(chat.persona_id) : undefined;
 		const userName = persona ? personaDisplayName(persona) : (getMyProfile()?.username ?? null);
 		const data = buildSharedChatData(chat, character, userName);
-		const shareUrl = buildShareUrl(data, resolve('/shared'));
+		let shareUrl: string;
+		try {
+			shareUrl = await buildShareUrl(data, resolve('/shared'));
+		} catch {
+			notify(m.core_load_failed(), { kind: 'error' });
+			return;
+		}
 		try {
 			await navigator.clipboard.writeText(shareUrl);
 			notify(m.chat_sidebar_share_link_copied(), { kind: 'success' });

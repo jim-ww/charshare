@@ -11,6 +11,14 @@
 import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "/wails/runtime.js";
 
 /**
+ * CoreCall runs a core operation natively, where the web build uses WASM.
+ * Returns (output JSON, error message).
+ */
+export function CoreCall(operation: string, input: string): $CancellablePromise<[string, string]> {
+    return $Call.ByID(1540088442, operation, input);
+}
+
+/**
  * FetchOllamaChat proxies a chat-completion request to a local/self-hosted
  * Ollama server from the Go backend rather than the webview's own fetch().
  * The webview's origin (e.g. wails://wails.localhost) isn't in Ollama's

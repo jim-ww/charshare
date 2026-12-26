@@ -83,6 +83,12 @@ export async function saveFile(filename: string, base64Data: string): Promise<st
 	return App.SaveFile(filename, base64Data);
 }
 
+/** Runs a Go core operation natively. Returns [output JSON, error message]. */
+export async function coreCall(operation: string, input: string): Promise<[string, string]> {
+	const App = await loadApp();
+	return App.CoreCall(operation, input);
+}
+
 /** Stores the local-data encryption passphrase in the OS credential store
  *  (Keychain/Credential Manager/Secret Service), so the desktop build can
  *  unlock without prompting on every launch. Throws on failure. */
