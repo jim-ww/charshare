@@ -1,13 +1,43 @@
 import { gunzipSync } from 'fflate';
+import { createStore, get, keys, promisifyRequest } from 'idb-keyval';
 import './gen/wasm_exec.js';
 import wasmUrl from './gen/core.wasm.gz?url';
 
 declare const Go: new () => { importObject: WebAssembly.Imports; run(instance: WebAssembly.Instance): Promise<void> };
 
 const scope = globalThis as unknown as {
-	coreCall(operation: string, input: string): { output?: string; error?: string };
+	coreCall(id: number, operation: string, input: string): void;
+	coreReply(id: number, output?: string, error?: string): void;
 	coreReady(): void;
+	coreStorage: typeof storage;
+	corePBKDF2: typeof pbkdf2;
 };
+
+// idb-keyval's default database. Values are plain objects, not JSON text.
+const database = createStore('keyval-store', 'keyval');
+
+const storage = {
+	async get(key: string): Promise<string | undefined> {
+		return JSON.stringify(await get(key, database));
+	},
+	async keys(): Promise<string[]> {
+		return (await keys(database)).filter((key) => typeof key === 'string');
+	},
+	/** A transaction, so it's saved completely or not at all. */
+	write(documents: string, remove: string[]): Promise<void> {
+		const put = Object.entries(JSON.parse(documents));
+		return database('readwrite', (store) => {
+			for (const [key, value] of put) store.put(value, key);
+			for (const key of remove) store.delete(key);
+			return promisifyRequest(store.transaction);
+		});
+	}
+};
+
+async function pbkdf2(passphrase: string, salt: Uint8Array<ArrayBuffer>, iterations: number, size: number) {
+	const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveBits']);
+	return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, size * 8));
+}
 
 const DOWNLOAD_ATTEMPTS = 3;
 
@@ -39,12 +69,14 @@ async function start(): Promise<void> {
 	const bytes = unpack(await download());
 	const go = new Go();
 	const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
+	scope.coreStorage = storage;
+	scope.corePBKDF2 = pbkdf2;
+	scope.coreReply = (id, output, error) => postMessage({ type: 'result', id, output, error });
 	scope.coreReady = () => {
 		onmessage = ({ data }: MessageEvent<{ id: number; operation: string; input: string }>) => {
 			try {
-				// A crashed Go program returns undefined; go.run settling reports it.
-				const result = scope.coreCall(data.operation, data.input);
-				if (result) postMessage({ type: 'result', id: data.id, ...result });
+				// If Go crashes there is no reply, but go.run settles.
+				scope.coreCall(data.id, data.operation, data.input);
 			} catch (error) {
 				fail(error);
 			}

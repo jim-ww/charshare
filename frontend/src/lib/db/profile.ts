@@ -1,4 +1,4 @@
-import { get, set, del } from '$lib/crypto/dataEncryption';
+import { get, set, del } from '$lib/storage';
 import type { User } from '$lib/types';
 
 /** Local cache of the current browser's own published profile, so the

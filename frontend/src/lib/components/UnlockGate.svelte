@@ -1,5 +1,6 @@
 <script lang="ts">
-	import * as encryption from '$lib/crypto/dataEncryption';
+	import { CoreUnavailableError } from '$lib/core';
+	import * as encryption from '$lib/storage';
 	import { isWailsDesktop, secretServiceSet } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
 
@@ -26,8 +27,8 @@
 				await secretServiceSet(passphrase).catch(() => {});
 			}
 			onunlock();
-		} catch {
-			error = m.unlock_gate_wrong_passphrase();
+		} catch (err) {
+			error = err instanceof CoreUnavailableError ? err.message : m.unlock_gate_wrong_passphrase();
 		} finally {
 			unlocking = false;
 		}

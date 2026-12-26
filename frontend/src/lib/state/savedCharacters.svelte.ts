@@ -67,9 +67,6 @@ export async function saveCharacterLocally(
 	options?: { auto?: boolean }
 ): Promise<void> {
 	const auto = options?.auto ?? false;
-	// idb-keyval structured-clones the value for IndexedDB, which throws on
-	// the Proxy that $state wraps objects in (callers often pass a reactive
-	// character straight from component state) — persist a plain snapshot.
 	await saveCharacterEntry($state.snapshot(character), auto);
 	entries = await loadNormalizedEntries();
 }

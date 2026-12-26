@@ -1,5 +1,5 @@
 import { browser } from "$app/environment";
-import { get, set } from "$lib/crypto/dataEncryption";
+import { get, set } from "$lib/storage";
 import type {
 	HuggingFaceProviderConfig,
 	OllamaProviderConfig,
@@ -227,6 +227,7 @@ export function initPreferences(): Promise<void> {
 			}
 			ready = true;
 		})();
+		initPromise.catch(() => (initPromise = null));
 	}
 	return initPromise;
 }
@@ -235,8 +236,6 @@ export async function updatePreferences(
 	patch: Partial<Preferences>,
 ): Promise<void> {
 	preferences = { ...preferences, ...patch };
-	// idb-keyval structured-clones the value for IndexedDB, which throws on
-	// the Proxy that $state wraps objects in — persist a plain snapshot instead.
 	await set(STORAGE_KEY, $state.snapshot(preferences));
 }
 

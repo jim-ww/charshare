@@ -17,7 +17,7 @@
 		initMediaBackup
 	} from '$lib/state/mediaBackup.svelte';
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
-	import * as encryption from '$lib/crypto/dataEncryption';
+	import * as encryption from '$lib/storage';
 	import { isWailsDesktop, secretServiceSet, secretServiceDelete } from '$lib/wails';
 	import PromptDialog from '../PromptDialog.svelte';
 	import PassphraseSetupDialog from '../PassphraseSetupDialog.svelte';
@@ -45,7 +45,7 @@
 
 	let encryptionEnabled = $state(false);
 	$effect(() => {
-		encryption.isEncryptionEnabled().then((v) => (encryptionEnabled = v));
+		encryption.storageStatus().then((status) => (encryptionEnabled = status.encrypted));
 	});
 
 	let busy = $state(false);

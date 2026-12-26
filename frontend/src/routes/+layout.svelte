@@ -18,20 +18,53 @@
 	import NotificationStack from '$lib/components/NotificationStack.svelte';
 	import GlobalConfirmDialog from '$lib/components/GlobalConfirmDialog.svelte';
 	import UnlockGate from '$lib/components/UnlockGate.svelte';
-	import { preloadCore } from '$lib/core';
+	import CoreSpinner from '$lib/core/CoreSpinner.svelte';
+	import { CoreUnavailableError } from '$lib/core';
+	import { openStorage, unlock } from '$lib/storage';
+	import { isWailsDesktop, secretServiceGet } from '$lib/wails';
+	import { m } from '$lib/paraglide/messages.js';
 	import { installWailsConsoleForward } from '$lib/wailsConsoleForward';
 
-	let { children, data } = $props();
+	let { children } = $props();
 
-	// True only when local-data encryption is enabled and +layout.ts's
-	// `load()` couldn't unlock it silently (no/wrong saved passphrase on
-	// desktop, or the plain website build, which has no OS credential store
-	// to try). UnlockGate's onunlock callback runs the exact same
-	// init*() sequence once the user provides the right passphrase.
-	let locked = $state(data.locked);
+	// Nothing but the landing page renders before preferences are loaded.
+	// Components query relays as soon as they mount, and must not fall back to
+	// the default relays instead of the ones the user configured.
+	let phase = $state<'opening' | 'failed' | 'locked' | 'ready'>('opening');
+	let failure = $state('');
+	const isLanding = $derived(page.route.id === '/');
 
-	function runInit() {
-		initPreferences();
+	async function open() {
+		phase = 'opening';
+		try {
+			let { locked } = await openStorage();
+			if (locked) locked = !(await unlockWithSavedPassphrase());
+			if (locked) phase = 'locked';
+			else await start();
+		} catch (error) {
+			failure =
+				error instanceof CoreUnavailableError
+					? error.message
+					: m.storage_open_failed({ message: error instanceof Error ? error.message : String(error) });
+			phase = 'failed';
+		}
+	}
+
+	async function unlockWithSavedPassphrase(): Promise<boolean> {
+		if (!isWailsDesktop()) return false;
+		try {
+			const saved = await secretServiceGet();
+			if (!saved) return false;
+			await unlock(saved);
+			return true;
+		} catch {
+			return false; // ask for it instead
+		}
+	}
+
+	async function start() {
+		await initPreferences();
+		phase = 'ready';
 		initAuth();
 		initProfile().then(() => checkUsernameConflict());
 		initCharacters();
@@ -39,23 +72,19 @@
 		initChats();
 	}
 
+	async function handleUnlock() {
+		try {
+			await start();
+		} catch (error) {
+			failure = m.storage_open_failed({ message: error instanceof Error ? error.message : String(error) });
+			phase = 'failed';
+		}
+	}
+
 	onMount(() => {
 		installWailsConsoleForward();
-		preloadCore();
-		// Safe to call unconditionally here — +layout.ts's `load()` has already
-		// awaited this exact promise before this component (or any route
-		// content) rendered at all, so preferences are guaranteed loaded before
-		// initProfile/initCharacters resolve which relays to talk to (see
-		// state/preferences.svelte.ts:getActiveRelays). When locked, load()
-		// skipped initPreferences() entirely — runInit() fires instead once
-		// UnlockGate's onunlock callback confirms the passphrase.
-		if (!locked) runInit();
+		void open();
 	});
-
-	function handleUnlock() {
-		locked = false;
-		runInit();
-	}
 
 	$effect(() => {
 		document.documentElement.dataset.theme = getPreferences().theme;
@@ -109,15 +138,24 @@
 
 <svelte:head><link rel="icon" href={favicon} /></svelte:head>
 <svelte:window onkeydown={handleGlobalKeydown} />
-{#if locked}
+{#if phase === 'locked'}
 	<UnlockGate onunlock={handleUnlock} />
-{:else}
+{:else if phase === 'ready' || isLanding}
 	<NavBar />
 	{@render children()}
-	<SettingsModal />
-	<ImageViewerOverlay />
-	<NotificationStack />
-	<GlobalConfirmDialog />
+	{#if phase === 'ready'}
+		<SettingsModal />
+		<ImageViewerOverlay />
+		<NotificationStack />
+		<GlobalConfirmDialog />
+	{/if}
+{:else if phase === 'failed'}
+	<div class="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center text-sm" role="alert">
+		<p>{failure}</p>
+		<button class="btn btn-sm" type="button" onclick={open}>{m.core_retry()}</button>
+	</div>
+{:else}
+	<div class="flex min-h-screen"><CoreSpinner /></div>
 {/if}
 
 <div style="display:none">

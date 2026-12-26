@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import { CoreUnavailableError } from '$lib/core';
+	import CoreSpinner from './CoreSpinner.svelte';
 
 	/** Renders the result of a core call. Shows a spinner while the core is
 	 *  still loading, and a retry button if it can't be loaded. */
@@ -16,9 +17,7 @@
 </script>
 
 {#await result}
-	<div class="core-pending flex flex-1 items-center justify-center p-8" role="status">
-		<span class="loading loading-spinner loading-lg" aria-label={m.core_loading()}></span>
-	</div>
+	<CoreSpinner />
 {:then value}
 	{@render children(value)}
 {:catch error}
@@ -31,15 +30,3 @@
 		{@render failed(error)}
 	{/if}
 {/await}
-
-<style>
-	/* Don't flash a spinner when the core is already running. */
-	.core-pending {
-		animation: core-appear 0s 150ms both;
-	}
-	@keyframes core-appear {
-		from {
-			visibility: hidden;
-		}
-	}
-</style>
