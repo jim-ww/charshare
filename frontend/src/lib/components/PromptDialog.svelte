@@ -81,7 +81,8 @@
 		const trimmed = value.trim();
 		if (trimmed) {
 			suppressNextClose = true;
-			onconfirm(trimmed);
+			// Spaces around a passphrase are part of it.
+			onconfirm(inputType === 'password' ? value : trimmed);
 		}
 	}
 

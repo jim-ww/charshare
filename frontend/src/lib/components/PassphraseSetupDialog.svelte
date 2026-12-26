@@ -81,7 +81,7 @@
 		if (requireCurrent && !current.trim()) return;
 		if (!next.trim()) return;
 		suppressNextClose = true;
-		onconfirm(requireCurrent ? { current: current.trim(), next } : { next });
+		onconfirm(requireCurrent ? { current, next } : { next });
 	}
 
 	function handleClose() {
