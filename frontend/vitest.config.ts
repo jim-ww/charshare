@@ -5,6 +5,7 @@ import path from 'node:path';
 export default defineConfig({
 	plugins: [svelte()],
 	test: {
+		include: ['src/**/*.test.ts'],
 		// putDocument()'s 3s ack-timeout fallback (see document.ts) means a
 		// handful of publishes per test can exceed vitest's 5s default.
 		testTimeout: 15000

@@ -21,6 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test and build the Go core
+        run: |
+          go test ./core/...
+          make wasm
+
       - uses: pnpm/action-setup@v4
         with:
           version: 11
@@ -55,6 +64,12 @@ jobs:
         env:
           BASE_PATH: /charshare
         run: pnpm run build
+
+      - name: Test in browsers
+        working-directory: frontend
+        run: |
+          pnpm exec playwright-core install --with-deps chromium firefox webkit
+          pnpm run test:e2e
 
       - name: Prepare Pages output
         run: |
