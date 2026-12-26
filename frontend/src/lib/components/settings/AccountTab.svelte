@@ -36,6 +36,7 @@
 	let loadedFromProfile = false;
 
 	let importError = $state<string | null>(null);
+	let importing = $state(false);
 	let imported = $state(false);
 	let confirmingLogout = $state(false);
 
@@ -127,9 +128,10 @@
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		if (!file) return;
+		importing = true;
 		try {
 			const text = await file.text();
-			const backup = parseAccountBackup(text);
+			const backup = await parseAccountBackup(text);
 			await setKeyring(backup.keyring);
 			loadedFromProfile = false;
 			await loadProfileForSwitchedAccount(backup.profileFields);
@@ -139,6 +141,7 @@
 				message: err instanceof Error ? err.message : String(err)
 			});
 		} finally {
+			importing = false;
 			input.value = '';
 		}
 	}
@@ -148,7 +151,7 @@
 		keyError = null;
 		keyBusy = true;
 		try {
-			const backup = parseAccountBackup(keyInput);
+			const backup = await parseAccountBackup(keyInput);
 			await setKeyring(backup.keyring);
 			loadedFromProfile = false;
 			await loadProfileForSwitchedAccount(backup.profileFields);
@@ -234,8 +237,12 @@
 						class="file-input file-input-bordered file-input-sm"
 						type="file"
 						accept="application/json,.json"
+						disabled={importing}
 						onchange={handleImportFile}
 					/>
+					{#if importing}
+						<span class="loading loading-spinner loading-sm" role="status" aria-label={m.core_loading()}></span>
+					{/if}
 					{#if importError}
 						<p class="text-error text-sm">{importError}</p>
 					{/if}
@@ -406,8 +413,12 @@
 						class="file-input file-input-bordered file-input-sm"
 						type="file"
 						accept="application/json,.json"
+						disabled={importing}
 						onchange={handleImportFile}
 					/>
+					{#if importing}
+						<span class="loading loading-spinner loading-sm" role="status" aria-label={m.core_loading()}></span>
+					{/if}
 					{#if importError}
 						<p class="text-error text-sm">{importError}</p>
 					{/if}

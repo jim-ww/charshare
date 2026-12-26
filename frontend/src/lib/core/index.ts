@@ -1,6 +1,7 @@
 /** Access to the Go core: WASM in a worker on the web, a native call in Wails. */
 import { coreCall, isWailsDesktop } from '$lib/wails';
-import { CoreClient, CoreError } from './client';
+import { m } from '$lib/paraglide/messages.js';
+import { CoreClient, CoreError, CoreUnavailableError } from './client';
 
 export { CoreError, CoreUnavailableError } from './client';
 
@@ -14,7 +15,14 @@ export function preloadCore(): void {
 }
 
 export async function callCore<T>(operation: string, input: unknown): Promise<T> {
-	if (!isWailsDesktop()) return client.call<T>(operation, input);
+	if (!isWailsDesktop()) {
+		try {
+			return await client.call<T>(operation, input);
+		} catch (error) {
+			if (!(error instanceof CoreUnavailableError)) throw error;
+			throw new CoreUnavailableError(m.core_load_failed(), { cause: error });
+		}
+	}
 	const [output, error] = await coreCall(operation, JSON.stringify(input));
 	if (error) throw new CoreError(error);
 	return JSON.parse(output) as T;

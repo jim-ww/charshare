@@ -103,13 +103,13 @@
 		importError = '';
 		try {
 			if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
-				applyImportedDraft(importCharacterCardPng(new Uint8Array(await file.arrayBuffer())));
+				applyImportedDraft(await importCharacterCardPng(new Uint8Array(await file.arrayBuffer())));
 			} else {
 				const text = await file.text();
 				try {
 					applyImportedDraft(importCharacterDraft(text));
 				} catch {
-					applyImportedDraft(importCharacterCardJson(text));
+					applyImportedDraft(await importCharacterCardJson(text));
 				}
 			}
 			showImportModal = false;

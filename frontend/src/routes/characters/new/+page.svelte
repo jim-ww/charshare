@@ -77,13 +77,13 @@
 		importError = '';
 		try {
 			if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
-				importedDraft = importCharacterCardPng(new Uint8Array(await file.arrayBuffer()));
+				importedDraft = await importCharacterCardPng(new Uint8Array(await file.arrayBuffer()));
 			} else {
 				const text = await file.text();
 				try {
 					importedDraft = importCharacterDraft(text);
 				} catch {
-					importedDraft = importCharacterCardJson(text);
+					importedDraft = await importCharacterCardJson(text);
 				}
 			}
 			formKey += 1;

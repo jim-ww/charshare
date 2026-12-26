@@ -477,8 +477,8 @@ export async function exportCharacterAsPng(character: Character): Promise<Blob> 
 	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
 	if (!blob) throw new Error('Failed to encode PNG.');
 	const bytes = new Uint8Array(await blob.arrayBuffer());
-	const withCard = embedTavernCardInPng(bytes, character);
-	return new Blob([withCard.slice().buffer], { type: 'image/png' });
+	const withCard = await embedTavernCardInPng(bytes, character);
+	return new Blob([withCard], { type: 'image/png' });
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -497,15 +497,15 @@ function loadImage(url: string): Promise<HTMLImageElement> {
  *  a third-party card has no id in our system to collide with. No embedded
  *  image support here (see the PNG variant below) — images stay externally
  *  hosted only, per the "no upload" rule the character form enforces. */
-export function importCharacterCardJson(json: string): CharacterFormFields {
-	return { ...parseTavernCardJson(json), media: [] };
+export async function importCharacterCardJson(json: string): Promise<CharacterFormFields> {
+	return { ...(await parseTavernCardJson(json)), media: [] };
 }
 
 /** Same as importCharacterCardJson, but for a card embedded in a PNG image
  *  (the common TavernAI/SillyTavern distribution format — see
  *  import/characterCard.ts). */
-export function importCharacterCardPng(bytes: Uint8Array): CharacterFormFields {
-	return { ...parseTavernCardPng(bytes), media: [] };
+export async function importCharacterCardPng(bytes: Uint8Array): Promise<CharacterFormFields> {
+	return { ...(await parseTavernCardPng(bytes)), media: [] };
 }
 
 /** Parses a previously-exported character JSON into a fresh draft — strips

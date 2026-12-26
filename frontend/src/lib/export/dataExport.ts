@@ -77,14 +77,14 @@ export function bundleFilename(): string {
 
 // ---- export ----
 
-function buildCategory(category: DataCategory): { filename: string; json: string } | null {
+async function buildCategory(category: DataCategory): Promise<{ filename: string; json: string } | null> {
 	switch (category) {
 		case 'account': {
 			const keyring = getKeyring();
 			if (!keyring) return null;
 			return {
 				filename: categoryFilename(category),
-				json: exportAccountBackup(keyring, getMyProfile())
+				json: await exportAccountBackup(keyring, getMyProfile())
 			};
 		}
 		case 'characters':
@@ -124,9 +124,7 @@ function buildCategory(category: DataCategory): { filename: string; json: string
  *  plain JSON file; multiple categories are bundled into a zip so the user
  *  gets one download instead of several browser save prompts. */
 export async function exportData(categories: DataCategory[]): Promise<void> {
-	const parts = categories
-		.map(buildCategory)
-		.filter((p): p is { filename: string; json: string } => p !== null);
+	const parts = (await Promise.all(categories.map(buildCategory))).filter((part) => part !== null);
 	if (parts.length === 0) return;
 
 	if (parts.length === 1) {
@@ -200,7 +198,7 @@ function detectCategory(filename: string, parsed: unknown): DataCategory | null 
 }
 
 async function importAccountFile(json: string): Promise<void> {
-	const backup = parseAccountBackup(json);
+	const backup = await parseAccountBackup(json);
 	await setKeyring(backup.keyring);
 	await loadProfileForSwitchedAccount(backup.profileFields);
 }
