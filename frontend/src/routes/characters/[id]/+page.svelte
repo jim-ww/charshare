@@ -3,6 +3,7 @@
 	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { exportFile, safeFilename } from '$lib/export/download';
 	import { MAX_COMMENT_LENGTH, type Character, type Comment } from "$lib/types";
 	import { getCharacter, subscribeCharacterWithRetry } from "$lib/nostr/characters";
 	import {
@@ -429,21 +430,10 @@
 		}
 	}
 
-	function downloadBlob(blob: Blob, filename: string) {
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement("a");
-		a.href = url;
-		a.download = filename;
-		a.click();
-		URL.revokeObjectURL(url);
-	}
-
 	function handleExport() {
-		if (!character) return;
-		const blob = new Blob([exportCharacter(character)], {
-			type: "application/json",
-		});
-		downloadBlob(blob, `${character.name.replace(/[^a-z0-9_-]+/gi, "_") || "character"}.json`);
+		const exported = character;
+		if (!exported) return;
+		return exportFile(() => exportCharacter(exported), `${safeFilename(exported.name, 'character')}.json`);
 	}
 
 	let exportingCard = $state(false);
@@ -452,14 +442,11 @@
 	 *  state/characters.svelte.ts:exportCharacterAsPng) — for taking this
 	 *  character to a third-party site/app that already knows how to read one. */
 	async function handleExportCard() {
-		if (!character) return;
+		const exported = character;
+		if (!exported) return;
 		exportingCard = true;
-		try {
-			const blob = await exportCharacterAsPng(character);
-			downloadBlob(blob, `${character.name.replace(/[^a-z0-9_-]+/gi, "_") || "character"}.png`);
-		} finally {
-			exportingCard = false;
-		}
+		await exportFile(() => exportCharacterAsPng(exported), `${safeFilename(exported.name, 'character')}.png`);
+		exportingCard = false;
 	}
 
 	async function handleDelete() {

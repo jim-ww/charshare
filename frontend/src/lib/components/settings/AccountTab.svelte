@@ -9,6 +9,7 @@
 	} from '$lib/state/profile.svelte';
 	import { getKeyring, isAccountRegistered, setKeyring, logout } from '$lib/state/auth.svelte';
 	import { exportAccountBackup, parseAccountBackup } from '$lib/identity/backup';
+	import { exportFile } from '$lib/export/download';
 	import { categoryFilename } from '$lib/export/dataExport';
 	import { clearProfileForLogout } from '$lib/state/profile.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -100,14 +101,7 @@
 	function handleExport() {
 		const keyring = getKeyring();
 		if (!keyring) return;
-		const json = exportAccountBackup(keyring, getMyProfile());
-		const blob = new Blob([json], { type: 'application/json' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = categoryFilename('account');
-		a.click();
-		URL.revokeObjectURL(url);
+		return exportFile(() => exportAccountBackup(keyring, getMyProfile()), categoryFilename('account'));
 	}
 
 	function handleLogout() {

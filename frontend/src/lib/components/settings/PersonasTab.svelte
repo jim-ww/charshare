@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { exportFile, safeFilename } from '$lib/export/download';
 	import type { Persona } from '$lib/types';
 	import {
 		createPersona,
@@ -73,13 +74,7 @@
 	}
 
 	function handleExport(persona: Persona) {
-		const blob = new Blob([exportPersona(persona.id)], { type: 'application/json' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `${personaDisplayName(persona).replace(/[^a-z0-9_-]+/gi, '_') || 'persona'}.json`;
-		a.click();
-		URL.revokeObjectURL(url);
+		return exportFile(() => exportPersona(persona.id), `${safeFilename(personaDisplayName(persona), 'persona')}.json`);
 	}
 
 	async function handleImportFile(event: Event) {

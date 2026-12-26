@@ -8,7 +8,7 @@ import { getPersonas, restorePersona } from '$lib/state/personas.svelte';
 import { getChats, restoreChat } from '$lib/state/chats.svelte';
 import { DEFAULT_PREFERENCES, getPreferences, updatePreferences } from '$lib/state/preferences.svelte';
 import { getMyProfile } from '$lib/state/profile.svelte';
-import { isWailsDesktop, saveFile } from '$lib/wails';
+import { downloadFile } from '$lib/export/download';
 import type { Character, Chat, Persona, Preferences } from '$lib/types';
 import { createImportConflictState, type ImportConflictState } from '$lib/export/importConflict';
 import { m } from '$lib/paraglide/messages.js';
@@ -120,29 +120,6 @@ function buildCategory(category: DataCategory): { filename: string; json: string
 	}
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-	let binary = '';
-	for (const byte of bytes) binary += String.fromCharCode(byte);
-	return btoa(binary);
-}
-
-/** In the Wails desktop build, a browser-style `<a download>`/blob-URL click
- *  has no browser chrome to catch the download — the webview just does
- *  nothing. Route through the native "Save As" dialog there instead. */
-async function downloadBlob(bytes: Uint8Array, filename: string): Promise<void> {
-	if (isWailsDesktop()) {
-		const err = await saveFile(filename, bytesToBase64(bytes));
-		if (err) throw new Error(err);
-		return;
-	}
-	const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
-	const a = document.createElement('a');
-	a.href = url;
-	a.download = filename;
-	a.click();
-	URL.revokeObjectURL(url);
-}
-
 /** Exports the selected data categories. A single category downloads as one
  *  plain JSON file; multiple categories are bundled into a zip so the user
  *  gets one download instead of several browser save prompts. */
@@ -154,14 +131,14 @@ export async function exportData(categories: DataCategory[]): Promise<void> {
 
 	if (parts.length === 1) {
 		const [part] = parts;
-		await downloadBlob(strToU8(part.json), part.filename);
+		await downloadFile(part.json, part.filename);
 		return;
 	}
 
 	const files: Record<string, Uint8Array> = {};
 	for (const part of parts) files[part.filename] = strToU8(part.json);
 	const zipped = zipSync(files);
-	await downloadBlob(zipped, bundleFilename());
+	await downloadFile(zipped, bundleFilename());
 }
 
 // ---- import ----

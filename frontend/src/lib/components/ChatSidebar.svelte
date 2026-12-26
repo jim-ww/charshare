@@ -21,6 +21,7 @@
 	import { isCharactersReady } from '$lib/state/characters.svelte';
 	import { getPersona, personaDisplayName, getSelectedPersonaId } from '$lib/state/personas.svelte';
 	import { getMyProfile } from '$lib/state/profile.svelte';
+	import { exportFile, safeFilename } from '$lib/export/download';
 	import { buildShareUrl, buildSharedChatData } from '$lib/share/chatShare';
 	import { notify } from '$lib/state/notifications.svelte';
 	import { isWailsDesktop } from '$lib/wails';
@@ -153,13 +154,7 @@
 	}
 
 	function handleExport(chat: Chat) {
-		const blob = new Blob([exportChat(chat.id)], { type: 'application/json' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `${chat.name.replace(/[^a-z0-9_-]+/gi, '_') || 'chat'}.json`;
-		a.click();
-		URL.revokeObjectURL(url);
+		return exportFile(() => exportChat(chat.id), `${safeFilename(chat.name, 'chat')}.json`);
 	}
 
 	async function handleShare(chat: Chat) {
