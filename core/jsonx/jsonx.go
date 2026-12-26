@@ -25,6 +25,7 @@ var writeOptions = json.JoinOptions(
 	jsontext.AllowInvalidUTF8(true),
 	// Raw values may hold escaped half surrogate pairs, which Go would replace.
 	jsontext.PreserveRawStrings(true),
+	json.Deterministic(true),
 )
 
 // Marshal encodes like JSON.stringify(v). Raw values are kept as they are.
