@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { gunzipSync } from 'node:zlib';
+import { crc32, deflateSync, gunzipSync } from 'node:zlib';
 import playwright from 'playwright-core';
 
 const BASE = '/charshare';
@@ -43,6 +43,29 @@ const CHAT = {
 		{ role: 'user', content: 'ünïcödé 👋 日本語', created_at: 1767225601000 }
 	]
 };
+
+// Key pair from the BIP-340 test vectors.
+const NSEC = 'nsec1kls4zc52a54x40m3tzqfea8nca3ww9s08z6d5448snvsg5vselhsjv8uxn';
+const CARD = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Növa 👋', description: 'From a card', tags: [], first_mes: 'Hi' } };
+
+function cardPng(card) {
+	const chunk = (type, data) => {
+		const body = Buffer.concat([Buffer.from(type), data]);
+		const out = Buffer.alloc(body.length + 8);
+		out.writeUInt32BE(data.length);
+		body.copy(out, 4);
+		out.writeUInt32BE(crc32(body), body.length + 4);
+		return out;
+	};
+	const text = `chara\0${Buffer.from(JSON.stringify(card)).toString('base64')}`;
+	return Buffer.concat([
+		Buffer.from('89504e470d0a1a0a', 'hex'),
+		chunk('IHDR', Buffer.from('00000001000000010800000000', 'hex')),
+		chunk('IDAT', deflateSync(Buffer.from([0, 0]))),
+		chunk('tEXt', Buffer.from(text)),
+		chunk('IEND', Buffer.alloc(0))
+	]);
+}
 
 let origin;
 before(async () => {
@@ -148,6 +171,61 @@ for (const engine of ENGINES) {
 				await openShared(data);
 				await page.getByText("This link doesn't contain a valid shared conversation.").waitFor();
 			}
+		});
+
+		for (const [name, mimeType, buffer] of [
+			['card.png', 'image/png', cardPng(CARD)],
+			['card.json', 'application/json', Buffer.from(JSON.stringify(CARD))]
+		]) {
+			it(`imports ${name} while the core is still loading`, async () => {
+				coreResponse = () => ({ delay: 1500 });
+				await page.goto(`${origin}/characters/new`);
+				await page.getByRole('button', { name: 'Import character' }).first().click();
+				const dialog = page.locator('dialog[open]');
+				await dialog.locator('input[type=file]').setInputFiles({ name, mimeType, buffer });
+				await dialog.getByRole('button', { name: 'Import character' }).click();
+				await dialog.getByRole('button', { name: 'Importing…' }).waitFor();
+				await dialog.waitFor({ state: 'hidden', timeout: 20_000 });
+				const values = await page.locator('input, textarea').evaluateAll((fields) => fields.map((field) => field.value));
+				assert.ok(values.includes('Növa 👋') && values.includes('From a card'), JSON.stringify(values));
+				assert.deepEqual(errors, []);
+			});
+		}
+
+		it('explains why an import failed', async () => {
+			await page.goto(`${origin}/characters/new`);
+			const importFile = async (buffer) => {
+				await page.locator('dialog input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer });
+				await page.locator('dialog[open]').getByRole('button', { name: 'Import character' }).click();
+			};
+			await page.getByRole('button', { name: 'Import character' }).first().click();
+			await importFile(Buffer.from('nope'));
+			await page.getByText('No embedded character card found in this PNG.').waitFor({ timeout: 20_000 });
+		});
+
+		it('shows a readable error when an import needs a core that cannot load', async () => {
+			coreResponse = () => ({ status: 503, body: 'down' });
+			await page.goto(`${origin}/characters/new`);
+			await page.getByRole('button', { name: 'Import character' }).first().click();
+			await page.locator('dialog input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: cardPng(CARD) });
+			await page.locator('dialog[open]').getByRole('button', { name: 'Import character' }).click();
+			await page.getByText("Couldn't load a required part of the app.").waitFor({ timeout: 20_000 });
+		});
+
+		it('logs in with a key and downloads a matching backup', async () => {
+			await page.goto(`${origin}/characters`);
+			await page.getByRole('button', { name: 'Settings' }).click();
+			await page.locator('dialog[open]').getByText('Account', { exact: true }).first().click();
+			await page.getByRole('button', { name: 'Log in' }).click();
+			await page.getByLabel('Private key').fill(` ${NSEC}\n`);
+			await page.getByRole('button', { name: 'Log in' }).click();
+			const [download] = await Promise.all([
+				page.waitForEvent('download', { timeout: 40_000 }),
+				page.getByRole('button', { name: 'Download backup' }).first().click({ timeout: 40_000 })
+			]);
+			const backup = JSON.parse(await readFile(await download.path(), 'utf8'));
+			assert.equal(backup.version, 2);
+			assert.equal(backup.nsec, NSEC);
 		});
 
 		it('handles many calls and large inputs', async () => {
