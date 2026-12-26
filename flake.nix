@@ -174,7 +174,8 @@
 
           buildPhase = ''
             runHook preBuild
-            pnpm run build
+            # Wails calls the Go core natively, so the WASM copy is left out.
+            pnpm run build:desktop
             runHook postBuild
           '';
 

@@ -55,7 +55,7 @@ build:
 		unset GOFLAGS; \
 		$(MAKE) wasm; \
 		pnpm --dir frontend install --frozen-lockfile; \
-		pnpm --dir frontend run build \
+		pnpm --dir frontend run build:desktop \
 	'
 	for target in $(TARGETS); do \
 		case "$$target" in android) continue ;; esac; \

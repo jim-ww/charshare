@@ -66,4 +66,5 @@ tasks:
             ref: .BUILD_FLAGS
     cmds:
       - make -C .. wasm
+      # Not build:desktop: the Android WebView runs the web build, WASM core included.
       - pnpm run build
