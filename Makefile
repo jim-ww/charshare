@@ -1,6 +1,16 @@
-.PHONY: dev icons bindings build-android run-android build release release-only changelog checksums android-apk
+.PHONY: wasm dev icons bindings build-android run-android build release release-only changelog checksums android-apk
+
+# Go core for the web build. Run it before any frontend build, check or test.
+# wasm_exec.js has to come from the same Go version as the binary.
+CORE_WASM_DIR := frontend/src/lib/core/gen
+wasm:
+	mkdir -p $(CORE_WASM_DIR)
+	GOFLAGS= CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o $(CORE_WASM_DIR)/core.wasm ./cmd/core-wasm
+	gzip -9 -n -f $(CORE_WASM_DIR)/core.wasm
+	{ echo '// @ts-nocheck'; cat "$$(go env GOROOT)/lib/wasm/wasm_exec.js"; } > $(CORE_WASM_DIR)/wasm_exec.js
 
 dev:
+	nix develop -c $(MAKE) wasm
 	nix develop -c wails3 dev
 
 APP_NAME := charshare
@@ -43,6 +53,7 @@ build:
 	nix develop -c bash -c ' \
 		set -eu; \
 		unset GOFLAGS; \
+		$(MAKE) wasm; \
 		pnpm --dir frontend install --frozen-lockfile; \
 		pnpm --dir frontend run build \
 	'
