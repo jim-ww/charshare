@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	"errors"
 	"maps"
 	"os"
@@ -63,13 +64,13 @@ func TestLifecycle(t *testing.T) {
 
 	v = open_(t, m)
 	var s string
-	if _, err := v.Get("charshare:a", &s); !v.Locked() || !errors.Is(err, ErrLocked) {
+	if _, err := v.Get("charshare:a", &s); !locked(t, v) || !errors.Is(err, ErrLocked) {
 		t.Errorf("read while locked: %v", err)
 	}
 	if err := v.Set("charshare:a", "x"); !errors.Is(err, ErrLocked) {
 		t.Errorf("wrote while locked: %v", err)
 	}
-	if err := v.Unlock("wrong"); !errors.Is(err, ErrPassphrase) || !v.Locked() {
+	if err := v.Unlock("wrong"); !errors.Is(err, ErrPassphrase) || !locked(t, v) {
 		t.Errorf("wrong passphrase: %v", err)
 	}
 	if err := v.ChangePassphrase("one", "two"); err != nil {
@@ -84,7 +85,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, v, "charshare:a", "secret ü")
-	if err := v.Disable("two"); err != nil || v.Encrypted() {
+	if err := v.Disable("two"); err != nil || encrypted(t, v) {
 		t.Fatal(err)
 	}
 	check(t, open_(t, m), "charshare:a", "secret ü")
@@ -96,14 +97,14 @@ func TestFailedMigrationChangesNothing(t *testing.T) {
 	v := open_(t, m)
 	v.Set("charshare:a", "x")
 	m.fail = errors.New("disk full")
-	if err := v.Enable("p"); err == nil || v.Encrypted() {
+	if err := v.Enable("p"); err == nil || encrypted(t, v) {
 		t.Errorf("enable: %v", err)
 	}
 	check(t, v, "charshare:a", "x")
 	m.fail = nil
 	v.Enable("p")
 	m.fail = errors.New("disk full")
-	if err := v.Disable("p"); err == nil || !v.Encrypted() {
+	if err := v.Disable("p"); err == nil || !encrypted(t, v) {
 		t.Errorf("disable: %v", err)
 	}
 	check(t, v, "charshare:a", "x")
@@ -147,5 +148,87 @@ func TestReadsWebAppData(t *testing.T) {
 	}
 	if _, err := v.Get("charshare:chats", &chats); err != nil || chats["c1"].Name != "Привет <&> \u2028" {
 		t.Errorf("got %v, %v", chats, err)
+	}
+}
+
+func status(t *testing.T, v *Vault) Status {
+	t.Helper()
+	s, err := v.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func encrypted(t *testing.T, v *Vault) bool { return status(t, v).Encrypted }
+func locked(t *testing.T, v *Vault) bool    { return status(t, v).Locked }
+
+// Two browser tabs share one store.
+func TestChangesMadeByAnotherTab(t *testing.T) {
+	m := &memory{data: map[string][]byte{}}
+	a, b := open_(t, m), open_(t, m)
+	a.Set("charshare:a", "x")
+	a.Enable("one")
+	if err := b.Set("charshare:a", "plain"); !errors.Is(err, ErrLocked) {
+		t.Errorf("wrote plain text into encrypted data: %v", err)
+	}
+	b.Unlock("one")
+	b.ChangePassphrase("one", "two")
+	check(t, a, "charshare:a", "x")
+	if err := a.Set("charshare:a", "y"); err != nil {
+		t.Errorf("a new passphrase locked the other tab: %v", err)
+	}
+	b.Disable("two")
+	check(t, a, "charshare:a", "y")
+	b.Enable("three")
+	if err := a.Set("charshare:a", "wrong key"); !errors.Is(err, ErrLocked) {
+		t.Errorf("wrote with an outdated key: %v", err)
+	}
+	check(t, b, "charshare:a", "y")
+}
+
+func TestImport(t *testing.T) {
+	source := &memory{data: map[string][]byte{}}
+	v := open_(t, source)
+	v.Set("charshare:a", "x")
+	v.Enable("p")
+	documents := map[string]jsontext.Value{}
+	for key, data := range source.data {
+		documents[key] = data
+	}
+
+	target := &memory{data: map[string][]byte{}}
+	v = open_(t, target)
+	if !status(t, v).Empty {
+		t.Error("new store isn't empty")
+	}
+	target.fail = errors.New("disk full")
+	if err := v.Import(documents); err == nil || !status(t, v).Empty {
+		t.Errorf("failed import: %v", err)
+	}
+	target.fail = nil
+	if err := v.Import(documents); err != nil || !locked(t, v) {
+		t.Fatalf("got %v", err)
+	}
+	v.Unlock("p")
+	check(t, v, "charshare:a", "x")
+	if err := v.Import(documents); !errors.Is(err, ErrNotEmpty) {
+		t.Errorf("imported over existing data: %v", err)
+	}
+	bad := map[string]jsontext.Value{metaKey: jsontext.Value(`{"version":9}`)}
+	target = &memory{data: map[string][]byte{}}
+	if err := open_(t, target).Import(bad); err == nil || len(target.data) != 0 {
+		t.Errorf("imported unreadable data: %v", err)
+	}
+}
+
+func TestSettingsKeyIsReserved(t *testing.T) {
+	v := open_(t, &memory{data: map[string][]byte{}})
+	var out any
+	_, getErr := v.Get(metaKey, &out)
+	for _, err := range []error{getErr, v.Set(metaKey, 1), v.Delete(metaKey)} {
+		if err != errReserved {
+			t.Errorf("got %v", err)
+		}
 	}
 }

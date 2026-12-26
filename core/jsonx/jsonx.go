@@ -20,14 +20,21 @@ func Unmarshal(data []byte, v any) error {
 	return json.Unmarshal(data, v, parseOptions)
 }
 
-// Marshal encodes like JSON.stringify(v).
+var writeOptions = json.JoinOptions(
+	jsontext.AllowDuplicateNames(true),
+	jsontext.AllowInvalidUTF8(true),
+	// Raw values may hold escaped half surrogate pairs, which Go would replace.
+	jsontext.PreserveRawStrings(true),
+)
+
+// Marshal encodes like JSON.stringify(v). Raw values are kept as they are.
 func Marshal(v any) ([]byte, error) {
-	return json.Marshal(v, jsontext.AllowInvalidUTF8(true))
+	return json.Marshal(v, writeOptions)
 }
 
 // MarshalIndent encodes like JSON.stringify(v, null, 2).
 func MarshalIndent(v any) ([]byte, error) {
-	return json.Marshal(v, jsontext.AllowInvalidUTF8(true), jsontext.WithIndent("  "))
+	return json.Marshal(v, writeOptions, jsontext.WithIndent("  "))
 }
 
 // TrimSpace trims the same characters as String.prototype.trim.

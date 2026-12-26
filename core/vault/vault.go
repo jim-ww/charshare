@@ -11,8 +11,10 @@ import (
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -36,6 +38,8 @@ var (
 	ErrPassphrase = errors.New("Incorrect passphrase")
 	ErrEnabled    = errors.New("Encryption is already enabled")
 	ErrDisabled   = errors.New("Encryption is not enabled")
+	ErrNotEmpty   = errors.New("There is already data here")
+	errReserved   = errors.New("this key is reserved for encryption settings")
 )
 
 // KDF is PBKDF2 with SHA-256. Browsers have a much faster native one.
@@ -69,10 +73,32 @@ type Vault struct {
 
 func Open(s store.Store, kdf KDF) (*Vault, error) {
 	v := &Vault{store: s, kdf: kdf}
-	data, err := s.Get(metaKey)
-	if err != nil || data == nil {
-		return v, err
+	return v, v.refresh()
+}
+
+// refresh rereads the encryption settings, which another browser tab may have
+// changed. The key is kept only if it still fits the data.
+func (v *Vault) refresh() error {
+	m, err := v.readMeta()
+	if err != nil || reflect.DeepEqual(m, v.meta) {
+		return err
 	}
+	v.meta = m
+	if m == nil || v.key != nil && !v.keyFits() {
+		v.key = nil
+	}
+	return nil
+}
+
+func (v *Vault) readMeta() (*meta, error) {
+	data, err := v.store.Get(metaKey)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	return parseMeta(data)
+}
+
+func parseMeta(data []byte) (*meta, error) {
 	var m meta
 	if err := jsonx.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("reading encryption settings: %w", err)
@@ -83,26 +109,81 @@ func Open(s store.Store, kdf KDF) (*Vault, error) {
 	if m.Iterations < 1 || m.Iterations > maxIterations || len(m.WrapIV) != nonceSize {
 		return nil, errors.New("encryption settings are damaged")
 	}
-	v.meta = &m
-	return v, nil
+	return &m, nil
 }
 
-func (v *Vault) Encrypted() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.meta != nil
+func (v *Vault) keyFits() bool {
+	keys, err := v.store.Keys()
+	if err != nil {
+		return false
+	}
+	for _, key := range keys {
+		if key == metaKey {
+			continue
+		}
+		data, err := v.store.Get(key)
+		if err != nil {
+			return false
+		}
+		_, err = v.decrypt(data)
+		return err == nil
+	}
+	return false
 }
 
-func (v *Vault) Locked() bool {
+type Status struct {
+	Encrypted bool `json:"encrypted"`
+	Locked    bool `json:"locked"`
+	Empty     bool `json:"empty"` // nothing has ever been saved
+}
+
+func (v *Vault) Status() (Status, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.meta != nil && v.key == nil
+	if err := v.refresh(); err != nil {
+		return Status{}, err
+	}
+	keys, err := v.store.Keys()
+	return Status{Encrypted: v.meta != nil, Locked: v.meta != nil && v.key == nil, Empty: len(keys) == 0}, err
+}
+
+// Import fills an empty store with the raw documents of another one, which
+// may be encrypted.
+func (v *Vault) Import(documents map[string]jsontext.Value) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	keys, err := v.store.Keys()
+	if err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		return ErrNotEmpty
+	}
+	put := map[string][]byte{}
+	for key, data := range documents {
+		put[key] = data
+	}
+	if data, ok := put[metaKey]; ok {
+		if _, err := parseMeta(data); err != nil {
+			return err
+		}
+	}
+	if err := v.store.Write(store.Batch{Put: put}); err != nil {
+		return err
+	}
+	return v.refresh()
 }
 
 // Get decodes a document into out, reporting whether it exists.
 func (v *Vault) Get(key string, out any) (bool, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if key == metaKey {
+		return false, errReserved
+	}
+	if err := v.refresh(); err != nil {
+		return false, err
+	}
 	data, err := v.store.Get(key)
 	if err != nil || data == nil {
 		return false, err
@@ -119,12 +200,18 @@ func (v *Vault) Get(key string, out any) (bool, error) {
 }
 
 func (v *Vault) Set(key string, value any) error {
+	if key == metaKey {
+		return errReserved
+	}
 	data, err := jsonx.Marshal(value)
 	if err != nil {
 		return err
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.refresh(); err != nil {
+		return err
+	}
 	if v.meta != nil {
 		if data, err = encrypt(v.key, data); err != nil {
 			return err
@@ -134,6 +221,9 @@ func (v *Vault) Set(key string, value any) error {
 }
 
 func (v *Vault) Delete(key string) error {
+	if key == metaKey {
+		return errReserved
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.store.Write(store.Batch{Delete: []string{key}})
@@ -156,6 +246,9 @@ func (v *Vault) Lock() {
 func (v *Vault) Enable(passphrase string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if err := v.refresh(); err != nil {
+		return err
+	}
 	if v.meta != nil {
 		return ErrEnabled
 	}
@@ -212,6 +305,9 @@ func (v *Vault) ChangePassphrase(old, new string) error {
 }
 
 func (v *Vault) unlock(passphrase string) error {
+	if err := v.refresh(); err != nil {
+		return err
+	}
 	if v.meta == nil {
 		return ErrDisabled
 	}
