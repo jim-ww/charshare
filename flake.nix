@@ -67,7 +67,7 @@
         # github.com/wailsapp/wails/v3 requirement.
         wails3Version = "v3.0.0-alpha2.117";
         wails3 = pkgs.writeShellScriptBin "wails3" ''
-          exec env GOFLAGS=-tags=gtk3 ${pkgs.go}/bin/go run github.com/wailsapp/wails/v3/cmd/wails3@${wails3Version} "$@"
+          exec env GOFLAGS=-tags=gtk3 ${pkgs.go_1_27}/bin/go run github.com/wailsapp/wails/v3/cmd/wails3@${wails3Version} "$@"
         '';
 
         # Self-contained Android SDK/NDK for `wails3 task android:*` — no manual
@@ -153,7 +153,7 @@
         });
       in
       {
-        packages.default = pkgs.buildGoModule {
+        packages.default = pkgs.buildGo127Module {
           pname = "charshare";
           version = "0.3.0";
           src = ./.;
@@ -236,7 +236,7 @@
 
         devShells.android = pkgs.mkShell {
           buildInputs = [
-            pkgs.go
+            pkgs.go_1_27
             wails3
             pkgs.nodejs
             pkgs.pnpm
@@ -262,7 +262,7 @@
 
         devShells.default = pkgs.mkShell {
           buildInputs = [
-            pkgs.go
+            pkgs.go_1_27
             wails3
             pkgs.nodejs
             pkgs.pnpm
