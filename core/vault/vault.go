@@ -1,0 +1,312 @@
+// Package vault adds optional passphrase encryption to a store.
+//
+// A random data key encrypts every document with AES-256-GCM. The data key is
+// itself encrypted with a key derived from the passphrase, so changing the
+// passphrase doesn't rewrite any data. The format is the web app's.
+package vault
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"charshare/core/jsonx"
+	"charshare/core/store"
+)
+
+const (
+	metaKey = store.Prefix + "encryption-meta"
+
+	metaVersion   = 1
+	iterations    = 250_000
+	maxIterations = 10_000_000
+	keySize       = 32
+	saltSize      = 16
+	nonceSize     = 12
+)
+
+var (
+	ErrLocked     = errors.New("Data is locked — unlock it first")
+	ErrPassphrase = errors.New("Incorrect passphrase")
+	ErrEnabled    = errors.New("Encryption is already enabled")
+	ErrDisabled   = errors.New("Encryption is not enabled")
+)
+
+// KDF is PBKDF2 with SHA-256. Browsers have a much faster native one.
+type KDF func(passphrase string, salt []byte, iterations, size int) ([]byte, error)
+
+func NativeKDF(passphrase string, salt []byte, iterations, size int) ([]byte, error) {
+	return pbkdf2.Key(sha256.New, passphrase, salt, iterations, size)
+}
+
+type meta struct {
+	Version    int    `json:"version"`
+	Salt       []byte `json:"salt"`
+	Iterations int    `json:"iterations"`
+	WrapIV     []byte `json:"wrapIv"`
+	WrappedDEK []byte `json:"wrappedDek"`
+}
+
+type envelope struct {
+	IV   []byte `json:"iv"`
+	Data []byte `json:"data"`
+}
+
+type Vault struct {
+	store store.Store
+	kdf   KDF
+
+	mu   sync.Mutex
+	key  []byte // nil while locked or not encrypted
+	meta *meta  // nil if not encrypted
+}
+
+func Open(s store.Store, kdf KDF) (*Vault, error) {
+	v := &Vault{store: s, kdf: kdf}
+	data, err := s.Get(metaKey)
+	if err != nil || data == nil {
+		return v, err
+	}
+	var m meta
+	if err := jsonx.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("reading encryption settings: %w", err)
+	}
+	if m.Version != metaVersion {
+		return nil, fmt.Errorf("data was encrypted by a newer version of the app (format %d)", m.Version)
+	}
+	if m.Iterations < 1 || m.Iterations > maxIterations || len(m.WrapIV) != nonceSize {
+		return nil, errors.New("encryption settings are damaged")
+	}
+	v.meta = &m
+	return v, nil
+}
+
+func (v *Vault) Encrypted() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.meta != nil
+}
+
+func (v *Vault) Locked() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.meta != nil && v.key == nil
+}
+
+// Get decodes a document into out, reporting whether it exists.
+func (v *Vault) Get(key string, out any) (bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	data, err := v.store.Get(key)
+	if err != nil || data == nil {
+		return false, err
+	}
+	if v.meta != nil {
+		if data, err = v.decrypt(data); err != nil {
+			return false, fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	if err := jsonx.Unmarshal(data, out); err != nil {
+		return false, fmt.Errorf("%s: %w", key, err)
+	}
+	return true, nil
+}
+
+func (v *Vault) Set(key string, value any) error {
+	data, err := jsonx.Marshal(value)
+	if err != nil {
+		return err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.meta != nil {
+		if data, err = encrypt(v.key, data); err != nil {
+			return err
+		}
+	}
+	return v.store.Write(store.Batch{Put: map[string][]byte{key: data}})
+}
+
+func (v *Vault) Delete(key string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.store.Write(store.Batch{Delete: []string{key}})
+}
+
+func (v *Vault) Unlock(passphrase string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.unlock(passphrase)
+}
+
+func (v *Vault) Lock() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	clear(v.key)
+	v.key = nil
+}
+
+// Enable encrypts all existing data.
+func (v *Vault) Enable(passphrase string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.meta != nil {
+		return ErrEnabled
+	}
+	key := random(keySize)
+	m, metaData, err := v.wrap(key, passphrase)
+	if err != nil {
+		return err
+	}
+	put, err := v.convertAll(func(data []byte) ([]byte, error) { return encrypt(key, data) })
+	if err != nil {
+		return err
+	}
+	put[metaKey] = metaData
+	if err := v.store.Write(store.Batch{Put: put}); err != nil {
+		return err
+	}
+	v.meta, v.key = m, key
+	return nil
+}
+
+// Disable decrypts all data.
+func (v *Vault) Disable(passphrase string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := v.unlock(passphrase); err != nil {
+		return err
+	}
+	put, err := v.convertAll(v.decrypt)
+	if err != nil {
+		return err
+	}
+	if err := v.store.Write(store.Batch{Put: put, Delete: []string{metaKey}}); err != nil {
+		return err
+	}
+	v.meta, v.key = nil, nil
+	return nil
+}
+
+func (v *Vault) ChangePassphrase(old, new string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := v.unlock(old); err != nil {
+		return err
+	}
+	m, metaData, err := v.wrap(v.key, new)
+	if err != nil {
+		return err
+	}
+	if err := v.store.Write(store.Batch{Put: map[string][]byte{metaKey: metaData}}); err != nil {
+		return err
+	}
+	v.meta = m
+	return nil
+}
+
+func (v *Vault) unlock(passphrase string) error {
+	if v.meta == nil {
+		return ErrDisabled
+	}
+	wrapper, err := v.kdf(passphrase, v.meta.Salt, v.meta.Iterations, keySize)
+	if err != nil {
+		return err
+	}
+	key, err := open(wrapper, v.meta.WrapIV, v.meta.WrappedDEK)
+	if err != nil || len(key) != keySize {
+		return ErrPassphrase
+	}
+	v.key = key
+	return nil
+}
+
+func (v *Vault) wrap(key []byte, passphrase string) (*meta, []byte, error) {
+	m := &meta{Version: metaVersion, Salt: random(saltSize), Iterations: iterations, WrapIV: random(nonceSize)}
+	wrapper, err := v.kdf(passphrase, m.Salt, m.Iterations, keySize)
+	if err != nil {
+		return nil, nil, err
+	}
+	aead, err := newAEAD(wrapper)
+	if err != nil {
+		return nil, nil, err
+	}
+	m.WrappedDEK = aead.Seal(nil, m.WrapIV, key, nil)
+	data, err := jsonx.Marshal(m)
+	return m, data, err
+}
+
+func (v *Vault) convertAll(convert func([]byte) ([]byte, error)) (map[string][]byte, error) {
+	keys, err := v.store.Keys()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]byte{}
+	for _, key := range keys {
+		if key == metaKey || !strings.HasPrefix(key, store.Prefix) {
+			continue
+		}
+		data, err := v.store.Get(key)
+		if err != nil {
+			return nil, err
+		}
+		if out[key], err = convert(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return out, nil
+}
+
+func (v *Vault) decrypt(data []byte) ([]byte, error) {
+	if v.key == nil {
+		return nil, ErrLocked
+	}
+	var e envelope
+	if err := jsonx.Unmarshal(data, &e); err != nil {
+		return nil, err
+	}
+	return open(v.key, e.IV, e.Data)
+}
+
+func encrypt(key, data []byte) ([]byte, error) {
+	if key == nil {
+		return nil, ErrLocked
+	}
+	aead, err := newAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	nonce := random(nonceSize)
+	return jsonx.Marshal(envelope{IV: nonce, Data: aead.Seal(nil, nonce, data, nil)})
+}
+
+func open(key, nonce, data []byte) ([]byte, error) {
+	aead, err := newAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	if len(nonce) != nonceSize {
+		return nil, errors.New("encrypted data is damaged")
+	}
+	return aead.Open(nil, nonce, data, nil)
+}
+
+func newAEAD(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+func random(size int) []byte {
+	b := make([]byte, size)
+	rand.Read(b) // never fails
+	return b
+}

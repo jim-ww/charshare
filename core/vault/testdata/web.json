@@ -1,0 +1,13 @@
+{
+	"charshare:chats": {
+		"iv": "V4SS2K2KDF+zeOul",
+		"data": "idOXKl3LBOu7AYWN/SRI7V2ukzYzxj0i+9Js0ye6LeXjBSF/LA99rpBkK9xqcdLaspATOVXb"
+	},
+	"charshare:encryption-meta": {
+		"version": 1,
+		"salt": "sIBaaXv3vVRwLwQ+tjE4Jg==",
+		"iterations": 250000,
+		"wrapIv": "3s7nhJdIG8hWvVmg",
+		"wrappedDek": "U8RmmkPMsrXWg00aAcvhYii7pPGJTDkCBCjrP5FAZjQT6Zg/Ec6Mue6bgcVq/NQY"
+	}
+}
