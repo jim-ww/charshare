@@ -1,0 +1,245 @@
+// Package ai talks to language models: it writes the prompts, streams the
+// replies and saves them to chats.
+package ai
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"charshare/core/data"
+	"charshare/core/jsonx"
+)
+
+// Message is one message of a request.
+type Message struct {
+	Role    string `json:"role"` // system, user or assistant
+	Content string `json:"content"`
+}
+
+type Request struct {
+	URL    string
+	Header map[string]string
+	Body   []byte
+}
+
+type Response struct {
+	Status int
+	Body   io.ReadCloser
+}
+
+// Fetch sends a POST request. The body must be readable while it arrives, and
+// fail once ctx is canceled.
+type Fetch func(ctx context.Context, r Request) (*Response, error)
+
+const maxErrorBody = 4 << 10
+
+type openAIRequest struct {
+	Model             string     `json:"model"`
+	Messages          []Message  `json:"messages"`
+	Stream            bool       `json:"stream"`
+	Temperature       float64    `json:"temperature"`
+	MaxTokens         float64    `json:"max_tokens"`
+	TopP              float64    `json:"top_p"`
+	MinP              float64    `json:"min_p"`
+	RepetitionPenalty *float64   `json:"repetition_penalty,omitempty"`
+	FrequencyPenalty  float64    `json:"frequency_penalty"`
+	Reasoning         *reasoning `json:"reasoning,omitempty"`
+}
+
+type reasoning struct {
+	Effort string `json:"effort"`
+}
+
+type ollamaRequest struct {
+	Model     string        `json:"model"`
+	Messages  []Message     `json:"messages"`
+	Stream    bool          `json:"stream"`
+	KeepAlive string        `json:"keep_alive"`
+	Think     *bool         `json:"think,omitempty"`
+	Options   ollamaOptions `json:"options"`
+}
+
+type ollamaOptions struct {
+	Temperature   float64 `json:"temperature"`
+	TopK          float64 `json:"top_k"`
+	TopP          float64 `json:"top_p"`
+	MinP          float64 `json:"min_p"`
+	RepeatPenalty float64 `json:"repeat_penalty"`
+	NumPredict    float64 `json:"num_predict"`
+	NumCtx        float64 `json:"num_ctx"`
+}
+
+// chunk is one part of a streamed reply, in either format.
+type chunk struct {
+	// OpenAI
+	Choices []struct {
+		Delta struct {
+			Content string `json:"content"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	// Ollama
+	Message struct {
+		Content string `json:"content"`
+	} `json:"message"`
+	DoneReason string `json:"done_reason"`
+}
+
+func buildRequest(c data.ProviderConfig, messages []Message) (name string, r Request, err error) {
+	r.Header = map[string]string{"Content-Type": "application/json"}
+	base := strings.TrimSuffix(jsonx.TrimSpace(c.BaseURL), "/")
+	if c.Provider == data.Ollama {
+		body := ollamaRequest{
+			Model: c.Model, Messages: messages, Stream: true,
+			KeepAlive: strconv.FormatFloat(c.KeepAliveMinutes, 'f', -1, 64) + "m",
+			Options: ollamaOptions{
+				Temperature: c.Temperature, TopK: c.TopK, TopP: c.TopP, MinP: c.MinP,
+				RepeatPenalty: c.RepetitionPenalty, NumPredict: c.MaxTokens, NumCtx: c.ContextSize,
+			},
+		}
+		if c.DisableThinking {
+			body.Think = new(false)
+		}
+		r.URL = base + "/api/chat"
+		r.Body, err = jsonx.Marshal(body)
+		return "Ollama", r, err
+	}
+
+	body := openAIRequest{
+		Model: c.Model, Messages: messages, Stream: true, Temperature: c.Temperature, MaxTokens: c.MaxTokens,
+		TopP: c.TopP, MinP: c.MinP, FrequencyPenalty: c.FrequencyPenalty,
+	}
+	switch c.Provider {
+	case data.OpenRouter:
+		name, r.URL = "OpenRouter", "https://openrouter.ai/api/v1/chat/completions"
+		body.RepetitionPenalty = &c.RepetitionPenalty
+		if c.DisableThinking {
+			body.Reasoning = &reasoning{Effort: "none"}
+		}
+	case data.HuggingFace:
+		name, r.URL = "Hugging Face", "https://router.huggingface.co/v1/chat/completions"
+	case data.OpenAICompatible:
+		name, r.URL = "OpenAI-compatible", base+"/chat/completions"
+	default:
+		return "", r, fmt.Errorf("unknown AI provider %q", c.Provider)
+	}
+	r.Header["Accept"] = "text/event-stream"
+	// Some self-hosted servers need no key.
+	if c.APIKey != "" || c.Provider != data.OpenAICompatible {
+		r.Header["Authorization"] = "Bearer " + c.APIKey
+	}
+	r.Body, err = jsonx.Marshal(body)
+	return name, r, err
+}
+
+// request sends one request and returns the reply, also when it was cut short
+// by an error. finish is why the model stopped.
+func request(ctx context.Context, fetch Fetch, c data.ProviderConfig, messages []Message, onText func(string)) (text, finish string, err error) {
+	name, r, err := buildRequest(c, messages)
+	if err != nil {
+		return "", "", err
+	}
+	if c.RequestTimeout > 0 {
+		timeout := time.Duration(c.RequestTimeout * float64(time.Second))
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, timeout, fmt.Errorf("%s took longer than the request timeout of %v", name, timeout))
+		defer cancel()
+	}
+	defer func() {
+		if err != nil && ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
+	}()
+
+	response, err := fetch(ctx, r)
+	if err != nil {
+		return "", "", fmt.Errorf("%s request failed: %w", name, err)
+	}
+	defer response.Body.Close()
+	if response.Status < 200 || response.Status > 299 {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
+		return "", "", fmt.Errorf("%s request failed: %d %s", name, response.Status, bytes.TrimSpace(body))
+	}
+
+	var raw strings.Builder
+	lines := bufio.NewReader(response.Body)
+	for {
+		line, readErr := lines.ReadBytes('\n')
+		part, err := parseLine(line)
+		if err != nil {
+			return stripThinking(raw.String()), finish, fmt.Errorf("%s request failed: %w", name, err)
+		}
+		delta := part.Message.Content
+		if part.DoneReason != "" {
+			finish = part.DoneReason
+		}
+		if len(part.Choices) > 0 {
+			delta += part.Choices[0].Delta.Content
+			if reason := part.Choices[0].FinishReason; reason != "" {
+				finish = reason
+			}
+		}
+		if delta != "" {
+			raw.WriteString(delta)
+			onText(stripThinking(raw.String()))
+		}
+		if errors.Is(readErr, io.EOF) {
+			return stripThinking(raw.String()), finish, nil
+		}
+		if readErr != nil {
+			return stripThinking(raw.String()), finish, fmt.Errorf("%s stopped responding: %w", name, readErr)
+		}
+	}
+}
+
+// parseLine reads a line of either an event stream or a list of JSON objects.
+// Lines that are neither, such as keep-alive comments, are skipped.
+func parseLine(line []byte) (chunk, error) {
+	line = bytes.TrimSpace(line)
+	line = bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
+	if len(line) == 0 || line[0] != '{' {
+		return chunk{}, nil
+	}
+	// The status is already 200 when an error happens during the reply.
+	// Ollama sends a string, the others an object.
+	var simple struct {
+		Error string `json:"error"`
+	}
+	if jsonx.Unmarshal(line, &simple) == nil && simple.Error != "" {
+		return chunk{}, errors.New(simple.Error)
+	}
+	var detailed struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if jsonx.Unmarshal(line, &detailed) == nil && detailed.Error.Message != "" {
+		return chunk{}, errors.New(detailed.Error.Message)
+	}
+	var c chunk
+	if jsonx.Unmarshal(line, &c) != nil {
+		return chunk{}, nil
+	}
+	return c, nil
+}
+
+var (
+	thinking     = regexp.MustCompile(`(?is)<think[^>]*>.*?</think[^>]*>`)
+	openThinking = regexp.MustCompile(`(?is)<think[^>]*>.*$`)
+)
+
+// stripThinking removes reasoning that some models write into the reply itself.
+func stripThinking(text string) string {
+	if !strings.Contains(text, "<") {
+		return text
+	}
+	return openThinking.ReplaceAllString(thinking.ReplaceAllString(text, ""), "")
+}

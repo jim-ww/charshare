@@ -74,7 +74,7 @@ func (d *Data) Personas() ([]*Persona, error) {
 	return personas, nil
 }
 
-func (d *Data) persona(id string) (*Persona, error) {
+func (d *Data) Persona(id string) (*Persona, error) {
 	items, err := d.load(personasKey)
 	if err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func (d *Data) CreatePersona(name, description string) (*Persona, error) {
 func (d *Data) UpdatePersona(id, name, description string) (*Persona, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	p, err := d.persona(id)
+	p, err := d.Persona(id)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (d *Data) RestorePersona(p *Persona, replace bool) (Restored, error) {
 }
 
 func (d *Data) ExportPersona(id string) (string, error) {
-	p, err := d.persona(id)
+	p, err := d.Persona(id)
 	if err != nil {
 		return "", err
 	}
