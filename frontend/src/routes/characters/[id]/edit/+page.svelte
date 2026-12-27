@@ -8,12 +8,10 @@
 	import {
 		createOrEditCharacter,
 		getMyCharacters,
-		importCharacterCardJson,
-		importCharacterCardPng,
-		importCharacterDraft,
 		isCharacterLocalOnly,
 		isCharactersReady
 	} from '$lib/state/characters.svelte';
+	import { parseCharacterFile } from '$lib/import/characterCard';
 	import CharacterForm from '$lib/components/CharacterForm.svelte';
 	import ChatSiteImportPanel from '$lib/components/ChatSiteImportPanel.svelte';
 	import { isWailsDesktop } from '$lib/wails';
@@ -97,16 +95,7 @@
 		importing = true;
 		importError = '';
 		try {
-			if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
-				applyImportedDraft(await importCharacterCardPng(new Uint8Array(await file.arrayBuffer())));
-			} else {
-				const text = await file.text();
-				try {
-					applyImportedDraft(importCharacterDraft(text));
-				} catch {
-					applyImportedDraft(await importCharacterCardJson(text));
-				}
-			}
+			applyImportedDraft(await parseCharacterFile(new Uint8Array(await file.arrayBuffer())));
 			showImportModal = false;
 		} catch (err) {
 			importError = err instanceof Error ? err.message : 'Failed to import character.';

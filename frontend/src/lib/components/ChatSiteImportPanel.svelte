@@ -2,11 +2,7 @@
 	import { onDestroy } from "svelte";
 	import type { CharacterDraft } from "$lib/types/character";
 	import type { MessageRole } from "$lib/types/chat";
-	import {
-		mapProxyChatRequestToDraft,
-		mapProxyChatRequestToHistory,
-		parseProxyChatRequestBody,
-	} from "$lib/import/proxyChatImport";
+	import { parseSiteChat } from "$lib/import/characterCard";
 	import {
 		onProxyImportReceived,
 		startProxyImportServer,
@@ -48,18 +44,15 @@
 		starting = true;
 		try {
 			unsubscribe?.();
-			unsubscribe = onProxyImportReceived((raw) => {
+			unsubscribe = onProxyImportReceived(async (raw) => {
+				const chat = await parseSiteChat(raw).catch(() => null);
 				if (handled) return;
-				const request = parseProxyChatRequestBody(raw);
-				if (!request) {
+				if (!chat) {
 					error = m.chat_site_import_no_request_error();
 					return;
 				}
 				handled = true;
-				onimport(
-					mapProxyChatRequestToDraft(request),
-					importMessages ? mapProxyChatRequestToHistory(request) : [],
-				);
+				onimport(chat.draft, importMessages ? chat.history : []);
 				close();
 			});
 			const err = await startProxyImportServer();

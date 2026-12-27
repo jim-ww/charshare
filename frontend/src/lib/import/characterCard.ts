@@ -1,16 +1,25 @@
-/** TavernAI/SillyTavern character cards (V1 and V2), as JSON or inside a PNG. */
+/** Files and requests that characters come from (see core/card). */
 import { base64ToBytes, bytesToBase64 } from '$lib/base64';
 import { callCore } from '$lib/core';
-import type { Character, CharacterFields } from '$lib/types';
+import type { Character, CharacterDraft } from '$lib/types';
+import type { MessageRole } from '$lib/types/chat';
 
-type CharacterCardDraft = Omit<CharacterFields, 'id' | 'version' | 'forked_from' | 'media'>;
-
-export function parseTavernCardJson(json: string): Promise<CharacterCardDraft> {
-	return callCore('card.parseJSON', json);
+/** Reads a character exported by this app, or a card. It becomes a new
+ *  character. */
+export function parseCharacterFile(bytes: Uint8Array): Promise<CharacterDraft> {
+	return callCore('card.parseFile', bytesToBase64(bytes));
 }
 
-export function parseTavernCardPng(bytes: Uint8Array): Promise<CharacterCardDraft> {
-	return callCore('card.parsePNG', bytesToBase64(bytes));
+export interface SiteChat {
+	draft: CharacterDraft;
+	history: { role: MessageRole; content: string }[];
+}
+
+/** Reads what a chat site sent to the import server. Rejects if there is no
+ *  chat in it. */
+export async function parseSiteChat(body: string): Promise<SiteChat> {
+	const { card, history } = await callCore<{ card: CharacterDraft; history: SiteChat['history'] }>('card.parseSiteChat', body);
+	return { draft: { ...card, media: [] }, history };
 }
 
 /** Embeds `character` as a V2 card, replacing any card already in the PNG. */

@@ -2,9 +2,9 @@
 	import type { Character, ChatId } from "$lib/types";
 	import {
 		getMyCharacters,
-		importCharacterDraft,
 		createOrEditCharacter,
 	} from "$lib/state/characters.svelte";
+	import { parseCharacterFile } from "$lib/import/characterCard";
 	import { setChatCharacter } from "$lib/state/chats.svelte";
 	import { retryCharacterLoad } from "$lib/state/characterCache.svelte";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
@@ -92,8 +92,7 @@
 		if (!file) return;
 		reassigning = true;
 		try {
-			const text = await file.text();
-			const draft = importCharacterDraft(text);
+			const draft = await parseCharacterFile(new Uint8Array(await file.arrayBuffer()));
 			const character = await createOrEditCharacter(draft, {
 				localOnly: true,
 			});
@@ -206,7 +205,7 @@
 		<input
 			class="file-input file-input-bordered file-input-sm"
 			type="file"
-			accept="application/json,.json"
+			accept="application/json,.json,image/png,.png"
 			disabled={reassigning}
 			onchange={handleUpload}
 		/>

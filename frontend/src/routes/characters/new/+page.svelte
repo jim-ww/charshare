@@ -5,11 +5,9 @@
 	import type { MessageRole } from '$lib/types/chat';
 	import {
 		createOrEditCharacter,
-		importCharacterCardJson,
-		importCharacterCardPng,
-		importCharacterDraft
 	} from '$lib/state/characters.svelte';
 	import { addMessage, createChat } from '$lib/state/chats.svelte';
+	import { parseCharacterFile } from '$lib/import/characterCard';
 	import CharacterForm from '$lib/components/CharacterForm.svelte';
 	import ChatSiteImportPanel from '$lib/components/ChatSiteImportPanel.svelte';
 	import { isWailsDesktop } from '$lib/wails';
@@ -76,16 +74,7 @@
 		importing = true;
 		importError = '';
 		try {
-			if (file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')) {
-				importedDraft = await importCharacterCardPng(new Uint8Array(await file.arrayBuffer()));
-			} else {
-				const text = await file.text();
-				try {
-					importedDraft = importCharacterDraft(text);
-				} catch {
-					importedDraft = await importCharacterCardJson(text);
-				}
-			}
+			importedDraft = await parseCharacterFile(new Uint8Array(await file.arrayBuffer()));
 			formKey += 1;
 			showImportModal = false;
 		} catch (err) {

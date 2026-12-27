@@ -3,7 +3,7 @@ import type { Character, CharacterDraft, CharacterId } from '$lib/types';
 import { firstImageUrl } from '$lib/types/media';
 import { run, runAlongside, watch } from '$lib/storage';
 import { initAuth } from '$lib/state/auth.svelte';
-import { embedTavernCardInPng, parseTavernCardJson, parseTavernCardPng } from '$lib/import/characterCard';
+import { embedTavernCardInPng } from '$lib/import/characterCard';
 
 /** The user's own characters. The Go core owns them (see
  *  core/social/characters.go); this is a copy for the UI to show. */
@@ -124,8 +124,8 @@ export async function forkCharacter(source: Character): Promise<Character> {
 	return show(await runAlongside<OwnCharacter>('characters.fork', source));
 }
 
-/** Serializes a character for the "Export" action — plain JSON so it round-trips
- *  through importCharacterDraft (see below). */
+/** Serializes a character for the "Export" action, which
+ *  parseCharacterFile reads. */
 export function exportCharacter(character: Character): string {
 	return JSON.stringify(character, null, 2);
 }
@@ -174,53 +174,4 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 		img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
 		img.src = url;
 	});
-}
-
-/** Parses a raw TavernAI/SillyTavern character-card JSON blob (the "V1" flat
- *  shape, or the wrapped "V2" `chara_card_v2` spec) into a fresh draft — same
- *  "always creates a new character" contract as importCharacterDraft, since
- *  a third-party card has no id in our system to collide with. No embedded
- *  image support here (see the PNG variant below) — images stay externally
- *  hosted only, per the "no upload" rule the character form enforces. */
-export async function importCharacterCardJson(json: string): Promise<CharacterDraft> {
-	return { ...(await parseTavernCardJson(json)), media: [] };
-}
-
-/** Same as importCharacterCardJson, but for a card embedded in a PNG image
- *  (the common TavernAI/SillyTavern distribution format — see
- *  import/characterCard.ts). */
-export async function importCharacterCardPng(bytes: Uint8Array): Promise<CharacterDraft> {
-	return { ...(await parseTavernCardPng(bytes)), media: [] };
-}
-
-/** Parses a previously-exported character JSON into a fresh draft — strips
- *  id/version/timestamps/forked_from so importing always creates a brand new
- *  character rather than colliding with the source. */
-export function importCharacterDraft(json: string): CharacterDraft {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(json);
-	} catch {
-		throw new Error('Not valid JSON.');
-	}
-	if (typeof parsed !== 'object' || parsed === null || typeof (parsed as Character).name !== 'string') {
-		throw new Error('Not a valid character export.');
-	}
-	const source = parsed as Character;
-	return {
-		name: source.name,
-		media: Array.isArray(source.media) ? source.media : [],
-		description: source.description ?? '',
-		personality: source.personality ?? '',
-		scenario: source.scenario ?? '',
-		tags: source.tags ?? [],
-		nsfw: source.nsfw ?? false,
-		language: source.language ?? '',
-		system_prompt: source.system_prompt ?? '',
-		first_message: source.first_message ?? '',
-		alternate_greetings: source.alternate_greetings ?? [],
-		example_dialogues: source.example_dialogues ?? [],
-		comments_enabled: source.comments_enabled ?? true,
-		slideshow_enabled: source.slideshow_enabled ?? false
-	};
 }
