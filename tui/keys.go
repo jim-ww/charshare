@@ -163,6 +163,9 @@ func (a *App) drawHints(r ui.Rect) {
 		hint("Esc", m("tui_key_stop_typing"), a.Blur)
 		before = "Alt+"
 	}
+	if !hint("Tab", m("tui_key_next_area"), a.NextGroup) {
+		return
+	}
 	for _, s := range append(page, everywhere[:3]...) {
 		if !hint(before+s.key, s.label, s.do) {
 			return

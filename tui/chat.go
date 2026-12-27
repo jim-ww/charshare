@@ -187,10 +187,13 @@ func (p *chatPage) drawSidebar(r ui.Rect) {
 		defer a.Group("chats")()
 		groups := a.chatGroups()
 		if len(groups) > 0 {
-			first := "chats/" + groups[0].characterID
-			if a.StartGroup("chats", first); p.id == "" {
-				a.Home(first)
+			start := "chats/" + groups[0].characterID
+			if chat := a.chats[p.id]; chat != nil {
+				start = "chats/" + chat.CharacterID
+			} else {
+				a.Home(start)
 			}
+			a.StartGroup("chats", start)
 		}
 		if len(groups) == 0 {
 			c.Gap(1)

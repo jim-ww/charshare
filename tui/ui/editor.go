@@ -454,6 +454,8 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 		switch {
 		case mod&tcell.ModAlt != 0:
 			return false
+		case !f.Multiline && mod == 0 && from == to && e.cursor == 0:
+			return false // goes on to what is next to it
 		case word:
 			e.move(previousWord(text, e.cursor), shift)
 		case from != to && !shift:
@@ -464,6 +466,8 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 	case tcell.KeyRight:
 		switch {
 		case mod&tcell.ModAlt != 0:
+			return false
+		case !f.Multiline && mod == 0 && from == to && e.cursor == len(text):
 			return false
 		case word:
 			e.move(nextWord(text, e.cursor), shift)

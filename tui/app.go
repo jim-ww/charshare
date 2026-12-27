@@ -515,6 +515,14 @@ func (a *App) userName() string {
 
 func (a *App) drawNavBar(r ui.Rect) {
 	defer a.Group("nav")()
+	switch {
+	case r.W < 100:
+		a.StartGroup("nav", "nav/menu")
+	case a.route().page == "chats":
+		a.StartGroup("nav", "nav/chats")
+	default:
+		a.StartGroup("nav", "nav/characters")
+	}
 	section := func(page string) ui.Look {
 		at := a.route().page
 		if at == "character" || at == "new" || at == "edit" {

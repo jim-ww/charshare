@@ -610,6 +610,18 @@ func TestCharacterCards(t *testing.T) {
 	f.write("h")
 	on(card(first))
 	f.write("l")
+	// Up leads to the tabs, where left and right switch between them.
+	for range 2 {
+		f.send(tcell.KeyUp, 0)
+	}
+	on("nav/characters")
+	f.send(tcell.KeyRight, 0)
+	on("nav/chats")
+	f.send(tcell.KeyRight, 0)
+	on("nav/search")
+	f.send(tcell.KeyLeft, 0)
+	on("nav/chats")
+	f.do(func() { f.App.Focus(card(second)) })
 	// Tab goes around all areas, and comes back to the same card.
 	stops := 0
 	for back := false; !back; stops++ {
