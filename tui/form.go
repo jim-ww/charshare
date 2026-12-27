@@ -172,6 +172,7 @@ func (p *formPage) draw(r ui.Rect) {
 		failure = ui.Wrap([]ui.Span{{Text: p.failure, Style: ui.Style{Color: a.Theme.Error}}}, width)
 		footer += len(failure)
 	}
+	a.Home("form/name")
 	a.Scroll("form/scroll", ui.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: r.H - 3 - footer}, false, func(c *ui.Column) {
 		c.X, c.W = x, width
 		if width < 100 {

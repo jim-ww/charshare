@@ -70,12 +70,15 @@ func (a *App) keys() {
 			a.visit(route{page: "characters"})
 		}
 	case a.Key(tcell.KeyEscape, 0):
-		main := a.route().page == "characters" || a.route().page == "chats"
-		if a.Typing() || main {
+		r := a.route()
+		switch typing := a.Typing(); {
+		case r.page == "chats" && r.id != "", typing && r.page != "characters" && r.page != "chats":
 			a.Blur()
-		} else if a.at > 0 {
+		case r.page == "characters" || r.page == "chats":
+			a.FocusHome()
+		case a.at > 0:
 			a.step(-1)
-		} else {
+		default:
 			a.visit(route{page: "characters"})
 		}
 	}

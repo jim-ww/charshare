@@ -50,6 +50,7 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 		shown = known[:min(fewTags, len(known))]
 	}
 
+	end := c.Group(id + "/list")
 	chip := func(flow *ui.Flow, name, about string) {
 		look, mark := ui.Plain, ""
 		if slices.Contains(selected, name) {
@@ -110,6 +111,7 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 		c.Gap(1)
 	}
 
+	end()
 	flow = c.Flow()
 	field := flow.Next(min(24, c.W), 1)
 	_, entered := c.Edit(id+"/custom", field, &p.custom, ui.Field{Placeholder: m("tag_carousel_custom_placeholder"), Submit: true})

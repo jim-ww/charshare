@@ -98,6 +98,9 @@ func (s *settings) draw() {
 		}[s.tab]
 		top := c.Y
 		view := ui.Rect{X: c.X, Y: top, W: c.W, H: height - 2}
+		current, end := "settings/tab/"+s.tab, a.Group("settings/tabs")
+		a.Home(current)
+		a.StartGroup("settings/tabs", current)
 		if width >= 70 {
 			c.Heading(m("settings_heading"))
 			c.Gap(1)
@@ -135,6 +138,7 @@ func (s *settings) draw() {
 			c.Line()
 			view.Y, view.H = c.Y, max(view.H-(c.Y-top), 1)
 		}
+		end()
 		a.Scroll("settings/"+s.tab, view, false, draw)
 		c.Y = top + height - 2
 	}) {

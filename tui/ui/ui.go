@@ -77,6 +77,11 @@ type UI struct {
 	focus       string
 	focusOrder  []string // of the topmost layer with a popup that blocks others
 	focusRects  []Rect
+	focusGroups []string          // what Tab treats as one, or "" for a widget of its own
+	group       string            // being drawn
+	groupStart  map[string]string // where Tab enters a group the first time
+	groupFocus  map[string]string // what had the keyboard last in each group
+	autoFocus   bool              // the keyboard is at home until the user does something
 	focusLayer  int
 	focusBefore []string // for each open modal popup, what to go back to
 	focusMoved  bool     // so that scroll areas show it
@@ -99,7 +104,7 @@ type UI struct {
 func New(screen tcell.Screen) *UI {
 	return &UI{
 		Theme: FindTheme("dracula"), screen: screen,
-		scrolls: map[string]*scroll{}, editors: map[string]*editor{}, open: map[string]bool{},
+		groupFocus: map[string]string{}, scrolls: map[string]*scroll{}, editors: map[string]*editor{}, open: map[string]bool{},
 		wrapped: map[wrapKey][]Line{}, jobs: make(chan func(), 1000),
 	}
 }
@@ -187,11 +192,13 @@ func (u *UI) Handle(event tcell.Event, draw func()) {
 			return
 		}
 		u.in.key = event
+		u.autoFocus = false
 	case *tcell.EventMouse:
 		u.mouseX, u.mouseY = event.Position()
 		buttons := event.Buttons()
 		down := buttons&tcell.Button1 != 0
 		u.in.clicked = down && !u.mouseDown
+		u.autoFocus = u.autoFocus && !down
 		if moved := down == u.mouseDown && buttons&(tcell.WheelUp|tcell.WheelDown) == 0 && !down; moved {
 			return // nothing reacts to hovering
 		}
@@ -243,6 +250,7 @@ func (u *UI) frame(draw func()) {
 	u.images.wanted, u.images.animating = nil, false
 	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
+	u.focusGroups, u.group, u.groupStart = nil, "", map[string]string{}
 	u.focusOrder, u.focusRects, u.focusLayer, u.tip, u.home, u.mainScroll = nil, nil, 0, "", "", ""
 	for _, a := range u.before {
 		if a.modal {
@@ -257,7 +265,7 @@ func (u *UI) frame(draw func()) {
 		u.popups = u.popups[1:]
 		u.layer++
 		u.areas = append(u.areas, area{p.rect, u.layer, p.modal})
-		u.clip = u.Screen()
+		u.clip, u.group = u.Screen(), ""
 		p.draw()
 	}
 	u.moveFocus()
@@ -281,6 +289,15 @@ func (u *UI) moveFocus() {
 	}
 	if modals > 0 && u.focus == "" && layer == u.focusLayer && len(u.focusOrder) > 0 {
 		u.focus = u.focusOrder[0]
+		if u.Reachable(u.home) {
+			u.focus = u.home
+		}
+	}
+	if u.autoFocus && u.focus != u.home && u.Reachable(u.home) {
+		u.focus, u.again = u.home, true // without scrolling there
+	}
+	if i := slices.Index(u.focusOrder, u.focus); i >= 0 && u.focusGroups[i] != "" {
+		u.groupFocus[u.focusGroups[i]] = u.focus
 	}
 	key := u.in.key
 	if key == nil || len(u.focusOrder) == 0 {
@@ -297,11 +314,52 @@ func (u *UI) moveFocus() {
 		return
 	}
 	u.in.key = nil
-	i := slices.Index(u.focusOrder, u.focus)
-	if i < 0 && step < 0 {
-		i = 0
+	u.Focus(u.nextStop(step))
+}
+
+// nextStop is what Tab goes to: another widget, or where the keyboard was
+// last in another group.
+func (u *UI) nextStop(step int) string {
+	i, n := slices.Index(u.focusOrder, u.focus), len(u.focusOrder)
+	if i < 0 {
+		if u.Reachable(u.home) {
+			return u.home
+		}
+		if step < 0 {
+			i = 0
+		}
 	}
-	u.Focus(u.focusOrder[(i+step+len(u.focusOrder))%len(u.focusOrder)])
+	group := ""
+	if i >= 0 {
+		group = u.focusGroups[i]
+	}
+	for range n {
+		i = (i + step + n) % n
+		if g := u.focusGroups[i]; g == "" || g != group {
+			break
+		}
+	}
+	group = u.focusGroups[i]
+	if group == "" {
+		return u.focusOrder[i]
+	}
+	for _, id := range []string{u.groupFocus[group], u.groupStart[group]} {
+		if at := slices.Index(u.focusOrder, id); at >= 0 && u.focusGroups[at] == group {
+			return id
+		}
+	}
+	return u.focusOrder[slices.Index(u.focusGroups, group)]
+}
+
+// StartGroup sets which widget Tab goes to if it hasn't been in a group yet.
+func (u *UI) StartGroup(group, id string) { u.groupStart[group] = id }
+
+// Group makes Tab treat the widgets drawn until the returned function is
+// called as one. Arrow keys move between them.
+func (u *UI) Group(id string) (end func()) {
+	before := u.group
+	u.group = id
+	return func() { u.group = before }
 }
 
 // moveFocusTowards goes to the nearest widget in the direction of an arrow key.
@@ -384,7 +442,11 @@ func (u *UI) moveFocusTowards(key *tcell.EventKey) {
 func (u *UI) Screen() Rect { return Rect{0, 0, u.width, u.height} }
 
 // Focus moves the keyboard to a widget.
-func (u *UI) Focus(id string) { u.focus, u.focusMoved = id, true }
+func (u *UI) Focus(id string) { u.focus, u.focusMoved, u.autoFocus = id, true, false }
+
+// FocusHome gives the keyboard to what Home names, even if that only appears
+// or changes later, until the user does something.
+func (u *UI) FocusHome() { u.focus, u.autoFocus = "", true }
 
 func (u *UI) Focused(id string) bool { return u.focus == id }
 
@@ -394,8 +456,7 @@ func (u *UI) Reachable(id string) bool { return slices.Contains(u.focusOrder, id
 // Press uses a button in the next frame, if it's shown and enabled.
 func (u *UI) Press(id string) { u.pressing = id }
 
-// Home sets where the arrow keys start in this frame if no widget has the
-// keyboard.
+// Home sets where the keyboard starts in this frame.
 func (u *UI) Home(id string) { u.home = id }
 
 // MainScroll sets which area keys scroll in this frame, unless the keyboard is
@@ -406,7 +467,7 @@ func (u *UI) MainScroll(id string) { u.mainScroll = id }
 func (u *UI) HasFocus() bool { return slices.Contains(u.focusOrder, u.focus) }
 
 // Blur takes the keyboard from all widgets.
-func (u *UI) Blur() { u.focus = "" }
+func (u *UI) Blur() { u.focus, u.autoFocus = "", false }
 
 // Explain sets what Tip returns while a widget has the keyboard.
 func (u *UI) Explain(id, text string) {
@@ -480,7 +541,7 @@ func (u *UI) focusable(id string, r Rect) bool {
 	if !u.active() {
 		return false
 	}
-	u.focusOrder, u.focusRects = append(u.focusOrder, id), append(u.focusRects, r)
+	u.focusOrder, u.focusRects, u.focusGroups = append(u.focusOrder, id), append(u.focusRects, r), append(u.focusGroups, u.group)
 	if u.in.clicked && u.reachable(r) {
 		u.focus = id
 	}

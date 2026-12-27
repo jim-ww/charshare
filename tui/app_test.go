@@ -541,7 +541,7 @@ func TestKeys(t *testing.T) {
 	page("chats")
 	f.write("n")
 	page("new")
-	f.focus("form/name")
+	f.until(func() bool { return f.Focused("form/name") })
 	f.write("12n?")
 	f.see("12n?") // typed, not used
 	page("new")
@@ -588,7 +588,7 @@ func TestKeys(t *testing.T) {
 	<-f.ended
 }
 
-func TestCharacterList(t *testing.T) {
+func TestCharacterCards(t *testing.T) {
 	ids := map[string]string{}
 	prepare(t, network.Offline, func(s *api.Services) {
 		for _, name := range []string{"Aria", "Bob"} {
@@ -596,40 +596,47 @@ func TestCharacterList(t *testing.T) {
 		}
 	})
 	f := start(t, nil)
-	selected := func(name string) {
+	var first, second string
+	f.do(func() { first, second = f.browser.results()[0].ID, f.browser.results()[1].ID })
+	on := func(id string) {
 		t.Helper()
-		f.until(func() bool {
-			c := f.browser.current(f.browser.results())
-			return c != nil && c.ID == ids[name] && f.route().page == "characters"
-		})
+		f.until(func() bool { return f.Focused(id) })
 	}
-	first := "Aria"
-	f.do(func() { first = f.browser.results()[0].Name })
-	second := map[string]string{"Aria": "Bob", "Bob": "Aria"}[first]
-	selected(first)
-	f.write("jj")
-	selected(second)
-	f.write("k")
-	selected(first)
-	f.clickNth(second, 0) // selects
-	selected(second)
+	card := func(id string) string { return "characters/card/" + id }
+
+	on(card(first)) // without a key
+	f.send(tcell.KeyRight, 0)
+	on(card(second))
+	f.write("h")
+	on(card(first))
+	f.write("l")
+	// Tab goes around all areas, and comes back to the same card.
+	stops := 0
+	for back := false; !back; stops++ {
+		f.send(tcell.KeyTab, 0)
+		f.do(func() { back = f.Focused(card(second)) })
+		if stops > 5 {
+			t.Fatal("too many stops")
+		}
+	}
+	f.send(tcell.KeyEnter, 0)
+	f.until(func() bool { return f.route() == route{page: "character", id: second} })
+	on("character/start")
+	f.send(tcell.KeyEscape, 0)
+	on(card(second))
+
 	f.write("x")
 	f.until(func() bool { return len(f.browser.results()) == 1 })
-	selected(first)
 	f.click("[ ] " + m("char_list_show_hidden"))
 	f.until(func() bool { return len(f.browser.results()) == 2 })
-	f.write("v")
-	f.see("[✓] " + m("tui_view_cards"))
-	f.write("v")
+	f.send(tcell.KeyEscape, 0)
 	f.write("t")
 	f.press("characters/tags/tag/fluff")
 	f.see(m("tui_characters_offline"))
+	f.send(tcell.KeyEscape, 0)
 	f.write("t")
 	f.click("fluff ✕")
 	f.until(func() bool { return len(f.browser.results()) == 2 })
-	f.do(func() { f.browser.selected = ids[second] })
-	f.clickLast(second) // opens
-	f.until(func() bool { return f.route() == route{page: "character", id: ids[second]} })
-	f.send(tcell.KeyEscape, 0)
-	selected(second)
+	f.write("2")
+	f.until(func() bool { return f.route().page == "chats" })
 }

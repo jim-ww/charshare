@@ -67,6 +67,8 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 		a.updateChatSoon(chat.ID, "draft", chat.Draft)
 	}
 
+	defer a.Group("chat/compose")()
+	a.StartGroup("chat/compose", "chat/send")
 	bar := top + field
 	draft, look := "✳ "+m("chat_composer_generate_for_me"), ui.Plain
 	if g != nil && g.draft {

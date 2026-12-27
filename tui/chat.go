@@ -59,6 +59,7 @@ func (p *chatPage) draw(r ui.Rect) {
 	a := p.app
 	if p.id != "" {
 		a.MainScroll("chat/messages/" + p.id)
+		a.Home(composerID)
 	}
 	main := r
 	if wide := r.W >= 90; wide || p.id == "" {
@@ -183,7 +184,14 @@ func (p *chatPage) drawSidebar(r ui.Rect) {
 		}
 	}
 	a.Scroll("chats", list, false, func(c *ui.Column) {
+		defer a.Group("chats")()
 		groups := a.chatGroups()
+		if len(groups) > 0 {
+			first := "chats/" + groups[0].characterID
+			if a.StartGroup("chats", first); p.id == "" {
+				a.Home(first)
+			}
+		}
 		if len(groups) == 0 {
 			c.Gap(1)
 			c.X, c.W = c.X+1, c.W-2
@@ -387,6 +395,10 @@ func (p *chatPage) drawChat(r ui.Rect, chat *data.Chat) {
 	r.H -= used
 	messages := chat.ActivePath()
 	a.Scroll("chat/messages/"+chat.ID, r, true, func(c *ui.Column) {
+		defer a.Group("chat/messages")()
+		if len(messages) > 0 {
+			a.StartGroup("chat/messages", "chat/message/"+messages[len(messages)-1].ID+"/name")
+		}
 		c.X, c.W = c.X+1, c.W-2
 		c.Gap(1)
 		for i := range messages {
@@ -397,6 +409,7 @@ func (p *chatPage) drawChat(r ui.Rect, chat *data.Chat) {
 
 func (p *chatPage) drawHeader(r ui.Rect, chat *data.Chat, character *data.Character) {
 	a := p.app
+	defer a.Group("chat/header")()
 	header := &ui.Column{UI: a.UI, X: r.X, Y: r.Y, W: r.W}
 	left := header.Flow()
 	if a.Screen().W < 90 && left.Button("chat/list", "☰ "+m("navbar_nav_chats"), ui.Plain) {

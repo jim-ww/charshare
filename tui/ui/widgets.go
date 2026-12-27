@@ -155,6 +155,17 @@ func (u *UI) Button(id string, r Rect, label string, look Look) bool {
 	return pressed
 }
 
+// MouseButton is a small extra that the keyboard skips. It needs a shortcut
+// that uses Press.
+func (u *UI) MouseButton(id string, r Rect, label string, color Color) bool {
+	pressed := u.Clicked(r)
+	if u.pressing == id && u.active() {
+		u.pressing, u.again, pressed = "", true, true
+	}
+	u.Print(r.X+max(r.W-Width(label), 0)/2, r.Y, Truncate(label, r.W), Style{Color: color})
+	return pressed
+}
+
 // Checkbox returns whether it was changed.
 func (c *Column) Checkbox(id, label string, value *bool) bool {
 	focused, pressed := c.pressed(id, Rect{c.X, c.Y, c.W, len(c.wrap(label, Style{Color: c.Theme.BaseContent}, c.W-4))})

@@ -246,8 +246,7 @@ func (b *browser) shortcuts() []shortcut {
 		}
 		out = append(out, shortcut{"x", m("tui_key_hide"), a.press(id + "/hide")})
 	}
-	return append(out, shortcut{"t", m("tui_key_tags"), func() { b.picking = !b.picking }},
-		shortcut{"v", m("tui_key_view"), func() { a.changeView(func(v *viewSettings) { v.Cards = !v.Cards }) }})
+	return append(out, shortcut{"t", m("tui_key_tags"), b.togglePicker})
 }
 
 // current is the selected one of the results, or the first.
@@ -261,6 +260,15 @@ func (b *browser) current(results []*data.Character) *data.Character {
 		return nil
 	}
 	return results[0]
+}
+
+func (b *browser) togglePicker() {
+	b.picking = !b.picking
+	if b.picking {
+		b.app.Focus("characters/tags/custom")
+	} else {
+		b.app.FocusHome()
+	}
 }
 
 func (b *browser) keep(c *data.Character) {
@@ -306,44 +314,23 @@ func (b *browser) draw(r ui.Rect) {
 	if current != nil {
 		a.Home("characters/card/" + current.ID)
 	}
-	list := ui.Rect{X: r.X, Y: top.Y, W: r.W, H: max(r.Y+r.H-top.Y, 1)}
-	preview := list
-	wide := r.W >= 90 && !a.view.Cards && current != nil
-	if wide {
-		list.W = max(r.W*45/100, 44)
-		preview.X, preview.W = list.X+list.W+2, r.W-list.W-3
-		for y := range list.H {
-			a.Print(list.X+list.W, list.Y+y, "│", ui.Style{Color: a.Theme.Base300})
-		}
-	}
-	a.Scroll("characters", list, false, func(c *ui.Column) {
-		if a.view.Cards {
-			c.X, c.W = c.X+1, c.W-2
-		}
-		b.drawResults(c, results, current, wide)
+	view := ui.Rect{X: r.X, Y: top.Y, W: r.W, H: max(r.Y+r.H-top.Y, 1)}
+	a.Scroll("characters", view, false, func(c *ui.Column) {
+		defer a.Group("characters/cards")()
+		c.X, c.W = c.X+1, c.W-2
+		b.drawResults(c, results)
 	})
-	if wide {
-		current = b.current(results) // which may have changed
-		a.Scroll("characters/preview", preview, false, func(c *ui.Column) { b.drawPreview(c, preview.H, current) })
-	}
 }
 
-func (b *browser) drawResults(c *ui.Column, results []*data.Character, current *data.Character, preview bool) {
+func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
 	a := b.app
 	everywhere := b.filter == "" || b.filter == "network"
 	if len(results) == 0 {
 		c.Gap(1)
-		c.X, c.W = c.X+1, c.W-2
 	}
 	switch {
 	case len(results) > 0:
-		if a.view.Cards {
-			b.drawCards(c, results)
-		} else {
-			for _, character := range results {
-				b.drawRow(c.Row(3), character, character == current, preview)
-			}
-		}
+		b.drawCards(c, results)
 		if b.foundQuery == "" && b.more {
 			label := m("char_list_load_more")
 			look := ui.Plain
@@ -380,6 +367,7 @@ func (b *browser) drawResults(c *ui.Column, results []*data.Character, current *
 
 func (b *browser) drawFilters(c *ui.Column) {
 	a := b.app
+	defer a.Group("characters/filters")()
 	flow := c.Flow()
 	label := m("tui_key_tags")
 	if len(b.tags) > 0 {
@@ -390,7 +378,7 @@ func (b *browser) drawFilters(c *ui.Column) {
 		look, arrow = ui.Selected, " ▴"
 	}
 	if flow.Button("characters/tags", label+arrow, look) {
-		b.picking = !b.picking
+		b.togglePicker()
 	}
 	// choice is a list of options, each with an explanation.
 	choice := func(id string, selected int, texts []string, choose func(int)) {
@@ -437,9 +425,6 @@ func (b *browser) drawFilters(c *ui.Column) {
 	if check("forks", m("char_list_hide_forks"), b.hideForks) {
 		b.hideForks = !b.hideForks
 	}
-	if check("view", m("tui_view_cards"), a.view.Cards) {
-		a.changeView(func(v *viewSettings) { v.Cards = !v.Cards })
-	}
 	flow.End()
 	if len(b.tags) > 0 && !b.picking {
 		for _, tag := range b.tags {
@@ -453,29 +438,29 @@ func (b *browser) drawFilters(c *ui.Column) {
 
 // cardAction is a small button about a character.
 type cardAction struct {
-	id, label, tip string
-	do             func()
+	id, label string
+	do        func()
 }
 
 func (b *browser) actions(c *data.Character) (save, others []cardAction) {
 	a, id := b.app, "characters/card/"+c.ID
 	mine := c.Author == a.pubkey()
 	if !mine && !a.isOwn(c.ID) {
-		action := cardAction{id + "/save", "☆", m("char_card_save"), func() { b.app.toggleSaved(c) }}
+		action := cardAction{id + "/save", "☆", func() { b.app.toggleSaved(c) }}
 		if a.savedCharacter(c.ID) != nil {
-			action.label, action.tip = "★", m("char_card_unsave")
+			action.label = "★"
 		}
 		save = append(save, action)
 	}
-	hide := cardAction{id + "/hide", "◉", m("char_card_hide"), func() { a.toggleHidden(c.ID) }}
+	hide := cardAction{id + "/hide", "◉", func() { a.toggleHidden(c.ID) }}
 	if b.hidden(c) {
-		hide.label, hide.tip = "◌", m("char_card_unhide")
+		hide.label = "◌"
 	}
 	others = append(others, hide)
 	if !mine {
-		block := cardAction{id + "/block", "⊘", m("char_card_block_author"), func() { a.toggleBlocked(c.Author) }}
+		block := cardAction{id + "/block", "⊘", func() { a.toggleBlocked(c.Author) }}
 		if slices.Contains(a.preferences.BlockedAuthors, c.Author) {
-			block.label, block.tip = "↺", m("char_card_unblock_author")
+			block.label = "↺"
 		}
 		others = append(others, block)
 	}
@@ -493,83 +478,9 @@ const actionWidth = 3
 
 func (b *browser) drawAction(x, y int, action cardAction) {
 	a := b.app
-	if a.Button(action.id, ui.Rect{X: x, Y: y, W: actionWidth, H: 1}, action.label, ui.Ghost) {
+	if a.MouseButton(action.id, ui.Rect{X: x, Y: y, W: actionWidth, H: 1}, action.label, a.Theme.BaseContent) {
 		action.do()
 	}
-	a.Explain(action.id, action.tip)
-}
-
-// drawRow shows a character in the list. With a preview next to it, a click
-// only opens it if it's already selected.
-func (b *browser) drawRow(r ui.Rect, c *data.Character, selected, preview bool) {
-	a, t, id := b.app, b.app.Theme, "characters/card/"+c.ID
-	save, others := b.actions(c)
-	actions := save
-	if selected {
-		actions = slices.Concat(others, save)
-	}
-	width := r.W - len(actions)*actionWidth
-	pressed := a.row(id, ui.Rect{X: r.X, Y: r.Y, W: width, H: 2}, selected)
-	if a.Focused(id) {
-		b.selected = c.ID
-	}
-	if pressed && (selected || !preview) {
-		b.open(c)
-	}
-	if !a.Visible(r, r.H) && !selected {
-		return
-	}
-	image := ""
-	if cover := b.cover(c, false); cover != nil && cover.Type != "video" {
-		image = cover.URL
-	}
-	a.avatar(r.X+1, r.Y, c.Name, image)
-	x := r.X + avatarWidth + 2
-	name := ui.Style{Color: t.BaseContent, Bold: true, Strike: b.gone(c)}
-	if b.gone(c) || b.hidden(c) {
-		name.Color = t.Faint()
-	}
-	badges := ui.Truncate(strings.Join(b.app.badges(c), " · "), max((width-avatarWidth)/2, 0))
-	end := r.X + width - 1
-	a.Print(end-ui.Width(badges), r.Y, badges, ui.Style{Color: t.Accent.Mix(t.BaseContent, 0.4)})
-	a.Print(x, r.Y, ui.Truncate(ui.OneLine(c.Name), max(end-x-ui.Width(badges)-1, 0)), name)
-	a.Print(x, r.Y+1, ui.Truncate(ui.OneLine(c.Description), max(end-x, 0)), ui.Style{Color: t.Faint()})
-	for i, action := range actions {
-		b.drawAction(r.X+width+i*actionWidth, r.Y, action)
-	}
-}
-
-func (b *browser) drawPreview(c *ui.Column, height int, character *data.Character) {
-	a, t := b.app, b.app.Theme
-	if cover := b.cover(character, true); cover != nil {
-		r := c.Row(min(int(float64(c.W)/a.CellRatio()), max(height-12, height/2)))
-		if cover.Type == "video" {
-			a.Fill(r, t.Base300)
-			a.Print(r.X+r.W/2, r.Y+r.H/2, "▶", ui.Style{Color: t.Faint()})
-		} else {
-			p := a.pictures.get(cover.URL)
-			a.Image(r, p.Picture, false, t.Base100)
-			if p.err != nil {
-				a.Print(r.X+r.W/2, r.Y+r.H/2, "⚠", ui.Style{Color: t.Faint()})
-			}
-		}
-	}
-	c.Gap(1)
-	c.Heading(ui.OneLine(character.Name))
-	c.Text(strings.Join(a.badges(character), " · "), ui.Style{Color: t.Accent.Mix(t.BaseContent, 0.4)})
-	c.Gap(1)
-	flow := c.Flow()
-	if flow.Button("characters/preview/chat", m("tui_key_chat"), ui.Primary) {
-		b.chat(character)
-	}
-	if flow.Button("characters/preview/open", m("tui_view_open"), ui.Plain) {
-		b.open(character)
-	}
-	flow.End()
-	c.Gap(1)
-	c.Label(character.Description)
-	c.Gap(1)
-	c.Faint(strings.Join(character.Tags, ", "))
 }
 
 const (

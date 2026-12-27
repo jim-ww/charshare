@@ -389,7 +389,7 @@ func (a *App) showRoute() {
 	if a.page != nil {
 		a.page.leave()
 	}
-	a.Blur()
+	a.FocusHome()
 	r := a.route()
 	a.rememberRoute(r)
 	switch r.page {
@@ -514,6 +514,7 @@ func (a *App) userName() string {
 }
 
 func (a *App) drawNavBar(r ui.Rect) {
+	defer a.Group("nav")()
 	section := func(page string) ui.Look {
 		at := a.route().page
 		if at == "character" || at == "new" || at == "edit" {
