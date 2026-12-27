@@ -363,6 +363,9 @@ func (u *UI) Focus(id string) { u.focus, u.focusMoved = id, true }
 
 func (u *UI) Focused(id string) bool { return u.focus == id }
 
+// Reachable is whether a widget that can have the keyboard is shown.
+func (u *UI) Reachable(id string) bool { return slices.Contains(u.focusOrder, id) }
+
 // Blur takes the keyboard from all widgets.
 func (u *UI) Blur() { u.focus = "" }
 

@@ -1,0 +1,482 @@
+package tui
+
+import (
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v3"
+
+	"charshare/core/api"
+	"charshare/core/data"
+	"charshare/core/network"
+	"charshare/core/nostr/nostrtest"
+)
+
+func TestFirstStart(t *testing.T) {
+	prepare(t, "", nil)
+	relay := &nostrtest.Relay{}
+	f := start(t, nostrtest.Network{testRelay: relay})
+	f.see(m("tui_network_heading"))
+	f.do(func() {
+		if f.policy.Allow(network.Read) == nil {
+			t.Error("not offline before the user chose")
+		}
+	})
+	f.click(m("tui_network_continue"))
+	f.see(m("tui_network_heading")) // as nothing is chosen
+	f.click(m("tui_network_download") + "  ")
+	f.click(m("tui_network_continue"))
+	f.unsee(m("tui_network_heading"))
+	f.quit()
+
+	f = start(t, nil)
+	f.do(func() {
+		if f.network.Mode != network.Download || f.policy.Allow(network.Read) != nil || f.policy.Allow(network.Publish) == nil {
+			t.Errorf("got %+v", f.network)
+		}
+		if len(f.dialogs) > 0 {
+			t.Error("asks again")
+		}
+	})
+}
+
+func (f *fixture) messages() (out string) {
+	f.do(func() {
+		var texts []string
+		if chat := f.chats[f.route().id]; chat != nil {
+			for _, message := range chat.ActivePath() {
+				texts = append(texts, message.Content)
+			}
+		}
+		out = strings.Join(texts, "|")
+	})
+	return out
+}
+
+func (f *fixture) expect(messages string) {
+	f.t.Helper()
+	f.until(func() bool { return len(f.generating) == 0 })
+	if got := f.messages(); got != messages {
+		f.t.Fatalf("the chat has %q instead of %q", got, messages)
+	}
+}
+
+// last returns the ID of the last message, for its buttons.
+func (f *fixture) message(fromEnd int) (id string) {
+	f.do(func() {
+		path := f.chats[f.route().id].ActivePath()
+		id = "chat/message/" + path[len(path)-1-fromEnd].ID
+	})
+	return id
+}
+
+func TestChat(t *testing.T) {
+	var id string
+	server := newFakeAI(t)
+	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
+		id = addCharacter(t, s, "Aria").ID
+	})
+	f := start(t, nil)
+	f.visit(route{page: "character", id: id})
+	f.click(m("char_detail_start_new_chat"))
+	f.see("I'm Aria.")
+	const greeting = "Hi {{user}}, I'm Aria."
+	f.enter(composerID, "Hello")
+	f.see("Answer 1.")
+	f.expect(greeting + "|Hello|Answer 1.")
+	if !strings.Contains(server.prompts[0], "Blunt, secretly caring.") {
+		t.Errorf("the AI doesn't know the character: %s", server.prompts[0])
+	}
+
+	f.press(f.message(0) + "/again")
+	f.see("Answer 2.")
+	f.see("2/2")
+	f.expect(greeting + "|Hello|Answer 2.")
+	f.press(f.message(0) + "/previous")
+	f.see("1/2")
+	f.expect(greeting + "|Hello|Answer 1.")
+
+	// Edit an answer, and cancel another time.
+	f.press(f.message(0) + "/edit")
+	f.fill(editID, "Changed")
+	f.press("chat/edit/save")
+	f.unsee("Answer 1.")
+	f.expect(greeting + "|Hello|Changed")
+	f.press(f.message(0) + "/edit")
+	f.fill(editID, "Nothing")
+	f.press("chat/edit/cancel")
+	f.see("Changed")
+	f.expect(greeting + "|Hello|Changed")
+
+	// Edit the user's message, which gets a new answer.
+	f.press(f.message(1) + "/edit")
+	f.fill(editID, "Good evening")
+	f.press("chat/edit/send")
+	f.see("Answer 3.")
+	f.expect(greeting + "|Good evening|Answer 3.")
+	f.press(f.message(0) + "/delete")
+	f.unsee("Answer 3.")
+	f.expect(greeting + "|Good evening")
+
+	// What was typed survives a restart.
+	f.fill(composerID, "Unfinished")
+	var chat string
+	f.do(func() { chat = f.route().id })
+	f.quit()
+	f = start(t, nil)
+	f.visit(route{page: "chats", id: chat})
+	f.see("Good evening")
+	f.see("Unfinished")
+}
+
+func TestQuitWhileAnswering(t *testing.T) {
+	var id string
+	server := newFakeAI(t)
+	server.hold = make(chan struct{})
+	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
+		id = addCharacter(t, s, "Aria").ID
+	})
+	f := start(t, nil)
+	f.visit(route{page: "character", id: id})
+	f.click(m("char_detail_start_new_chat"))
+	f.see("I'm Aria.")
+	f.enter(composerID, "Hello")
+	f.see("Answer")
+	var chat string
+	f.do(func() { chat = f.route().id })
+	f.quit()
+	f = start(t, nil)
+	f.visit(route{page: "chats", id: chat})
+	f.see("Hello")
+	if got := f.messages(); !strings.Contains(got, "|Hello|Answer") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestCharacterForm(t *testing.T) {
+	prepare(t, network.Offline, nil)
+	f := start(t, nil)
+	f.send(tcell.KeyF4, 0)
+	f.see(m("char_new_heading"))
+	f.fill("form/name", "Bob")
+	f.fill("form/description", "Builds things.")
+	f.visit(route{page: "chats"})
+	f.see(m("char_form_unsaved_changes_title"))
+	f.press("confirm/no")
+	f.see("Builds things.")
+	f.press("form/submit")
+	f.unsee(m("char_new_heading"))
+	f.see("Bob")
+	var id string
+	f.do(func() {
+		if len(f.own) != 1 || f.own[0].Published || f.own[0].Character.Description != "Builds things." {
+			t.Errorf("got %+v", f.own)
+		}
+		id = f.own[0].ID
+	})
+
+	f.visit(route{page: "edit", id: id})
+	f.see(m("char_edit_heading"))
+	f.fill("form/name", "Robert")
+	f.press("form/submit")
+	f.unsee(m("char_edit_heading"))
+	f.see("Robert")
+
+	// Export and import it again.
+	path := filepath.Join(t.TempDir(), "card.png")
+	f.visit(route{page: "character", id: id})
+	f.press("character/card")
+	f.enter("file/path", path)
+	f.see(path)
+	f.visit(route{page: "new"})
+	f.do(func() { f.page.(*formPage).importFile() })
+	f.enter("file/path", path)
+	f.see("Builds things.")
+	f.press("form/submit")
+	f.until(func() bool { return len(f.own) == 2 && f.own[1].Character.Name == "Robert" })
+}
+
+// TestPublish has two people on the same relay.
+func TestPublish(t *testing.T) {
+	relay := &nostrtest.Relay{}
+	relays := nostrtest.Network{testRelay: relay}
+	var id string
+	prepare(t, network.Full, func(s *api.Services) { id = addCharacter(t, s, "Aria").ID })
+	f := start(t, relays)
+	f.visit(route{page: "character", id: id})
+	f.press("character/publish")
+	f.press("settings/create") // guests can't
+	f.fill("settings/profile/username", "alice")
+	f.press("settings/profile/save")
+	f.see(m("account_tab_synced"))
+	f.do(func() { f.menu = nil })
+	f.press("character/publish")
+	f.see(m("char_detail_published"))
+	f.until(func() bool { return !f.isLocalOnly(id) })
+	f.do(func() { id = f.route().id })
+	f.quit()
+
+	prepare(t, network.Download, nil)
+	f = start(t, relays)
+	f.visit(route{page: "characters"})
+	f.see("Aria")
+	f.press("characters/card/" + id)
+	f.see("@alice")
+	f.press("character/like")
+	f.noticed(data.ErrNoAccount.Error())
+
+	f.settings("network")
+	f.press("network/" + string(network.Full))
+	f.settings("account")
+	f.press("settings/create")
+	f.fill("settings/profile/username", "bob")
+	f.press("settings/profile/save")
+	f.see(m("account_tab_synced"))
+
+	f.settings("network")
+	f.press("network/" + string(network.Download))
+	f.do(func() { f.menu = nil })
+	sent := len(relay.Received())
+	f.press("character/like")
+	f.noticed("download mode blocks publishing")
+	f.fill("character/comment", "Nice elf!")
+	f.press("character/comment/post")
+	f.until(func() bool { return len(f.notices) >= 2 && !f.page.(*characterPage).posting })
+	if got := len(relay.Received()); got != sent {
+		t.Error("something was sent in download mode")
+	}
+	f.see("Nice elf!") // is still in the field
+
+	f.settings("network")
+	f.press("network/" + string(network.Full))
+	f.do(func() { f.menu = nil })
+	f.press("character/like")
+	f.see(m("char_detail_liked") + " 1")
+	f.fill("character/comment", "Nice elf!")
+	f.press("character/comment/post")
+	f.see("Nice elf!")
+	f.until(func() bool { return len(f.page.(*characterPage).comments) == 1 })
+	f.settings("comments")
+	f.see(m("my_comments_view_character"))
+	f.do(func() { f.menu = nil })
+
+	f.press("character/follow")
+	f.see(m("char_detail_unfollow_author"))
+	f.press("character/save")
+	f.see(m("char_detail_unsave"))
+	f.settings("network")
+	f.press("network/" + string(network.Offline))
+	f.do(func() { f.menu = nil })
+	f.visit(route{page: "characters"})
+	f.see("Aria") // as it's saved
+}
+
+func TestOffline(t *testing.T) {
+	relay := &nostrtest.Relay{}
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer server.Close()
+	prepare(t, network.Offline, func(s *api.Services) {
+		own := addCharacter(t, s, "Aria")
+		if _, err := s.Data.ChangeOwnCharacter(own.ID, func(own *data.OwnCharacter) bool {
+			own.Character.Media = []data.Media{{URL: server.URL + "/a.png", Type: "image"}}
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, nostrtest.Network{testRelay: relay})
+	f.visit(route{page: "characters"})
+	f.see("Aria")
+	f.see(m("char_card_local_only"))
+	f.do(func() { f.App.visit(route{page: "character", id: f.own[0].ID}) })
+	f.see(m("tui_image_blocked"))
+	f.press("character/export")
+	f.press("file/no")
+	if len(relay.Received()) > 0 || hits > 0 {
+		t.Error("something was sent in offline mode")
+	}
+}
+
+func TestBackup(t *testing.T) {
+	prepare(t, network.Offline, func(s *api.Services) {
+		own := addCharacter(t, s, "Aria")
+		chat, err := s.Data.CreateChat(own.ID, "Old talk", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.Data.AddMessage(chat.ID, data.RoleUser, "Hello"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, nil)
+	path := filepath.Join(t.TempDir(), "all.zip")
+	f.settings("data")
+	f.press("settings/export")
+	f.enter("file/path", path)
+	f.until(func() bool { _, err := os.Stat(path); return err == nil })
+
+	f.press("settings/delete-chats")
+	f.press("confirm/yes")
+	f.noticed(m("data_tab_delete_all_chats_done"))
+	f.do(func() {
+		if len(f.chats) > 0 {
+			t.Error("there are still chats")
+		}
+	})
+	f.settings("personas")
+	f.fill("settings/persona-name", "Knight")
+	f.press("settings/persona-create")
+	f.until(func() bool { return len(f.personas) == 2 })
+
+	f.settings("data")
+	restore := func() {
+		f.press("settings/import")
+		f.enter("file/path", path)
+	}
+	restore()
+	f.until(func() bool { return len(f.chats) == 1 && !f.menu.data.importing })
+	f.do(func() {
+		if f.menu.data.failure != "" || len(f.menu.data.summaries) != len(categories) || len(f.personas) != 2 {
+			t.Errorf("got %+v and %d personas", f.menu.data, len(f.personas))
+		}
+	})
+
+	// A chat that differs from the backup is only replaced if the user wants.
+	rename := func() {
+		f.do(func() { f.updateChat(f.chatOrder[0], map[string]any{"name": "New talk"}) })
+		f.until(func() bool { return f.chats[f.chatOrder[0]].Name == "New talk" })
+	}
+	for _, test := range []struct{ button, name string }{{"confirm/no", "New talk"}, {"confirm/yes", "Old talk"}} {
+		rename()
+		restore()
+		f.see(m("import_conflict_title"))
+		f.press(test.button)
+		f.until(func() bool { return !f.menu.data.importing && f.phase == ready })
+		f.do(func() {
+			if got := f.chats[f.chatOrder[0]].Name; got != test.name || len(f.chats) != 1 {
+				t.Errorf("%s: the chat is %q", test.button, got)
+			}
+		})
+	}
+}
+
+func TestEncryption(t *testing.T) {
+	prepare(t, network.Offline, func(s *api.Services) { addCharacter(t, s, "Aria") })
+	f := start(t, nil)
+	f.settings("data")
+	f.press("settings/encryption/enable")
+	f.enter("prompt/a", "one")
+	f.noticed(m("data_tab_encryption_enabled_done"))
+	f.press("confirm/no") // doesn't remember it
+	f.press("settings/encryption/change")
+	f.fill("prompt/a", "wrong")
+	f.enter("prompt/b", "two")
+	f.noticed(m("data_tab_encryption_wrong_passphrase_error"))
+	f.press("settings/encryption/change")
+	f.fill("prompt/a", "one")
+	f.enter("prompt/b", "two")
+	f.noticed(m("data_tab_encryption_passphrase_changed_done"))
+	f.press("confirm/no")
+	f.quit()
+
+	f = start(t, nil)
+	f.see(m("unlock_gate_title"))
+	f.enter("unlock/passphrase", "one")
+	f.see(m("unlock_gate_wrong_passphrase"))
+	f.enter("unlock/passphrase", "two")
+	f.until(func() bool { return f.phase == ready && len(f.own) == 1 })
+	if f.secret != "two" {
+		t.Errorf("remembers %q", f.secret)
+	}
+	f.settings("data")
+	f.press("settings/encryption/disable")
+	f.enter("prompt/a", "two")
+	f.noticed(m("data_tab_encryption_disabled_done"))
+	if f.secret != "" {
+		t.Error("still remembers the passphrase")
+	}
+	f.quit()
+	f = start(t, nil)
+	f.until(func() bool { return f.phase == ready })
+}
+
+func TestAISettings(t *testing.T) {
+	prepare(t, network.Offline, nil)
+	f := start(t, nil)
+	f.settings("ai")
+	f.press("settings/advanced")
+	f.fill("settings/ai/temperature", "0.")
+	f.see("0.")
+	f.write("75")
+	f.until(func() bool { return f.preferences.Provider.Temperature == 0.75 })
+	f.fill("settings/ai/words", "one, two")
+	f.until(func() bool { return slices.Equal(f.preferences.Provider.ForbiddenWords, []string{"one", "two"}) })
+	f.see("one, two")
+	f.press("settings/reset")
+	f.until(func() bool { return f.preferences.Provider.Temperature == 1.15 })
+	f.see("1.15")
+
+	f.do(func() {
+		f.menu.changeProvider(func() (*data.Preferences, error) { return f.Data.SwitchProvider(data.OpenRouter) })
+	})
+	f.press("settings/tos")
+	f.fill("settings/ai/apiKey", "secret")
+	f.until(func() bool { return f.preferences.Provider.APIKey == "secret" })
+	if strings.Contains(f.text(), "secret") {
+		t.Error("shows the key")
+	}
+	f.quit()
+	f = start(t, nil)
+	f.do(func() {
+		if p := f.preferences.Provider; p.Provider != data.OpenRouter || p.APIKey != "secret" || !p.TOSAgreed {
+			t.Errorf("got %+v", p)
+		}
+	})
+}
+
+func TestImageBackup(t *testing.T) {
+	gone := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if gone {
+			http.NotFound(w, nil)
+			return
+		}
+		png.Encode(w, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	}))
+	defer server.Close()
+	address := server.URL + "/a.png"
+	prepare(t, network.Full, func(s *api.Services) {
+		own := addCharacter(t, s, "Aria")
+		if _, err := s.Data.ChangeOwnCharacter(own.ID, func(own *data.OwnCharacter) bool {
+			own.Character.Media = []data.Media{{URL: address, Type: "image"}}
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, nil)
+	f.settings("data")
+	f.until(func() bool { return f.imageBackup.names != nil })
+	f.press("settings/images/run")
+	f.see(m("media_backup_status", "backedUp", "1", "total", "1"))
+	f.until(func() bool { return !f.imageBackup.running })
+	gone = true
+	f.do(func() { f.menu = nil; f.pictures.forget(address) })
+	f.until(func() bool { p := f.pictures.get(address); return p.Picture != nil })
+	f.settings("data")
+	f.press("settings/images/clear")
+	f.press("confirm/yes")
+	f.noticed(m("media_backup_cleared_done"))
+	f.do(func() { f.pictures.forget(address) })
+	f.until(func() bool { return f.pictures.get(address).err != nil })
+}
