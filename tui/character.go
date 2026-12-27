@@ -149,6 +149,22 @@ func (p *characterPage) draw(r ui.Rect) {
 	})
 }
 
+func (p *characterPage) shortcuts() []shortcut {
+	a := p.app
+	if p.character == nil {
+		return nil
+	}
+	chat := "character/start"
+	if len(a.chatsWith(p.id)) > 0 {
+		chat = "character/continue"
+	}
+	out := []shortcut{{"c", m("tui_key_chat"), a.press(chat)}}
+	if p.character.Author == a.pubkey() {
+		return append(out, shortcut{"e", m("tui_key_edit"), a.press("character/edit")})
+	}
+	return append(out, shortcut{"f", m("tui_key_save"), a.press("character/save")})
+}
+
 func (p *characterPage) drawAbout(c *ui.Column) {
 	a, t, character := p.app, p.app.Theme, p.character
 	mine := character.Author == a.pubkey()

@@ -471,48 +471,6 @@ func (a *App) draw() {
 	a.drawStatus(ui.Rect{Y: screen.H - 1, W: screen.W, H: 1})
 }
 
-// keys handles what works everywhere.
-func (a *App) keys() {
-	if a.Key(tcell.KeyCtrlQ, tcell.ModCtrl) {
-		a.leave(a.Quit)
-	}
-	if a.phase != ready {
-		return
-	}
-	switch {
-	case a.Key(tcell.KeyF1, 0):
-		a.help()
-	case a.Key(tcell.KeyF2, 0), a.Rune("1", tcell.ModAlt):
-		a.visit(route{page: "characters"})
-	case a.Key(tcell.KeyF3, 0), a.Rune("2", tcell.ModAlt):
-		a.visit(route{page: "chats"})
-	case a.Key(tcell.KeyF4, 0), a.Rune("3", tcell.ModAlt):
-		a.visit(route{page: "new"})
-	case a.Key(tcell.KeyF5, 0):
-		a.refresh()
-	case a.Key(tcell.KeyF6, 0), a.Rune("s", tcell.ModAlt):
-		a.openSettings("")
-	case a.Key(tcell.KeyCtrlF, tcell.ModCtrl):
-		a.Focus("nav/search")
-	case a.Key(tcell.KeyLeft, tcell.ModAlt):
-		a.step(-1)
-	case a.Key(tcell.KeyRight, tcell.ModAlt):
-		a.step(1)
-	case a.Key(tcell.KeyTab, tcell.ModCtrl), a.Key(tcell.KeyTab, tcell.ModCtrl|tcell.ModShift):
-		if a.route().page == "characters" {
-			a.visit(route{page: "chats"})
-		} else {
-			a.visit(route{page: "characters"})
-		}
-	case a.Key(tcell.KeyEscape, 0):
-		a.Blur()
-	}
-}
-
-func (a *App) help() {
-	a.confirm(confirmation{title: m("tui_help_title"), message: m("tui_help"), confirm: m("char_form_tag_guidelines_got_it"), only: true})
-}
-
 func (a *App) drawStatus(r ui.Rect) {
 	t := a.Theme
 	a.Fill(r, t.Base200)
@@ -533,11 +491,13 @@ func (a *App) drawStatus(r ui.Rect) {
 			a.openSettings("network")
 		}
 	}
-	tip := a.Tip()
-	if tip == "" {
-		tip = m("tui_status_keys")
+	left := 1
+	if tip := a.Tip(); tip != "" {
+		left += a.Print(left, r.Y, ui.Truncate(ui.OneLine(tip), x-2), ui.Style{Color: t.BaseContent}) + 3
 	}
-	a.Print(1, r.Y, ui.Truncate(ui.OneLine(tip), x-2), ui.Style{Color: t.Faint()})
+	if a.phase == ready {
+		a.drawHints(ui.Rect{X: left, Y: r.Y, W: x - left - 1, H: 1})
+	}
 }
 
 func (a *App) userName() string {
@@ -581,7 +541,7 @@ func (a *App) drawNavBar(r ui.Rect) {
 		}
 		a.Menu("nav/menu", place("☰"), "☰", ui.Ghost, items)
 	} else {
-		for _, link := range []struct{ page, label string }{{"characters", m("navbar_nav_characters")}, {"chats", m("navbar_nav_chats")}} {
+		for _, link := range []struct{ page, label string }{{"characters", "1 " + m("navbar_nav_characters")}, {"chats", "2 " + m("navbar_nav_chats")}} {
 			if a.Button("nav/"+link.page, place(link.label), link.label, section(link.page)) {
 				a.visit(route{page: link.page})
 			}

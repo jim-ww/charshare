@@ -57,6 +57,9 @@ func (p *chatPage) leave() {
 
 func (p *chatPage) draw(r ui.Rect) {
 	a := p.app
+	if p.id != "" {
+		a.MainScroll("chat/messages/" + p.id)
+	}
 	main := r
 	if wide := r.W >= 90; wide || p.id == "" {
 		side := r
@@ -94,6 +97,27 @@ func lineWidth(line ui.Line) (width int) {
 		width += ui.Width(span.Text)
 	}
 	return width
+}
+
+func (p *chatPage) shortcuts() []shortcut {
+	a, chat := p.app, p.app.chats[p.id]
+	if chat == nil {
+		return nil
+	}
+	out := []shortcut{{"i", m("tui_key_write"), func() { a.Focus(composerID) }}}
+	if path := chat.ActivePath(); len(path) > 0 {
+		last := path[len(path)-1]
+		id := "chat/message/" + last.ID
+		out = append(out, shortcut{"e", m("tui_key_edit_last"), a.press(id + "/edit")})
+		if last.Role == data.RoleCharacter {
+			out = append(out, shortcut{"g", m("tui_key_regenerate"), a.press(id + "/again")}, shortcut{"c", m("tui_key_continue"), a.press(id + "/continue")})
+		}
+	}
+	out = append(out, shortcut{"o", m("tui_key_options"), a.press("chat/options")})
+	if len(a.chatsWith(chat.CharacterID)) > 1 {
+		out = append(out, shortcut{"[", m("tui_key_previous_chat"), a.press("chat/previous")}, shortcut{"]", m("tui_key_next_chat"), a.press("chat/next")})
+	}
+	return out
 }
 
 // The list of chats.

@@ -164,7 +164,7 @@ func TestQuitWhileAnswering(t *testing.T) {
 func TestCharacterForm(t *testing.T) {
 	prepare(t, network.Offline, nil)
 	f := start(t, nil)
-	f.send(tcell.KeyF4, 0)
+	f.write("n")
 	f.see(m("char_new_heading"))
 	f.fill("form/name", "Bob")
 	f.fill("form/description", "Builds things.")
@@ -528,4 +528,66 @@ func TestSecondInstance(t *testing.T) {
 			t.Errorf("in phase %d", second.phase)
 		}
 	})
+}
+
+func TestKeys(t *testing.T) {
+	server := newFakeAI(t)
+	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
+		addCharacter(t, s, "Aria")
+	})
+	f := start(t, nil)
+	page := func(want string) {
+		t.Helper()
+		f.until(func() bool { return f.route().page == want })
+	}
+	f.write("2")
+	page("chats")
+	f.write("n")
+	page("new")
+	f.focus("form/name")
+	f.write("12n?")
+	f.see("12n?") // typed, not used
+	page("new")
+	f.do(func() { f.Handle(tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModAlt), f.App.draw) })
+	f.press("confirm/yes") // leaves the unsaved form
+	page("characters")
+	f.write("/Ari")
+	f.do(func() {
+		if f.browser.query != "Ari" {
+			t.Errorf("searching for %q", f.browser.query)
+		}
+	})
+	f.send(tcell.KeyEscape, 0)
+	f.write("?")
+	f.see(m("tui_help_everywhere"))
+	f.click(m("navbar_account_settings"))
+	f.see(m("settings_tab_personas"))
+	f.unsee(m("tui_help_everywhere"))
+	f.send(tcell.KeyEscape, 0)
+	f.unsee(m("settings_tab_personas"))
+
+	f.click("Aria")
+	page("character")
+	f.write("c")
+	page("chats")
+	f.see("I'm Aria.")
+	f.enter(composerID, "Hello")
+	f.see("Answer 1.")
+	f.until(func() bool { return len(f.generating) == 0 })
+	f.write("g") // typed, as the composer has the keyboard
+	f.until(func() bool { return f.chats[f.route().id].Draft == "g" })
+	f.send(tcell.KeyBackspace, 0)
+	f.send(tcell.KeyEscape, 0)
+	f.write("g")
+	f.see("Answer 2.")
+	f.until(func() bool { return len(f.generating) == 0 })
+	f.write("e")
+	f.until(func() bool { return f.Focused(editID) })
+	f.send(tcell.KeyEscape, 0)
+	f.write("i")
+	f.until(func() bool { return f.Focused(composerID) })
+	f.send(tcell.KeyEscape, 0)
+	f.write("q")
+	<-f.ended
 }

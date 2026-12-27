@@ -110,6 +110,10 @@ func (u *UI) pressed(id string, r Rect) (focused, pressed bool) {
 	if u.Clicked(r) {
 		return focused, true
 	}
+	if u.pressing == id && u.active() {
+		u.pressing, u.again = "", true
+		return focused, true
+	}
 	return focused, focused && (u.Key(tcell.KeyEnter, 0) || u.Rune(" ", 0))
 }
 
@@ -341,13 +345,23 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 	if inside == u.layer && u.in.wheel != 0 && u.reachable(r) && bottom > 0 {
 		move, u.in.wheel = u.in.wheel, 0
 	}
-	if !u.Typing() || hasFocus {
+	free := !u.Typing() || hasFocus
+	if hasFocus || id == u.mainScroll || u.mainScroll == "" && free {
 		switch {
 		case bottom == 0:
 		case u.Key(tcell.KeyPgUp, 0):
 			move = -max(r.H-2, 1)
 		case u.Key(tcell.KeyPgDn, 0):
 			move = max(r.H-2, 1)
+		case free && u.Key(tcell.KeyHome, 0):
+			move = -s.height
+		case free && u.Key(tcell.KeyEnd, 0):
+			move = s.height
+		// Text that is followed is there to be read, not to move through.
+		case follow && u.focus == "" && (u.Key(tcell.KeyUp, 0) || u.Rune("k", 0)):
+			move = -3
+		case follow && u.focus == "" && (u.Key(tcell.KeyDown, 0) || u.Rune("j", 0)):
+			move = 3
 		}
 	}
 	if hasFocus && u.focusMoved && u.focusRect != focusBefore {

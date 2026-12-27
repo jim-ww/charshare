@@ -32,13 +32,13 @@ func TestRandomInput(t *testing.T) {
 	keys := []tcell.Key{
 		tcell.KeyEnter, tcell.KeyEnter, tcell.KeyTab, tcell.KeyTab, tcell.KeyTab, tcell.KeyBacktab, tcell.KeyUp, tcell.KeyDown, tcell.KeyLeft, tcell.KeyRight,
 		tcell.KeyEscape, tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyEnd, tcell.KeyBackspace, tcell.KeyDelete,
-		tcell.KeyF1, tcell.KeyF2, tcell.KeyF3, tcell.KeyF4, tcell.KeyF5, tcell.KeyF6,
 	}
-	texts := []string{"a", " ", "日", "👩‍👩‍👧", "*", "{{user}}", "/", "1", "-"}
+	texts := []string{"a", " ", "2", "n", "s", "?", "/", "r", "i", "e", "g", "c", "o", "[", "]", "v", "t", "f", "x", "b", "j", "k", "h", "l", "日", "👩‍👩‍👧", "*", "{{user}}", "/", "1", "-"}
 	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); {
 		if random.IntN(100) == 0 {
 			f.term.SetSize(vt.Coord{X: vt.Col(1 + random.IntN(160)), Y: vt.Row(1 + random.IntN(60))})
 		}
+		quitting := false
 		f.do(func() {
 			w, h := f.screen.Size()
 			var event tcell.Event
@@ -47,9 +47,9 @@ func TestRandomInput(t *testing.T) {
 				event = tcell.NewEventKey(keys[random.IntN(len(keys))], "", 0)
 			case n < 10:
 				event = tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModAlt)
-			case n < 13:
-				event = tcell.NewEventKey(tcell.KeyRune, texts[random.IntN(len(texts))], 0)
 			case n < 14:
+				event = tcell.NewEventKey(tcell.KeyRune, texts[random.IntN(len(texts))], 0)
+			case n < 15:
 				event = tcell.NewEventMouse(random.IntN(w), random.IntN(h), tcell.WheelDown, 0)
 			default:
 				x, y := random.IntN(w), random.IntN(h)
@@ -57,6 +57,11 @@ func TestRandomInput(t *testing.T) {
 				event = tcell.NewEventMouse(x, y, 0, 0)
 			}
 			f.App.Handle(event, f.App.draw)
+			quitting = f.App.Quitting()
 		})
+		if quitting {
+			<-f.ended
+			f = start(t, nil)
+		}
 	}
 }

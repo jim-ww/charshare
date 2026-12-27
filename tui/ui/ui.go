@@ -71,6 +71,9 @@ type UI struct {
 	areas  []area  // where popups are
 	before []area  // where they were in the last frame
 
+	pressing    string // the button that Press is about
+	home        string // where the keyboard goes first
+	mainScroll  string // the area that keys scroll from anywhere
 	focus       string
 	focusOrder  []string // of the topmost layer with a popup that blocks others
 	focusRects  []Rect
@@ -106,6 +109,9 @@ func New(screen tcell.Screen) *UI {
 func (u *UI) Do(f func()) { u.jobs <- f }
 
 func (u *UI) Quit() { u.quit = true }
+
+// Quitting reports whether this was the last frame.
+func (u *UI) Quitting() bool { return u.quit }
 
 // frames counts the steps of animations.
 func (u *UI) frames() int { return int(time.Now().UnixMilli() / 120) }
@@ -224,6 +230,7 @@ func (u *UI) Frame(draw func()) {
 			break
 		}
 	}
+	u.pressing = ""
 	u.screen.Show()
 	u.images.show(u)
 }
@@ -236,7 +243,7 @@ func (u *UI) frame(draw func()) {
 	u.images.wanted, u.images.animating = nil, false
 	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
-	u.focusOrder, u.focusRects, u.focusLayer, u.tip = nil, nil, 0, ""
+	u.focusOrder, u.focusRects, u.focusLayer, u.tip, u.home, u.mainScroll = nil, nil, 0, "", "", ""
 	for _, a := range u.before {
 		if a.modal {
 			u.focusLayer = a.layer
@@ -312,13 +319,30 @@ func (u *UI) moveFocusTowards(key *tcell.EventKey) {
 		dy = -1
 	case tcell.KeyDown:
 		dy = 1
+	case tcell.KeyRune:
+		switch key.Str() {
+		case "h":
+			dx = -1
+		case "l":
+			dx = 1
+		case "k":
+			dy = -1
+		case "j":
+			dy = 1
+		default:
+			return
+		}
 	default:
 		return
 	}
 	u.in.key = nil
 	at := slices.Index(u.focusOrder, u.focus)
 	if at < 0 {
-		u.Focus(u.focusOrder[0])
+		if u.Reachable(u.home) {
+			u.Focus(u.home)
+		} else {
+			u.Focus(u.focusOrder[0])
+		}
 		return
 	}
 	// The distance between two ranges, or how far apart their middles are if
@@ -366,6 +390,20 @@ func (u *UI) Focused(id string) bool { return u.focus == id }
 
 // Reachable is whether a widget that can have the keyboard is shown.
 func (u *UI) Reachable(id string) bool { return slices.Contains(u.focusOrder, id) }
+
+// Press uses a button in the next frame, if it's shown and enabled.
+func (u *UI) Press(id string) { u.pressing = id }
+
+// Home sets where the arrow keys start in this frame if no widget has the
+// keyboard.
+func (u *UI) Home(id string) { u.home = id }
+
+// MainScroll sets which area keys scroll in this frame, unless the keyboard is
+// in another one.
+func (u *UI) MainScroll(id string) { u.mainScroll = id }
+
+// HasFocus reports whether any widget has the keyboard.
+func (u *UI) HasFocus() bool { return slices.Contains(u.focusOrder, u.focus) }
 
 // Blur takes the keyboard from all widgets.
 func (u *UI) Blur() { u.focus = "" }
