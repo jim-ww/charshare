@@ -777,5 +777,14 @@
 	"tui_network_full_hint": "Also publish characters, comments, likes and your profile when you ask for it, and use any AI provider.",
 	"tui_network_remote_ai": "Allow AI servers on the internet. Your conversations are sent to them.",
 	"tui_network_ai_hint": "An AI server on this computer or your home network can itself pass conversations on to the internet, as LiteLLM and Ollama's cloud models do. Charshare can't detect that.",
-	"tui_network_continue": "Continue"
+	"tui_network_continue": "Continue",
+	"tui_network_settings": "Network settings",
+	"tui_characters_offline": "You're offline, so only your own and saved characters are listed here.",
+	"tui_char_form_first_message_placeholder": "The message {{char}} sends to open the conversation…",
+	"tui_char_form_slideshow_label": "Slideshow — cycle through media while the card is selected",
+	"tui_move_up": "Move up",
+	"tui_move_down": "Move down",
+	"tui_data_local_body": "Chats, personas, and local-only (unpublished) characters are never sent over the network — this computer has the only copy. Back them up here if you don't want to risk losing them.",
+	"tui_choose_file": "Choose a file…",
+	"tui_relays_hint": "Takes effect at once. Without any relays there is no browsing, publishing or syncing."
 }

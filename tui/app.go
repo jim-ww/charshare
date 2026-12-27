@@ -43,12 +43,13 @@ type App struct {
 	unlock  unlockForm
 	landing landingPage
 
-	history []route
-	at      int // in history
-	page    page
-	dialogs []dialog
-	notices []*notice
-	menu    *settings // nil when closed
+	history     []route
+	at          int // in history
+	page        page
+	dialogs     []dialog
+	notices     []*notice
+	menu        *settings // nil when closed
+	settingsTab string    // shown last
 
 	preferences     *data.Preferences
 	preferenceEdits int // still being saved
@@ -82,9 +83,9 @@ type App struct {
 	likes          map[string]social.Likes
 	counts         map[*data.Character]characterTokens
 
-	browser  browser
-	pictures pictures
-	backup   mediaBackup
+	browser     browser
+	pictures    pictures
+	imageBackup imageBackup
 }
 
 // Keychain remembers the passphrase of encrypted data.
@@ -135,7 +136,7 @@ func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 	a.ctx, a.stop = context.WithCancel(context.Background())
 	a.changes.wake = sync.NewCond(&a.changes.mu)
 	go a.changes.run()
-	a.browser.app, a.pictures.app, a.backup.app = a, a, a
+	a.browser.app, a.pictures.app, a.imageBackup.app = a, a, a
 	return a
 }
 
@@ -326,9 +327,11 @@ func (a *App) load(fail func(error)) {
 			}
 			a.dialogs = append(a.dialogs, &networkDialog{a})
 		}
-		a.showRoute()
+		if form, ok := a.page.(*formPage); !ok || !form.ready { // which may have unsaved changes
+			a.showRoute()
+		}
 		if a.menu != nil { // after a change of data
-			a.openSettings(a.menu.tab)
+			a.menu.load()
 		}
 	})
 }
@@ -402,11 +405,12 @@ func (a *App) showRoute() {
 func (a *App) refresh() {
 	a.syncCharacters()
 	a.followedFor = ""
+	a.browser.loaded = false
 	a.loadFollowed()
 	if r := a.route(); r.page == "characters" {
 		a.browser.search()
-	} else {
-		a.leave(a.showRoute)
+	} else if _, ok := a.page.(guarded); !ok { // which may have unsaved changes
+		a.showRoute()
 	}
 }
 

@@ -112,10 +112,28 @@ func (p *pictures) retry() {
 }
 
 func loadPicture(ctx context.Context, client *http.Client, address string) (*ui.Picture, error) {
+	source, err := loadImage(ctx, client, address)
+	if err != nil {
+		content, missing := readImageBackup(address)
+		if missing != nil {
+			return nil, err
+		}
+		if source, err = decodeImage(content); err != nil {
+			return nil, err
+		}
+	}
+	return ui.NewPicture(source), nil
+}
+
+func loadImage(ctx context.Context, client *http.Client, address string) (image.Image, error) {
 	content, err := loadBytes(ctx, client, address)
 	if err != nil {
 		return nil, err
 	}
+	return decodeImage(content)
+}
+
+func decodeImage(content []byte) (image.Image, error) {
 	config, _, err := image.DecodeConfig(bytes.NewReader(content))
 	if err != nil {
 		return nil, err
@@ -124,10 +142,7 @@ func loadPicture(ctx context.Context, client *http.Client, address string) (*ui.
 		return nil, errors.New("the image is too large")
 	}
 	source, _, err := image.Decode(bytes.NewReader(content))
-	if err != nil {
-		return nil, err
-	}
-	return ui.NewPicture(source), nil
+	return source, err
 }
 
 func loadBytes(ctx context.Context, client *http.Client, address string) ([]byte, error) {

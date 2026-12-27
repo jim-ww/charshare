@@ -115,6 +115,20 @@ func (a *App) deleteChat(id string) {
 	a.unshowChat(id)
 }
 
+func (a *App) deleteAllChats() {
+	clear(a.unsaved)
+	for _, g := range a.generating {
+		g.cancel()
+	}
+	a.save(a.Data.DeleteAllChats, func() {
+		a.showChats(nil)
+		if page := a.route().page; page == "chats" {
+			a.replace(route{page: "chats"})
+		}
+		a.notify(m("data_tab_delete_all_chats_done"), noticeSuccess, noticeTime)
+	})
+}
+
 // createChat starts a chat, with messages to put into it, and goes there.
 func (a *App) createChat(c *data.Character, personaID string, history []data.Message) {
 	stored(a, func() (*data.Chat, error) {

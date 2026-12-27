@@ -179,8 +179,11 @@ func (d *imageDrawer) show(u *UI) {
 	}
 }
 
+// Animate asks for another frame soon, even if nothing happens until then.
+func (u *UI) Animate() { u.images.animating = true }
+
 // Spinner shows that something takes time.
 func (u *UI) Spinner(x, y int) {
-	u.images.animating = true
+	u.Animate()
 	u.Print(x, y, spinner[u.frames()%len(spinner)], Style{Color: u.Theme.Primary, Bold: true})
 }
