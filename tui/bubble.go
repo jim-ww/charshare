@@ -19,6 +19,7 @@ type bubbleContext struct {
 	character *data.Character
 	userName  string // may be empty
 	readonly  bool   // a shared chat
+	selected  bool   // what keys are about
 }
 
 type bubbleKey struct {
@@ -168,7 +169,7 @@ func messageTime(at data.Time) string {
 }
 
 func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext) {
-	t, chat := a.Theme, in.chat
+	t, chat, top := a.Theme, in.chat, c.Y
 	user := message.Role == data.RoleUser
 	name, image := in.character.Name, firstImage(in.character.Media)
 	if in.userName == "" {
@@ -209,7 +210,12 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	if !in.readonly && !editing {
 		buttons = a.messageButtons(message, in, user, streaming)
 	}
+	end := func() {}
+	if !in.readonly {
+		end = a.MouseOnly()
+	}
 	c.Y += a.drawMessageHeader(area, message, name, user, open, buttons)
+	end()
 	maxWidth := max(area.W*9/10-4, 8)
 	switch {
 	case editing:
@@ -238,6 +244,15 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	c.Y++
 	if c.Y < area.Y+avatarHeight+1 {
 		c.Y = area.Y + avatarHeight + 1
+	}
+	if in.selected {
+		color := t.Primary
+		if !a.Idle() { // so that letters aren't about it
+			color = t.Border()
+		}
+		for y := top; y < c.Y-1; y++ {
+			a.Print(c.X-1, y, "▎", ui.Style{Color: color})
+		}
 	}
 }
 

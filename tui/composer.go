@@ -3,10 +3,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/gdamore/tcell/v3"
 
 	"charshare/core/ai"
 	"charshare/core/data"
@@ -20,6 +19,7 @@ import (
 type composer struct {
 	history int    // how many messages of the user back is shown, or 0 for the draft
 	draft   string // while history is shown
+	tall    bool
 
 	counted    promptKey // what historyTokens is about
 	promptSize int
@@ -49,6 +49,9 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 	width := min(r.W-2, 110)
 	x := r.X + (r.W-width)/2
 	field := min(max(ui.FieldHeight(chat.Draft, width), 3), max(min(r.H/3, 12), 3))
+	if c.tall {
+		field = max(r.H/2, 3)
+	}
 	failure := ui.Wrap([]ui.Span{{Text: a.chatErrors[chat.ID], Style: ui.Style{Color: t.Error}}}, width)
 	height := field + 1
 	if a.chatErrors[chat.ID] != "" {
@@ -67,8 +70,7 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 		a.updateChatSoon(chat.ID, "draft", chat.Draft)
 	}
 
-	defer a.Group("chat/compose")()
-	a.StartGroup("chat/compose", "chat/send")
+	defer a.MouseOnly()()
 	bar := top + field
 	draft, look := "✳ "+m("chat_composer_generate_for_me"), ui.Plain
 	if g != nil && g.draft {
@@ -110,42 +112,38 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 	return height
 }
 
-// browseHistory goes through the user's own messages with the arrow keys, at
-// the start and end of the text.
+// browseHistory goes through the user's own messages, as shells do.
 func (c *composer) browseHistory(a *App, chat *data.Chat) {
-	cursor := a.Cursor(composerID)
-	if cursor < 0 {
+	if !a.Focused(composerID) {
 		return
 	}
-	message := func(back int) (string, bool) {
-		path := chat.ActivePath()
-		for i := len(path) - 1; i >= 0; i-- {
-			if path[i].Role == data.RoleUser {
-				if back--; back == 0 {
-					return path[i].Content, true
-				}
-			}
-		}
-		return "", false
+	back := c.history
+	switch {
+	case a.Hit("ctrl+p"):
+		back++
+	case a.Hit("ctrl+n"):
+		back--
+	default:
+		return
 	}
-	if cursor == 0 {
-		if text, ok := message(c.history + 1); ok && a.Key(tcell.KeyUp, 0) {
-			if c.history == 0 {
-				c.draft = chat.Draft
-			}
-			c.history++
-			c.set(a, chat, text)
-			return
+	var sent []string // latest first
+	for _, message := range slices.Backward(chat.ActivePath()) {
+		if message.Role == data.RoleUser {
+			sent = append(sent, message.Content)
 		}
 	}
-	if c.history > 0 && cursor == len(chat.Draft) && a.Key(tcell.KeyDown, 0) {
-		c.history--
-		text := c.draft
-		if c.history > 0 {
-			text, _ = message(c.history)
-		}
-		c.set(a, chat, text)
+	if back < 0 || back > len(sent) {
+		return
 	}
+	if c.history == 0 {
+		c.draft = chat.Draft
+	}
+	text := c.draft
+	if back > 0 {
+		text = sent[back-1]
+	}
+	c.history = back
+	c.set(a, chat, text)
 }
 
 func (c *composer) send(a *App, chat *data.Chat, character *data.Character) {

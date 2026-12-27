@@ -145,6 +145,7 @@ type viewSettings struct {
 
 	PlainKeys    bool `json:"plainKeys"` // no vim keys in text fields
 	MovingBlocks bool `json:"movingBlocks"`
+	HideChats    bool `json:"hideChats"` // the list, next to a chat
 }
 
 func (a *App) changeView(change func(*viewSettings)) {

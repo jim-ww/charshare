@@ -162,11 +162,11 @@ func (p *characterPage) shortcuts() []shortcut {
 	if len(a.chatsWith(p.id)) > 0 {
 		chat = "character/continue"
 	}
-	out := []shortcut{{"c", m("tui_key_chat"), a.press(chat)}}
+	out := []shortcut{{"c", m("tui_key_chat"), a.press(chat), ""}}
 	if p.character.Author == a.pubkey() {
-		return append(out, shortcut{"e", m("tui_key_edit"), a.press("character/edit")})
+		return append(out, shortcut{"e", m("tui_key_edit"), a.press("character/edit"), ""})
 	}
-	return append(out, shortcut{"f", m("tui_key_save"), a.press("character/save")})
+	return append(out, shortcut{"f", m("tui_key_save"), a.press("character/save"), ""})
 }
 
 func (p *characterPage) drawAbout(c *ui.Column) {

@@ -67,6 +67,12 @@ func (d *confirmDialog) draw() {
 	const width = 60
 	height := len(ui.Wrap([]ui.Span{{Text: d.message}}, min(width, a.Screen().W)-5)) + 6
 	if a.Modal("confirm", width, height, func(c *ui.Column) {
+		switch {
+		case a.Hit("y", "Y"):
+			done(confirmed)
+		case a.Hit("n", "N"):
+			done(canceled)
+		}
 		c.Heading(d.title)
 		c.Gap(1)
 		c.Label(d.message)
@@ -76,13 +82,13 @@ func (d *confirmDialog) draw() {
 		if d.danger {
 			look = ui.Danger
 		}
-		if !d.only && flow.Button("confirm/no", m("confirm_dialog_cancel"), ui.Plain) {
+		if !d.only && flow.Button("confirm/no", "n "+m("confirm_dialog_cancel"), ui.Plain) {
 			done(canceled)
 		}
 		if d.extra != "" && flow.Button("confirm/extra", d.extra, ui.Danger) {
 			done(extra)
 		}
-		if flow.Button("confirm/yes", d.confirm, look) {
+		if flow.Button("confirm/yes", "y "+d.confirm, look) {
 			done(confirmed)
 		}
 		flow.End()

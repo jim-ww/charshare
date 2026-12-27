@@ -263,7 +263,7 @@ func (f *fixture) focus(id string) {
 func (f *fixture) fill(id, text string) {
 	f.t.Helper()
 	f.focus(id)
-	f.send(tcell.KeyCtrlA, tcell.ModCtrl) // selects everything
+	f.do(func() { f.App.Handle(tcell.NewEventKey(tcell.KeyRune, "A", tcell.ModCtrl|tcell.ModShift), f.App.draw) }) // selects everything
 	f.write(text)
 }
 
@@ -272,6 +272,20 @@ func (f *fixture) press(id string) {
 	f.t.Helper()
 	f.focus(id)
 	f.send(tcell.KeyEnter, 0)
+}
+
+// tap uses a button that the keyboard skips.
+func (f *fixture) tap(id string) {
+	f.t.Helper()
+	f.do(func() {
+		f.App.Press(id)
+		f.App.Frame(f.App.draw)
+	})
+}
+
+// combo presses a letter with Ctrl.
+func (f *fixture) combo(letter string) {
+	f.do(func() { f.App.Handle(tcell.NewEventKey(tcell.KeyRune, letter, tcell.ModCtrl), f.App.draw) })
 }
 
 // enter fills a field and presses Enter.

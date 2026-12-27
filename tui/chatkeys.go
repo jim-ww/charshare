@@ -1,0 +1,274 @@
+package tui
+
+import (
+	"slices"
+	"strings"
+
+	"charshare/core/data"
+	"charshare/tui/ui"
+)
+
+// messageList is what the keys know about the messages of a chat. One of them
+// is always selected, even while the user is writing.
+type messageList struct {
+	selected string // "" for the last one, also as others follow
+	reveal   bool   // the selected one
+	places   []place
+	offset   int // of the scroll area
+}
+
+type place struct {
+	id          string
+	top, bottom int // in the scroll area
+}
+
+func (l *messageList) message(path []data.Message) *data.Message {
+	if len(path) == 0 {
+		return nil
+	}
+	for i := range path {
+		if path[i].ID == l.selected {
+			return &path[i]
+		}
+	}
+	return &path[len(path)-1]
+}
+
+func (p *chatPage) scrollID() string { return "chat/messages/" + p.id }
+
+// choose selects another message, further down for more than 0.
+func (p *chatPage) choose(chat *data.Chat, by int) {
+	path := chat.ActivePath()
+	message := p.message(path)
+	if message == nil {
+		return
+	}
+	at := slices.IndexFunc(path, func(m data.Message) bool { return m.ID == message.ID }) + by
+	if at >= len(path)-1 {
+		p.latest()
+		return
+	}
+	p.selected, p.reveal = path[max(at, 0)].ID, true
+}
+
+func (p *chatPage) latest() {
+	p.selected, p.reveal = "", false
+	p.app.ScrollToEnd(p.scrollID())
+}
+
+func (p *chatPage) arrows(chat *data.Chat) {
+	switch a := p.app; {
+	case a.Hit("up"):
+		p.choose(chat, -1)
+	case a.Hit("down"):
+		p.choose(chat, 1)
+	}
+}
+
+// navigate handles the keys for moving through the messages, which work while
+// writing as well.
+func (p *chatPage) navigate(chat *data.Chat, r ui.Rect) {
+	a := p.app
+	if a.Focused(editID) || strings.HasPrefix(a.Current(), "chats/") {
+		return
+	}
+	switch {
+	case a.Hit("ctrl+k"):
+		p.choose(chat, -1)
+	case a.Hit("ctrl+j"):
+		p.choose(chat, 1)
+	case a.Hit("ctrl+u"):
+		a.ScrollBy(p.scrollID(), -max(r.H/2, 1))
+	case a.Hit("ctrl+d"):
+		a.ScrollBy(p.scrollID(), max(r.H/2, 1))
+	case a.Hit("ctrl+end"):
+		p.latest()
+	case a.Hit("ctrl+`", "ctrl+ "):
+		p.composer.tall = !p.composer.tall
+	case a.Hit("ctrl+shift+e"):
+		a.Replace(composerID, &chat.Draft, "")
+		a.updateChatSoon(chat.ID, "draft", "")
+	case a.Hit("ctrl+shift+y"):
+		a.copyText(chat.Draft)
+	}
+	writing := a.Focused(composerID)
+	if writing && (a.Selecting() || strings.Contains(chat.Draft, "\n") || ui.FieldHeight(chat.Draft, min(r.W-2, 110)) > 1) {
+		return // they move the cursor
+	}
+	if !writing && !a.Idle() {
+		return
+	}
+	message := p.message(chat.ActivePath())
+	switch {
+	case !writing && message == p.last(chat) && a.Hit("down"), !writing && a.Hit("enter"):
+		a.Focus(composerID)
+	case message != nil && (!writing || chat.Draft == "") && a.Hit("left"):
+		a.Press("chat/message/" + message.ID + "/previous")
+	case message != nil && (!writing || chat.Draft == "") && a.Hit("right"):
+		a.Press("chat/message/" + message.ID + "/next")
+	default:
+		p.arrows(chat)
+	}
+}
+
+func (p *chatPage) last(chat *data.Chat) *data.Message {
+	return (&messageList{}).message(chat.ActivePath())
+}
+
+func (p *chatPage) drawMessages(r ui.Rect, chat *data.Chat, character *data.Character) {
+	a, path := p.app, chat.ActivePath()
+	selected := p.message(path)
+	a.Scroll(p.scrollID(), r, true, func(c *ui.Column) {
+		start := c.Y
+		p.places = p.places[:0]
+		c.X, c.W = c.X+1, c.W-2
+		c.Gap(1)
+		for i := range path {
+			message, top := &path[i], c.Y
+			a.drawMessage(c, message, bubbleContext{chat: chat, character: character, userName: a.chatUserName(chat), selected: message == selected})
+			area := ui.Rect{X: r.X, Y: top, W: r.W - 1, H: c.Y - top}
+			p.places = append(p.places, place{message.ID, top - start, c.Y - start})
+			if message == selected && p.reveal {
+				a.Reveal(area)
+			}
+			if a.Clicked(area) {
+				p.selected = message.ID
+			}
+		}
+	})
+	offset := a.ScrollOffset(p.scrollID())
+	if offset != p.offset && !p.reveal && selected != nil {
+		p.follow(selected.ID, offset, r.H)
+	}
+	p.offset, p.reveal = offset, false
+}
+
+// follow selects a message that can be seen after scrolling.
+func (p *chatPage) follow(selected string, offset, height int) {
+	if p.app.ScrolledToEnd(p.scrollID()) && p.selected == "" {
+		return
+	}
+	first, last := "", ""
+	for _, place := range p.places {
+		if place.bottom <= offset || place.top >= offset+height {
+			continue
+		}
+		if place.id == selected {
+			return
+		}
+		if first == "" {
+			first = place.id
+		}
+		last = place.id
+	}
+	before := slices.IndexFunc(p.places, func(l place) bool { return l.id == selected && l.bottom <= offset })
+	if p.selected = last; before >= 0 {
+		p.selected = first
+	}
+}
+
+// focusChats goes to the list of chats.
+func (a *App) focusChats() {
+	r := a.route()
+	if a.view.HideChats {
+		a.changeView(func(v *viewSettings) { v.HideChats = false })
+	}
+	chat := a.chats[r.id]
+	if r.page != "chats" || chat == nil || a.Screen().W < 90 {
+		a.visit(route{page: "chats"})
+		return
+	}
+	a.Focus("chats/" + chat.CharacterID)
+}
+
+func (a *App) copyText(text string) {
+	if text != "" {
+		a.Copy(text)
+		a.notify(m("tui_copied"), noticeSuccess, noticeTime)
+	}
+}
+
+// listed is the chat that the keyboard is on in the list, and its row.
+func (p *chatPage) listed() (chat *data.Chat, row string) {
+	row = p.app.Current()
+	if id, ok := strings.CutPrefix(row, "chats/each/"); ok {
+		return p.app.chats[id], row
+	}
+	if id, ok := strings.CutPrefix(row, "chats/"); ok {
+		for _, group := range p.app.chatGroups() {
+			if group.characterID == id {
+				return group.chats[0], row
+			}
+		}
+	}
+	return nil, ""
+}
+
+func (a *App) anotherChat(chat *data.Chat) func() {
+	return func() {
+		if c := a.character(chat.CharacterID); c != nil {
+			a.createChat(c, string(chat.PersonaID), nil)
+		}
+	}
+}
+
+func (p *chatPage) shortcuts() []shortcut {
+	a := p.app
+	if chat, row := p.listed(); chat != nil {
+		out := []shortcut{
+			{"Enter", m("tui_key_open"), func() { a.visit(route{page: "chats", id: chat.ID}) }, ""},
+			{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""},
+			{"r", m("chat_sidebar_rename"), func() { a.renameChat(chat) }, ""},
+			{"m", m("tui_key_menu"), a.press(row + "/menu"), ""},
+			{"v", m("chat_sidebar_view_character"), func() { a.visit(route{page: "character", id: chat.CharacterID}) }, ""},
+		}
+		if len(a.chatsWith(chat.CharacterID)) > 1 {
+			out = append(out, shortcut{"e", m("tui_key_all_chats"), func() {
+				a.expandedChats[chat.CharacterID] = !a.expandedChats[chat.CharacterID]
+				a.Focus("chats/" + chat.CharacterID)
+			}, ""})
+		}
+		return out
+	}
+	chat := a.chats[p.id]
+	if chat == nil {
+		return nil
+	}
+	if a.Focused(editID) {
+		return []shortcut{{"", m("chat_bubble_save"), a.press("chat/edit/save"), "ctrl+s"}}
+	}
+	var out []shortcut
+	if !a.Focused(composerID) {
+		out = append(out, shortcut{"i", m("tui_key_write"), func() { a.Focus(composerID) }, ""})
+	}
+	if message := p.message(chat.ActivePath()); message != nil {
+		id := "chat/message/" + message.ID
+		out = append(out, shortcut{"e", m("tui_key_edit"), a.press(id + "/edit"), "ctrl+e"})
+		if message.Role == data.RoleCharacter {
+			out = append(out, shortcut{"R", m("tui_key_regenerate"), a.press(id + "/again"), "ctrl+r"},
+				shortcut{"c", m("tui_key_continue"), a.press(id + "/continue"), "ctrl+t"})
+		}
+		out = append(out,
+			shortcut{"y", m("tui_key_copy"), func() {
+				a.copyText(userMacro.ReplaceAllLiteralString(message.Content, orYou(a.chatUserName(chat))))
+			}, "ctrl+y"},
+			shortcut{"D", m("tui_key_delete"), func() {
+				a.ask(m("chat_bubble_delete_message"), ui.Truncate(ui.OneLine(message.Content), 200), m("chat_sidebar_delete"), true, a.press(id+"/delete"))
+			}, "ctrl+shift+d"})
+	}
+	out = append(out, shortcut{"w", m("chat_composer_generate_for_me"), a.press("chat/draft"), "ctrl+l"},
+		shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},
+		shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""},
+		shortcut{"v", m("chat_sidebar_view_character"), func() { a.visit(route{page: "character", id: chat.CharacterID}) }, ""})
+	if len(a.chatsWith(chat.CharacterID)) > 1 {
+		out = append(out, shortcut{"[", m("tui_key_previous_chat"), a.press("chat/previous"), ""}, shortcut{"]", m("tui_key_next_chat"), a.press("chat/next"), ""})
+	}
+	return out
+}
+
+func orYou(name string) string {
+	if name == "" {
+		return m("chat_bubble_default_user_name")
+	}
+	return name
+}

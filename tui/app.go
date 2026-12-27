@@ -460,6 +460,7 @@ func (a *App) draw() {
 	case locked:
 		a.drawUnlock()
 	case ready:
+		a.combos()
 		a.drawNavBar(ui.Rect{W: screen.W, H: 1})
 		a.Column(ui.Rect{Y: 1, W: screen.W}).Line()
 		view := ui.Rect{Y: 2, W: screen.W, H: screen.H - 3}

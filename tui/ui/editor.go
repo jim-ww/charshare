@@ -237,6 +237,15 @@ func (u *UI) CursorToEnd(id string) {
 	}
 }
 
+// Replace changes the whole text of a field, which can be undone.
+func (u *UI) Replace(id string, value *string, text string) {
+	if e := u.editors[id]; e != nil {
+		e.replace(value, 0, len(*value), text, Field{Multiline: true})
+		return
+	}
+	*value = text
+}
+
 // Edit is a text field. It returns whether the text changed, and whether the
 // user pressed Enter in a field with Submit.
 func (u *UI) Edit(id string, r Rect, value *string, f Field) (changed, submitted bool) {
@@ -465,6 +474,14 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 	switch key := k.Key(); {
 	case e.leave:
 		return false
+	case keyName(k) == "ctrl+shift+z":
+		e.step(value, &e.redo, &e.undo)
+		u.in.key = nil
+		return false
+	case keyName(k) == "ctrl+shift+a":
+		e.anchor, e.cursor, e.typed = 0, len(text), false
+		u.in.key = nil
+		return false
 	case normal && (key == tcell.KeyCtrlU || key == tcell.KeyCtrlW || key == tcell.KeyCtrlK):
 		return false
 	}
@@ -576,7 +593,7 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 		e.step(value, &e.undo, &e.redo)
 	case tcell.KeyCtrlY:
 		e.step(value, &e.redo, &e.undo)
-	case tcell.KeyCtrlE:
+	case tcell.KeyCtrlG:
 		if !f.Multiline {
 			return false
 		}

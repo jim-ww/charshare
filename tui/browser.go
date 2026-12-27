@@ -240,13 +240,13 @@ func (b *browser) shortcuts() []shortcut {
 	var out []shortcut
 	if c := b.current(b.results()); c != nil {
 		id := "characters/card/" + c.ID
-		out = append(out, shortcut{"c", m("tui_key_chat"), func() { b.chat(c) }})
+		out = append(out, shortcut{"c", m("tui_key_chat"), func() { b.chat(c) }, ""})
 		if c.Author != a.pubkey() {
-			out = append(out, shortcut{"f", m("tui_key_save"), a.press(id + "/save")}, shortcut{"b", m("tui_key_block"), a.press(id + "/block")})
+			out = append(out, shortcut{"f", m("tui_key_save"), a.press(id + "/save"), ""}, shortcut{"b", m("tui_key_block"), a.press(id + "/block"), ""})
 		}
-		out = append(out, shortcut{"x", m("tui_key_hide"), a.press(id + "/hide")})
+		out = append(out, shortcut{"x", m("tui_key_hide"), a.press(id + "/hide"), ""})
 	}
-	return append(out, shortcut{"t", m("tui_key_tags"), b.togglePicker})
+	return append(out, shortcut{"t", m("tui_key_tags"), b.togglePicker, ""})
 }
 
 // current is the selected one of the results, or the first.

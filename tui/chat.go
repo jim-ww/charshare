@@ -29,6 +29,7 @@ type chatPage struct {
 	manual   bool      // the user wants to
 	settings bool
 	newURL   string // of a background
+	messageList
 }
 
 func newChatPage(a *App, id string, pick bool) *chatPage {
@@ -62,7 +63,7 @@ func (p *chatPage) draw(r ui.Rect) {
 		a.Home(composerID)
 	}
 	main := r
-	if wide := r.W >= 90; wide || p.id == "" {
+	if wide := r.W >= 90 && !a.view.HideChats; wide || p.id == "" {
 		side := r
 		if wide {
 			side.W = sidebarWidth
@@ -98,27 +99,6 @@ func lineWidth(line ui.Line) (width int) {
 		width += ui.Width(span.Text)
 	}
 	return width
-}
-
-func (p *chatPage) shortcuts() []shortcut {
-	a, chat := p.app, p.app.chats[p.id]
-	if chat == nil {
-		return nil
-	}
-	out := []shortcut{{"i", m("tui_key_write"), func() { a.Focus(composerID) }}}
-	if path := chat.ActivePath(); len(path) > 0 {
-		last := path[len(path)-1]
-		id := "chat/message/" + last.ID
-		out = append(out, shortcut{"e", m("tui_key_edit_last"), a.press(id + "/edit")})
-		if last.Role == data.RoleCharacter {
-			out = append(out, shortcut{"R", m("tui_key_regenerate"), a.press(id + "/again")}, shortcut{"c", m("tui_key_continue"), a.press(id + "/continue")})
-		}
-	}
-	out = append(out, shortcut{"o", m("tui_key_options"), a.press("chat/options")})
-	if len(a.chatsWith(chat.CharacterID)) > 1 {
-		out = append(out, shortcut{"[", m("tui_key_previous_chat"), a.press("chat/previous")}, shortcut{"]", m("tui_key_next_chat"), a.press("chat/next")})
-	}
-	return out
 }
 
 // The list of chats.
@@ -228,6 +208,7 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 		width -= ui.ButtonWidth(label)
 		x := r.X + width - 3
 		buttons = func() {
+			defer a.MouseOnly()()
 			if a.Button(id+"/more", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(label), H: 1}, label, ui.Ghost) {
 				a.expandedChats[group.characterID] = !expanded
 			}
@@ -235,7 +216,7 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 		}
 	}
 	width -= 3
-	if a.row(id, ui.Rect{X: r.X, Y: r.Y, W: width, H: 2}, p.id == latest.ID && !expanded) {
+	if a.row(id, ui.Rect{X: r.X, Y: r.Y, W: width, H: 2}, p.id == latest.ID && !expanded) || a.Focused(id) && a.Hit("right") {
 		a.visit(route{page: "chats", id: latest.ID})
 	}
 	if a.Visible(r, 5) {
@@ -257,7 +238,7 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 	for _, chat := range group.chats {
 		r := c.Row(1)
 		id := "chats/each/" + chat.ID
-		if a.row(id, ui.Rect{X: r.X + 5, Y: r.Y, W: r.W - 8, H: 1}, p.id == chat.ID) {
+		if a.row(id, ui.Rect{X: r.X + 5, Y: r.Y, W: r.W - 8, H: 1}, p.id == chat.ID) || a.Focused(id) && a.Hit("right") {
 			a.visit(route{page: "chats", id: chat.ID})
 		}
 		count := messageCount(chat)
@@ -278,14 +259,9 @@ func orUnknown(c *data.Character) string {
 
 func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
 	a := p.app
+	defer a.MouseOnly()()
 	a.Menu(id, r, "⋮", ui.Ghost, []ui.Item{
-		{Label: m("chat_sidebar_rename"), Do: func() {
-			a.prompt(m("chat_sidebar_rename_title"), m("chat_sidebar_rename_confirm"), func(values []string) {
-				if values[0] != chat.Name {
-					a.updateChat(chat.ID, map[string]any{"name": values[0]})
-				}
-			}, &promptField{value: chat.Name})
-		}},
+		{Label: m("chat_sidebar_rename"), Do: func() { a.renameChat(chat) }},
 		{Label: m("chat_sidebar_share_link"), Do: func() { a.shareChat(chat) }},
 		{Label: m("chat_sidebar_export"), Do: func() {
 			a.saveFile(safeName(chat.Name, "chat")+".json", func() ([]byte, error) {
@@ -307,6 +283,14 @@ func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
 		}},
 	})
 	a.Explain(id, m("chat_sidebar_more_options"))
+}
+
+func (a *App) renameChat(chat *data.Chat) {
+	a.prompt(m("chat_sidebar_rename_title"), m("chat_sidebar_rename_confirm"), func(values []string) {
+		if values[0] != chat.Name {
+			a.updateChat(chat.ID, map[string]any{"name": values[0]})
+		}
+	}, &promptField{value: chat.Name})
 }
 
 func (a *App) enlargeChatImage(chat *data.Chat, c *data.Character) {
@@ -394,29 +378,21 @@ func (p *chatPage) drawChat(r ui.Rect, chat *data.Chat) {
 		return
 	}
 	p.greet(chat, character)
-	used := p.composer.draw(a, r, chat, character)
-	r.H -= used
-	messages := chat.ActivePath()
-	a.Scroll("chat/messages/"+chat.ID, r, true, func(c *ui.Column) {
-		defer a.Group("chat/messages")()
-		if len(messages) > 0 {
-			a.StartGroup("chat/messages", "chat/message/"+messages[len(messages)-1].ID+"/name")
-		}
-		c.X, c.W = c.X+1, c.W-2
-		c.Gap(1)
-		for i := range messages {
-			a.drawMessage(c, &messages[i], bubbleContext{chat: chat, character: character, userName: a.chatUserName(chat)})
-		}
-	})
+	p.navigate(chat, r)
+	r.H -= p.composer.draw(a, r, chat, character)
+	if a.Focused(composerID) {
+		p.arrows(chat) // that the composer has no use for
+	}
+	p.drawMessages(r, chat, character)
 }
 
 func (p *chatPage) drawHeader(r ui.Rect, chat *data.Chat, character *data.Character) {
 	a := p.app
-	defer a.Group("chat/header")()
+	defer a.MouseOnly()()
 	header := &ui.Column{UI: a.UI, X: r.X, Y: r.Y, W: r.W}
 	left := header.Flow()
-	if a.Screen().W < 90 && left.Button("chat/list", "☰ "+m("navbar_nav_chats"), ui.Plain) {
-		a.visit(route{page: "chats"})
+	if (a.Screen().W < 90 || a.view.HideChats) && left.Button("chat/list", "☰ "+m("navbar_nav_chats"), ui.Plain) {
+		a.focusChats()
 	}
 	siblings := a.chatsWith(chat.CharacterID)
 	slices.SortStableFunc(siblings, func(x, y *data.Chat) int { return cmp.Compare(x.CreatedAt, y.CreatedAt) })

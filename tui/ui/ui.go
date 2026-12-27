@@ -76,6 +76,11 @@ type UI struct {
 	areas  []area  // where popups are
 	before []area  // where they were in the last frame
 
+	menuOpen    bool     // in this frame
+	menuWasOpen bool     // in the last one
+	mouseOnly   bool     // the widgets being drawn
+	drawnBefore []string // the focusOrder of the last frame
+	reveal      *Rect
 	normal      bool // mode of text fields, with Vim
 	prefix      bool // the last key was g
 	register    register
@@ -260,11 +265,13 @@ func (u *UI) frame(draw func()) {
 	u.clip = u.Screen()
 	u.before, u.areas = u.areas, nil
 	u.popups, u.layer, u.again = nil, 0, false
+	u.menuWasOpen, u.menuOpen, u.mouseOnly, u.reveal = u.menuOpen, false, false, nil
 	u.images.wanted, u.images.animating = nil, false
 	u.images.pending = nil
 	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
 	u.focusGroups, u.group, u.groupStart = nil, "", map[string]string{}
+	u.drawnBefore = u.focusOrder
 	u.focusOrder, u.focusRects, u.focusLayer, u.tip, u.home, u.mainScroll = nil, nil, 0, "", "", ""
 	for _, a := range u.before {
 		if a.modal {
@@ -479,8 +486,19 @@ func (u *UI) FocusHome() { u.focus, u.autoFocus, u.normal = "", true, false }
 
 func (u *UI) Focused(id string) bool { return u.focus == id }
 
+// Current is the widget with the keyboard, or "".
+func (u *UI) Current() string { return u.focus }
+
 // Reachable is whether a widget that can have the keyboard is shown.
 func (u *UI) Reachable(id string) bool { return slices.Contains(u.focusOrder, id) }
+
+// MouseOnly makes the keyboard skip the buttons drawn until the returned
+// function is called. They need shortcuts that use Press.
+func (u *UI) MouseOnly() (end func()) {
+	before := u.mouseOnly
+	u.mouseOnly = true
+	return func() { u.mouseOnly = before }
+}
 
 // Press uses a button in the next frame, if it's shown and enabled.
 func (u *UI) Press(id string) { u.pressing = id }
@@ -494,6 +512,17 @@ func (u *UI) MainScroll(id string) { u.mainScroll = id }
 
 // HasFocus reports whether any widget has the keyboard.
 func (u *UI) HasFocus() bool { return slices.Contains(u.focusOrder, u.focus) }
+
+// Idle reports whether no widget has the keyboard, also before they are drawn.
+func (u *UI) Idle() bool {
+	return u.focus == "" || !u.HasFocus() && !slices.Contains(u.drawnBefore, u.focus)
+}
+
+// Selecting reports whether vim's visual mode is on.
+func (u *UI) Selecting() bool {
+	e := u.editors[u.focus]
+	return e != nil && e.visual
+}
 
 // Blur takes the keyboard from all widgets.
 func (u *UI) Blur() { u.focus, u.autoFocus, u.normal = "", false, false }

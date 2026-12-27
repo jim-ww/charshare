@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 
@@ -62,7 +63,11 @@ func (f *fixture) messages() (out string) {
 func (f *fixture) expect(messages string) {
 	f.t.Helper()
 	f.until(func() bool { return len(f.generating) == 0 })
-	if got := f.messages(); got != messages {
+	got := f.messages()
+	for deadline := time.Now().Add(patience); got != messages && time.Now().Before(deadline); got = f.messages() {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got != messages {
 		f.t.Fatalf("the chat has %q instead of %q", got, messages)
 	}
 }
@@ -95,33 +100,33 @@ func TestChat(t *testing.T) {
 		t.Errorf("the AI doesn't know the character: %s", server.prompts[0])
 	}
 
-	f.press(f.message(0) + "/again")
+	f.tap(f.message(0) + "/again")
 	f.see("Answer 2.")
 	f.see("2/2")
 	f.expect(greeting + "|Hello|Answer 2.")
-	f.press(f.message(0) + "/previous")
+	f.tap(f.message(0) + "/previous")
 	f.see("1/2")
 	f.expect(greeting + "|Hello|Answer 1.")
 
 	// Edit an answer, and cancel another time.
-	f.press(f.message(0) + "/edit")
+	f.tap(f.message(0) + "/edit")
 	f.fill(editID, "Changed")
 	f.press("chat/edit/save")
 	f.unsee("Answer 1.")
 	f.expect(greeting + "|Hello|Changed")
-	f.press(f.message(0) + "/edit")
+	f.tap(f.message(0) + "/edit")
 	f.fill(editID, "Nothing")
 	f.press("chat/edit/cancel")
 	f.see("Changed")
 	f.expect(greeting + "|Hello|Changed")
 
 	// Edit the user's message, which gets a new answer.
-	f.press(f.message(1) + "/edit")
+	f.tap(f.message(1) + "/edit")
 	f.fill(editID, "Good evening")
 	f.press("chat/edit/send")
 	f.see("Answer 3.")
 	f.expect(greeting + "|Good evening|Answer 3.")
-	f.press(f.message(0) + "/delete")
+	f.tap(f.message(0) + "/delete")
 	f.unsee("Answer 3.")
 	f.expect(greeting + "|Good evening")
 
@@ -609,7 +614,8 @@ func TestKeys(t *testing.T) {
 	f.until(func() bool { return f.Focused(editID) }) // it isn't finished
 	f.send(tcell.KeyEscape, 0)
 	f.send(tcell.KeyEscape, 0)
-	f.write("Lq")
+	f.write("Lqn") // no
+	f.write("qy")
 	<-f.ended
 }
 
@@ -696,4 +702,122 @@ func TestVimSetting(t *testing.T) {
 	f.write("Bob")
 	f.send(tcell.KeyEscape, 0) // leaves at once
 	f.until(func() bool { return !f.Typing() })
+}
+
+func TestChatKeys(t *testing.T) {
+	server := newFakeAI(t)
+	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
+		for _, name := range []string{"Bob", "Aria"} {
+			own := addCharacter(t, s, name)
+			if _, err := s.Data.CreateChat(own.ID, name, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	f := start(t, nil)
+	on := func(id string) {
+		t.Helper()
+		f.until(func() bool { return f.Focused(id) })
+	}
+	page := func() *chatPage { return f.page.(*chatPage) }
+	selected := func(fromEnd int) {
+		t.Helper()
+		f.until(func() bool {
+			path := f.chats[f.route().id].ActivePath()
+			return len(path) > fromEnd && page().message(path).ID == path[len(path)-1-fromEnd].ID
+		})
+	}
+	f.write("2")
+	f.until(func() bool { return strings.HasPrefix(f.Current(), "chats/") })
+	f.write("l")
+	on(composerID)
+	f.see(", I'm ")
+	f.write("One")
+	f.send(tcell.KeyEnter, 0)
+	f.see("Answer 1.")
+	f.until(func() bool { return len(f.generating) == 0 })
+	f.write("Two")
+	f.send(tcell.KeyEnter, 0)
+	f.see("Answer 2.")
+	f.until(func() bool { return len(f.generating) == 0 })
+	selected(0)
+
+	// The keyboard stays with the message box.
+	f.send(tcell.KeyUp, 0)
+	selected(1)
+	f.combo("k")
+	selected(2)
+	f.combo("j")
+	selected(1)
+	f.send(tcell.KeyDown, 0)
+	f.send(tcell.KeyDown, 0)
+	selected(0)
+	on(composerID)
+	f.combo("r")
+	f.see("2/2")
+	f.until(func() bool { return len(f.generating) == 0 })
+	f.send(tcell.KeyLeft, 0)
+	f.see("1/2")
+	f.send(tcell.KeyRight, 0)
+	f.see("2/2")
+	f.combo("p")
+	f.until(func() bool { return f.chats[f.route().id].Draft == "Two" })
+	f.combo("p")
+	f.until(func() bool { return f.chats[f.route().id].Draft == "One" })
+	f.combo("n")
+	f.combo("n")
+	f.until(func() bool { return f.chats[f.route().id].Draft == "" })
+
+	// Edit an earlier one.
+	f.combo("k")
+	f.combo("k")
+	f.combo("k")
+	selected(3)
+	f.combo("e")
+	on(editID)
+	f.write("!")
+	f.combo("s")
+	f.see("One!")
+	on(composerID)
+	selected(3)
+
+	// Letters are for the selected message after Escape, which then leads
+	// on to the list.
+	f.send(tcell.KeyEscape, 0)
+	f.write("j")
+	selected(2)
+	f.write("jj")
+	selected(0)
+	f.write("Dn") // no
+	f.write("Dy")
+	f.unsee("2/2")
+	f.write("i")
+	on(composerID)
+	f.send(tcell.KeyEscape, 0)
+	f.send(tcell.KeyEscape, 0)
+	f.until(func() bool { return strings.HasPrefix(f.Current(), "chats/") })
+	f.write("r")
+	f.see(m("chat_sidebar_rename_title"))
+	f.send(tcell.KeyEscape, 0)
+	f.send(tcell.KeyEscape, 0)
+	f.unsee(m("chat_sidebar_rename_title"))
+	f.write("m")
+	f.see(m("chat_sidebar_export"))
+	f.send(tcell.KeyEscape, 0)
+	f.unsee(m("chat_sidebar_export"))
+	f.send(tcell.KeyTab, 0)
+	on(composerID)
+	f.combo("\\")
+	f.until(func() bool { return strings.HasPrefix(f.Current(), "chats/") })
+	f.send(tcell.KeyRight, 0)
+	on(composerID)
+
+	f.combo("a")
+	f.see(m("settings_tab_personas"))
+	f.send(tcell.KeyEscape, 0)
+	f.combo("/")
+	on("nav/search")
+	f.combo("c")
+	<-f.ended
 }

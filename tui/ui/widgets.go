@@ -106,7 +106,7 @@ func ButtonWidth(label string) int { return Width(label) + 2 }
 
 // pressed reports a click, or Enter or Space with the keyboard on it.
 func (u *UI) pressed(id string, r Rect) (focused, pressed bool) {
-	focused = u.focusable(id, r)
+	focused = !u.mouseOnly && u.focusable(id, r)
 	if u.Clicked(r) {
 		return focused, true
 	}
@@ -310,7 +310,8 @@ type scroll struct {
 	height int // of the content in the last frame
 	view   int
 	// atEnd is whether the user was at the end, to stay there as it grows.
-	atEnd bool
+	atEnd  bool
+	moving int // for ScrollBy
 }
 
 // ScrollToEnd goes to the end of an area in the next frame.
@@ -319,6 +320,24 @@ func (u *UI) ScrollToEnd(id string) {
 		s.atEnd = true
 	}
 }
+
+// ScrollBy moves an area in the next frame.
+func (u *UI) ScrollBy(id string, rows int) {
+	if s := u.scrolls[id]; s != nil {
+		s.moving += rows
+	}
+}
+
+// ScrollOffset is how many rows are above what can be seen.
+func (u *UI) ScrollOffset(id string) int {
+	if s := u.scrolls[id]; s != nil {
+		return s.offset
+	}
+	return 0
+}
+
+// Reveal makes the scroll area that is being drawn show a part of it.
+func (u *UI) Reveal(r Rect) { u.reveal = &r }
 
 // ScrollToStart also applies to areas that weren't drawn yet.
 func (u *UI) ScrollToStart(id string) { delete(u.scrolls, id) }
@@ -360,7 +379,8 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 	s.height, s.view = column.Y-(r.Y-s.offset), r.H
 	bottom = max(s.height-r.H, 0)
 
-	move := 0
+	move := s.moving
+	s.moving = 0
 	if inside == u.layer && u.in.wheel != 0 && u.reachable(r) && bottom > 0 {
 		move, u.in.wheel = u.in.wheel, 0
 	}
@@ -400,11 +420,15 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 		}
 	}
 	if hasFocus && u.focusMoved && u.focusRect != focusBefore {
-		if top := u.focusRect.Y - r.Y; top < 0 || u.focusRect.H >= r.H {
+		u.reveal = &u.focusRect
+	}
+	if u.reveal != nil {
+		if top := u.reveal.Y - r.Y; top < 0 || u.reveal.H >= r.H {
 			move = top
-		} else if below := top + u.focusRect.H - r.H; below > 0 {
+		} else if below := top + u.reveal.H - r.H; below > 0 {
 			move = below + 1
 		}
+		u.reveal = nil
 	}
 	s.offset = min(max(s.offset+move, 0), bottom)
 	if move != 0 || !follow {
@@ -502,6 +526,7 @@ func (u *UI) menu(id string, button Rect, items []Item) {
 		}
 	}
 	r.X = max(min(r.X, u.width-r.W), 0)
+	u.menuOpen = true
 	key := u.in.key
 	if key != nil && u.active() {
 		u.in.key = nil

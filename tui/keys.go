@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/gdamore/tcell/v3"
 
 	"charshare/tui/ui"
@@ -11,6 +14,30 @@ import (
 type shortcut struct {
 	key, label string
 	do         func()
+	combo      string // also works everywhere, such as "ctrl+e"
+}
+
+// name is what to press now.
+func (s shortcut) name(typing bool) string {
+	switch {
+	case s.key == "", typing && s.combo != "" && s.combo != "ctrl+h" && !strings.HasPrefix(s.combo, "ctrl+shift+"):
+		// Many terminals can't tell the others from different keys.
+		return caret(s.combo)
+	case typing && len(s.key) == 1:
+		return "Alt+" + s.key
+	}
+	return s.key
+}
+
+// caret writes "ctrl+shift+d" as "^Shift+D".
+func caret(combo string) string {
+	parts := strings.Split(strings.TrimPrefix(combo, "ctrl+"), "+")
+	for i, part := range parts {
+		if part != "" {
+			parts[i] = strings.ToUpper(part[:1]) + part[1:]
+		}
+	}
+	return "^" + strings.Join(parts, "+")
 }
 
 // withShortcuts are pages that have their own.
@@ -25,15 +52,41 @@ func (a *App) shortcuts() (page, everywhere []shortcut) {
 	if p, ok := a.page.(withShortcuts); ok {
 		page = p.shortcuts()
 	}
-	return page, []shortcut{
-		{"/", m("tui_key_search"), func() { a.Focus("nav/search") }},
-		{"?", m("tui_key_help"), a.help},
-		{"q", m("tui_key_quit"), func() { a.leave(a.Quit) }},
-		{"1", m("navbar_nav_characters"), func() { a.visit(route{page: "characters"}) }},
-		{"2", m("navbar_nav_chats"), func() { a.visit(route{page: "chats"}) }},
-		{"n", m("tui_key_new"), func() { a.visit(route{page: "new"}) }},
-		{"s", m("navbar_account_settings"), func() { a.openSettings("") }},
-		{"r", m("tui_key_refresh"), a.refresh},
+	everywhere = []shortcut{
+		{"/", m("tui_key_search"), func() { a.Focus("nav/search") }, "ctrl+/"},
+		{"?", m("tui_key_help"), a.help, "ctrl+h"},
+		{"q", m("tui_key_quit"), a.askToQuit, ""},
+		{"1", m("navbar_nav_characters"), func() { a.visit(route{page: "characters"}) }, ""},
+		{"2", m("navbar_nav_chats"), func() { a.visit(route{page: "chats"}) }, ""},
+		{"\\", m("tui_key_chat_list"), a.focusChats, "ctrl+\\"},
+		{"n", m("tui_key_new"), func() { a.visit(route{page: "new"}) }, ""},
+		{"s", m("navbar_account_settings"), func() { a.openSettings("") }, "ctrl+a"},
+		{"r", m("tui_key_refresh"), a.refresh, ""},
+	}
+	// The page comes first where both use a letter.
+	return page, slices.DeleteFunc(everywhere, func(s shortcut) bool {
+		return slices.ContainsFunc(page, func(p shortcut) bool { return p.key == s.key })
+	})
+}
+
+func (a *App) askToQuit() {
+	a.ask(m("tui_quit_question"), "", m("tui_quit"), false, func() { a.leave(a.Quit) })
+}
+
+// combos handles the keys that text fields don't get.
+func (a *App) combos() {
+	page, everywhere := a.shortcuts()
+	for _, s := range append(page, everywhere...) {
+		if s.combo != "" && a.Hit(s.combo) {
+			s.do()
+			return
+		}
+	}
+	switch { // other ways in which terminals report them
+	case a.Hit("ctrl+_", "ctrl+shift+/", "ctrl+?", "ctrl+shift+?"):
+		a.Focus("nav/search")
+	case a.Hit("ctrl+shift+\\", "ctrl+shift+|", "ctrl+|"):
+		a.changeView(func(v *viewSettings) { v.HideChats = !v.HideChats })
 	}
 }
 
@@ -51,12 +104,17 @@ func (a *App) keys() {
 	}
 	page, everywhere := a.shortcuts()
 	for _, s := range append(page, everywhere...) {
+		if s.key == "" {
+			continue
+		}
 		if a.Rune(s.key, tcell.ModAlt) || !a.Typing() && a.Rune(s.key, 0) {
 			s.do()
 			return
 		}
 	}
 	switch {
+	case a.Hit("ctrl+c"): // there is nothing to copy
+		a.leave(a.Quit)
 	case a.Key(tcell.KeyCtrlF, tcell.ModCtrl):
 		a.Focus("nav/search")
 	case a.Key(tcell.KeyLeft, tcell.ModAlt), !a.Typing() && a.Rune("H", 0):
@@ -72,6 +130,10 @@ func (a *App) keys() {
 	case a.Key(tcell.KeyEscape, 0):
 		r := a.route()
 		switch typing := a.Typing(); {
+		case r.page == "chats" && r.id != "" && !a.HasFocus():
+			a.focusChats()
+		case r.page == "chats" && r.id != "" && strings.HasPrefix(a.Current(), "chats/"):
+			// There is nothing further back.
 		case r.page == "chats" && r.id != "", typing && r.page != "characters" && r.page != "chats":
 			a.Blur()
 		case r.page == "characters" || r.page == "chats":
@@ -92,7 +154,7 @@ func (a *App) help() { a.dialogs = append(a.dialogs, &helpDialog{a}) }
 func (d *helpDialog) draw() {
 	a := d.app
 	page, everywhere := a.shortcuts()
-	if a.Modal("help", 72, len(page)+len(everywhere)+28, func(c *ui.Column) {
+	if a.Modal("help", 72, len(page)+len(everywhere)+38, func(c *ui.Column) {
 		const keys = 22
 		list := func(heading string, shortcuts []shortcut) {
 			if len(shortcuts) == 0 {
@@ -101,11 +163,15 @@ func (d *helpDialog) draw() {
 			c.Heading(heading)
 			for _, s := range shortcuts {
 				r := c.Row(1)
-				if a.row("help/"+s.key, r, false) {
+				if a.row("help/"+s.label, r, false) {
 					a.close(d)
 					s.do()
 				}
-				a.Print(r.X+2, r.Y, s.key, ui.Style{Color: a.Theme.Primary, Bold: true})
+				name := s.name(false)
+				if s.key != "" && s.combo != "" {
+					name += "  " + caret(s.combo)
+				}
+				a.Print(r.X+2, r.Y, name, ui.Style{Color: a.Theme.Primary, Bold: true})
 				a.Print(r.X+keys, r.Y, ui.Truncate(s.label, r.W-keys), ui.Style{Color: a.Theme.BaseContent})
 			}
 			c.Gap(1)
@@ -118,7 +184,9 @@ func (d *helpDialog) draw() {
 			{"↑ ↓ ← →  h j k l", "tui_help_move"}, {"Tab  Shift+Tab", "tui_help_tab"}, {"Enter  Space", "tui_help_enter"},
 			{"Escape", "tui_help_escape"}, {"Page Up  Page Down", "tui_help_scroll"}, {"Ctrl+D  Ctrl+U", "tui_help_half"}, {"gg  G", "tui_help_ends"},
 			{"Alt+←  Alt+→  H  L", "tui_help_history"}, {"gt", "tui_help_tabs"},
-			{"Alt+Enter", "tui_help_line"}, {"Ctrl+E", "tui_help_editor"}, {"Ctrl+A  Ctrl+C  Ctrl+X", "tui_help_copy"}, {"Ctrl+Z  Ctrl+Y", "tui_help_undo"},
+			{"Alt+Enter", "tui_help_line"}, {"^G", "tui_help_editor"}, {"^Shift+A  ^C  ^X", "tui_help_copy"}, {"^Z  ^Shift+Z", "tui_help_undo"},
+			{"^K  ^J", "tui_help_messages"}, {"^P  ^N", "tui_help_sent"}, {"^U  ^D  ^End", "tui_help_scroll_chat"}, {"^`  ^Space", "tui_help_expand"},
+			{"^Shift+E  ^Shift+Y", "tui_help_draft"}, {"^Shift+\\", "tui_help_sidebar"}, {"^C", "tui_help_quit"},
 		} {
 			a.Print(c.X+2, c.Y, line.keys, ui.Style{Color: a.Theme.BaseContent, Bold: true})
 			text := &ui.Column{UI: a.UI, X: c.X + 26, Y: c.Y, W: c.W - 26}
@@ -163,8 +231,8 @@ func (a *App) drawHints(r ui.Rect) {
 		}
 		return true
 	}
-	before := ""
-	if a.Typing() {
+	typing := a.Typing()
+	if typing {
 		label, escape := m("tui_key_stop_typing"), a.Blur
 		switch mode := a.Mode(); mode {
 		case "normal", "visual":
@@ -180,13 +248,12 @@ func (a *App) drawHints(r ui.Rect) {
 			}
 		}
 		hint("Esc", label, escape)
-		before = "Alt+"
 	}
 	if !hint("Tab", m("tui_key_next_area"), a.NextGroup) {
 		return
 	}
-	for _, s := range append(page, everywhere[:3]...) {
-		if !hint(before+s.key, s.label, s.do) {
+	for _, s := range append(page, everywhere[:min(3, len(everywhere))]...) {
+		if !hint(s.name(typing), s.label, s.do) {
 			return
 		}
 	}
