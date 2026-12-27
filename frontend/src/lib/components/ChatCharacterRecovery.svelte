@@ -9,8 +9,7 @@
 	import { retryCharacterLoad } from "$lib/state/characterCache.svelte";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
 	import { saveCharacterLocally } from "$lib/state/savedCharacters.svelte";
-	import { browseByName, browseByTag } from "$lib/nostr/browse";
-	import { queryWords, matchesQuery } from "$lib/state/search.svelte";
+	import { matchesQuery, searchNetwork } from "$lib/state/search.svelte";
 	import { m } from '$lib/paraglide/messages.js';
 
 	interface Props {
@@ -58,23 +57,7 @@
 		searching = true;
 		error = null;
 		try {
-			const words = queryWords(q);
-			const perWord = await Promise.all(
-				words.map((w) =>
-					Promise.all([
-						browseByName(w),
-						browseByTag(w),
-					]),
-				),
-			);
-			const merged = new Map<string, Character>();
-			for (const [byName, byTag] of perWord) {
-				for (const c of [...byName, ...byTag])
-					merged.set(c.id, c);
-			}
-			networkResults = [...merged.values()].filter((c) =>
-				matchesQuery(c, q),
-			);
+			networkResults = await searchNetwork(q);
 		} catch (err) {
 			error = m.error_generic({
 				message: err instanceof Error ? err.message : String(err),

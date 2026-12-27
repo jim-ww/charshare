@@ -55,6 +55,13 @@ export async function runAlongside<T, E = never>(
 	return onEvent ? trackUnsaved(result) : result;
 }
 
+/** Runs an operation that reports progress until canceled or done, without
+ *  making others wait. */
+export async function watch<T, E>(operation: string, input: unknown, options: CallOptions<E>): Promise<T> {
+	await last;
+	return callCore<T, E>(operation, input, options);
+}
+
 function warnBeforeLeaving(event: BeforeUnloadEvent): void {
 	event.preventDefault();
 }

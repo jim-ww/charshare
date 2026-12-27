@@ -5,11 +5,12 @@
 	import { resolve } from "$app/paths";
 	import { exportFile, safeFilename } from '$lib/export/download';
 	import { MAX_COMMENT_LENGTH, type Character, type Comment } from "$lib/types";
-	import { getCharacter, subscribeCharacterWithRetry } from "$lib/nostr/characters";
+	import { followCharacter, getCharacter, resolveCharacter } from "$lib/state/characterCache.svelte";
 	import {
 		getCurrentUser,
 		isAccountRegistered,
 	} from "$lib/state/auth.svelte";
+	import { notifyError } from "$lib/state/notifications.svelte";
 	import { openSettings } from "$lib/state/settingsModal.svelte";
 	import { confirmDialog, confirmDialogWithExtra } from "$lib/state/confirmDialog.svelte";
 	import { languageName } from "$lib/languages";
@@ -26,12 +27,14 @@
 		publishMyCharacter,
 		restoreMyCharacter,
 		setCharacterKeepPublished,
+		isCharactersReady,
 	} from "$lib/state/characters.svelte";
 	import {
 		getSavedCharacter,
 		isCharacterSaved,
 		saveCharacterLocally,
 		unsaveCharacter,
+		isSavedCharactersReady,
 	} from "$lib/state/savedCharacters.svelte";
 	import {
 		addMessage,
@@ -49,6 +52,7 @@
 	import { isWailsDesktop } from "$lib/wails";
 	import {
 		addComment,
+		getCommentsError,
 		getCommentsFor,
 		isLoadingComments,
 		loadComments,
@@ -66,10 +70,9 @@
 		unfollowAuthor,
 	} from "$lib/state/contacts.svelte";
 	import {
-		characterLikeTarget,
-		getLikeCountFor,
+		getLikeCount,
 		isLiked,
-		loadLikeState,
+		loadLikes,
 		toggleLike,
 	} from "$lib/state/reactions.svelte";
 	import { getProfile } from "$lib/profiles";
@@ -102,87 +105,38 @@
 	const counted = characterTokens(() => character);
 	const tokens = $derived(counted.current);
 	const localOnly = $derived(isCharacterLocalOnly(id));
-	const liked = $derived(character ? isLiked(characterLikeTarget(character.id)) : false);
-	const likeCount = $derived(character ? getLikeCountFor(characterLikeTarget(character.id)) : null);
+	const liked = $derived(character ? isLiked(character.id) : false);
+	const likeCount = $derived(character ? getLikeCount(character.id) : null);
 
-	// Whether the live subscription below has actually confirmed this
-	// character from the network — separate from `character !== null`, which
-	// a saved copy already satisfies. Used only to keep the retry-poke (see
-	// nostr/event.ts:subscribeEventsWithRetry) running until a relay
-	// really answers, instead of stopping immediately because we already had
-	// something to show from the local saved-characters cache.
-	let synced = false;
-	// Whether `id` currently resolves on any relay at all — separate from
-	// `character.deleted` (the author's own tombstone flag), since a saved
-	// character the author simply never published, or one that's no longer
-	// reachable on any relay we know of, needs the same "unsave this and
-	// it's gone for good" warning without ever having that flag set. The
-	// live subscription above only ever fires for events it actually
-	// receives (see subscribeCharacterWithRetry), so it can't signal
-	// "not found" itself — a one-shot check is needed alongside it.
+	// Whether any relay has the character. If not, unsaving it can't be undone.
 	let reachable = $state(true);
 
 	$effect(() => {
 		const currentId = id;
-		synced = false;
 		reachable = true;
-		// Show a previously-saved or already-authored copy instantly instead
-		// of always starting from a blank "Loading…" state — the live
-		// subscription below still runs and refreshes it, but a character
-		// we've already seen (viewed, saved, fetched for a chat, or simply
-		// our own — already sitting in getMyCharacters() from the list page
-		// a moment ago) shouldn't have to wait on a relay round-trip just to
-		// redisplay what we already have in memory.
-		character =
-			getSavedCharacter(currentId) ??
-			getMyCharacters().find((c) => c.id === currentId) ??
-			null;
+		// Loading either starts over. Later changes to them don't, as they
+		// arrive here too.
+		void (isCharactersReady() && isSavedCharactersReady());
+		const local = untrack(() => resolveCharacter(currentId)) ?? null;
+		character = local;
 		notFound = false;
 
-		// Local-only characters were never published to a relay — subscribing there
-		// would never resolve. Their doc lives only in the local store.
-		if (isCharacterLocalOnly(currentId)) {
-			const local = getMyCharacters().find(
-				(c) => c.id === currentId,
-			);
-			character = local ?? null;
-			notFound = !local;
+		if (localOnly) {
 			untrack(() => void initChats());
 			return;
 		}
 
-		untrack(() => {
-			void getCharacter(currentId).then((result) => {
-				if (currentId === id) reachable = result.ok;
-			});
-		});
-
 		const unsubscribe = untrack(() =>
-			subscribeCharacterWithRetry(
-				currentId,
-				(result) => {
-					if (result.ok) {
-						character = result.doc;
-						synced = true;
-						notFound = false;
-						reachable = true;
-					} else if (!character) {
-						// Only flag not-found while we have nothing to show yet — a relay's
-						// `.on()` can fire once with stale/missing local data before a
-						// relay answers, then fire again once the real doc syncs in.
-						notFound = true;
-					}
-				},
-				// Not `character !== null` — a saved copy already makes that true,
-				// which would stop the retry-poke before a relay ever actually
-				// answers, leaving a stale saved copy on screen forever.
-				() => synced,
-			),
+			followCharacter(currentId, (published) => {
+				reachable = published !== null;
+				if (published) character = published;
+				notFound = !character;
+			}),
 		);
 		untrack(() => {
 			void initChats();
 			void loadComments(currentId);
-			void loadLikeState(characterLikeTarget(currentId));
+			loadLikes(currentId).catch((error) => console.warn("Could not load the likes:", error));
 			void loadFollowedAuthors();
 		});
 		return unsubscribe;
@@ -283,7 +237,7 @@
 					danger: true,
 				});
 				if (!confirmed) return;
-			} else if (!(await getCharacter(character.id)).ok) {
+			} else if (!(await getCharacter(character.id).catch(() => null))) {
 				// Not deleted, but not reachable on any relay right now either
 				// (e.g. saved from an out-of-band source, or the author simply
 				// never published it) — same irrecoverable-loss situation as the
@@ -353,11 +307,7 @@
 
 	async function handleFork() {
 		if (!character) return;
-		// De-proxy: character is a $state value, and forkCharacter's signing step
-		// eventually hits a structured-clone/JSON.stringify boundary that throws
-		// on a live Svelte reactive proxy (same fix as publishMyCharacter/
-		// restoreMyCharacter in state/characters.svelte.ts).
-		const fork = await forkCharacter($state.snapshot(character));
+		const fork = await forkCharacter(character);
 		await goto(resolve('/characters/[id]/edit', { id: fork.id }));
 	}
 
@@ -369,7 +319,9 @@
 		}
 		publishing = true;
 		try {
-			await publishMyCharacter(character.id);
+			character = await publishMyCharacter(character.id);
+		} catch (error) {
+			notifyError(error);
 		} finally {
 			publishing = false;
 		}
@@ -395,7 +347,9 @@
 		if (!confirmed) return;
 		republishing = true;
 		try {
-			await publishMyCharacter(character.id);
+			character = await publishMyCharacter(character.id);
+		} catch (error) {
+			notifyError(error);
 		} finally {
 			republishing = false;
 		}
@@ -424,7 +378,9 @@
 		if (!confirmed) return;
 		restoring = true;
 		try {
-			await restoreMyCharacter(character.id);
+			character = await restoreMyCharacter(character.id);
+		} catch (error) {
+			notifyError(error);
 		} finally {
 			restoring = false;
 		}
@@ -473,7 +429,12 @@
 			danger: true,
 		});
 		if (result === "cancel") return;
-		await deleteMyCharacter(character.id, { removeLocal: result === "extra" });
+		try {
+			await deleteMyCharacter(character.id, { removeLocal: result === "extra" });
+		} catch (error) {
+			notifyError(error);
+			return;
+		}
 		await goto(resolve('/characters'));
 	}
 
@@ -489,6 +450,8 @@
 		try {
 			await addComment(id, content);
 			newComment = "";
+		} catch (error) {
+			notifyError(error);
 		} finally {
 			posting = false;
 		}
@@ -500,8 +463,9 @@
 
 	async function confirmDeleteComment() {
 		if (!commentDeleteTarget) return;
-		await removeComment(id, commentDeleteTarget.id);
+		const commentId = commentDeleteTarget.id;
 		commentDeleteTarget = null;
+		await removeComment(id, commentId).catch(notifyError);
 	}
 
 	// Replies are flattened one level deep — replying to a reply attaches to
@@ -517,7 +481,7 @@
 		replyError = null;
 	}
 
-	async function handlePostReply(event: SubmitEvent, parentId: string) {
+	async function handlePostReply(event: SubmitEvent) {
 		event.preventDefault();
 		const content = replyDraft.trim();
 		if (!content) return;
@@ -528,7 +492,7 @@
 		posting = true;
 		replyError = null;
 		try {
-			await addComment(id, content, parentId, replyingToTargetId);
+			await addComment(id, content, replyingToTargetId);
 			replyDraft = "";
 			replyingToCommentId = null;
 			replyingToTargetId = null;
@@ -549,7 +513,7 @@
 
 	async function handleToggleLike() {
 		if (!character) return;
-		await toggleLike(characterLikeTarget(character.id));
+		await toggleLike(character.id).catch(notifyError);
 	}
 </script>
 
@@ -1088,6 +1052,8 @@
 							>
 								{m.char_detail_loading_comments()}
 							</p>
+						{:else if comments.length === 0 && getCommentsError(id)}
+							<p class="text-sm opacity-70">{m.error_generic({ message: getCommentsError(id) ?? "" })}</p>
 						{:else if comments.length === 0}
 							<p
 								class="text-sm opacity-60"
@@ -1265,7 +1231,7 @@
 											{#if replyingToCommentId === comment.id}
 												<form
 													class="mt-2 flex flex-col gap-2 border-l-2 border-base-300 pl-3"
-													onsubmit={(event) => handlePostReply(event, comment.id)}
+													onsubmit={(event) => handlePostReply(event)}
 												>
 													<textarea
 														class="textarea textarea-bordered w-full text-sm"

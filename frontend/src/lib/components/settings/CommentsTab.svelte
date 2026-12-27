@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { resolve } from "$app/paths";
-	import { getCurrentUser, isAccountRegistered } from "$lib/state/auth.svelte";
+	import { isAccountRegistered } from "$lib/state/auth.svelte";
+	import { notifyError } from "$lib/state/notifications.svelte";
 	import { closeSettings } from "$lib/state/settingsModal.svelte";
 	import {
 		getMyComments,
@@ -13,7 +14,6 @@
 	import { m } from "$lib/paraglide/messages.js";
 	import ConfirmDialog from "../ConfirmDialog.svelte";
 
-	const pubkey = $derived(getCurrentUser());
 	const registered = $derived(isAccountRegistered());
 	const comments = $derived(getMyComments());
 	const loading = $derived(isLoadingMyComments());
@@ -21,7 +21,7 @@
 	let deleteTarget = $state<Comment | null>(null);
 
 	onMount(() => {
-		if (pubkey) void loadMyComments(pubkey);
+		if (registered) loadMyComments().catch(notifyError);
 	});
 
 	function formatTime(timestamp: number): string {
@@ -30,8 +30,9 @@
 
 	async function confirmDelete() {
 		if (!deleteTarget) return;
-		await removeMyComment(deleteTarget.id);
+		const { id } = deleteTarget;
 		deleteTarget = null;
+		await removeMyComment(id).catch(notifyError);
 	}
 </script>
 

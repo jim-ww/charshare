@@ -21,15 +21,12 @@ export function getPreferences(): Preferences {
  *  from `DEFAULT_NOSTR_RELAYS` (set as the initial preference value), but if
  *  the user deliberately clears the list down to nothing, that's treated as
  *  offline mode (see isOfflineMode) rather than silently falling back to the
- *  defaults — otherwise there would be no way to actually go offline. Read
- *  fresh (not cached) by every nostr/*.ts network call so an in-session
- *  relay-list change takes effect immediately. */
+ *  defaults — otherwise there would be no way to actually go offline. */
 export function getActiveRelays(): string[] {
 	return preferences.nostrRelays;
 }
 
-/** True once the user has cleared their relay list down to nothing — every
- *  nostr/*.ts network call becomes a no-op against an empty relay set, so the
+/** True once the user has cleared their relay list down to nothing — the
  *  UI should treat this as "offline" rather than "the network legitimately
  *  has zero results." */
 export function isOfflineMode(): boolean {
@@ -144,7 +141,7 @@ export function isAuthorBlocked(authorPubkey: string): boolean {
 }
 
 /** Blocks an author locally — their characters stop showing up in Browse for
- *  this browser only (see nostr/browse.ts). Not a network action: the author
+ *  this browser only. Not a network action: the author
  *  isn't notified and can still publish; nothing prevents them from being
  *  unblocked and reappearing later. */
 export async function blockAuthor(authorPubkey: string): Promise<void> {

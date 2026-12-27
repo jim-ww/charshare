@@ -1,8 +1,7 @@
 import type { PubKey } from '$lib/types';
 import { getCurrentUser } from '$lib/state/auth.svelte';
-import { notify } from '$lib/state/notifications.svelte';
+import { notifyError } from '$lib/state/notifications.svelte';
 import { runAlongside } from '$lib/storage';
-import { m } from '$lib/paraglide/messages.js';
 
 /** Who the user follows (see core/social/contacts.go), as shown. */
 let followed = $state<Record<PubKey, boolean>>({});
@@ -42,7 +41,7 @@ async function setFollowed(pubkey: PubKey, follow: boolean): Promise<void> {
 		if (change === latestChange) show(pubkeys);
 	} catch (error) {
 		followed = { ...followed, [pubkey]: before[pubkey] ?? false };
-		notify(m.error_generic({ message: error instanceof Error ? error.message : String(error) }), { kind: 'error' });
+		notifyError(error);
 	}
 }
 

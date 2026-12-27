@@ -1,7 +1,6 @@
 import { browser } from '$app/environment';
-import { callCore } from '$lib/core';
 import type { Keyring, PubKey, User } from '$lib/types';
-import { run, runAlongside } from '$lib/storage';
+import { run, runAlongside, watch } from '$lib/storage';
 import { notify } from '$lib/state/notifications.svelte';
 import { openSettings } from '$lib/state/settingsModal.svelte';
 import { m } from '$lib/paraglide/messages.js';
@@ -73,7 +72,7 @@ async function follow(): Promise<void> {
 		}
 	};
 	try {
-		await callCore('account.follow', null, { signal: controller.signal, onEvent });
+		await watch('account.follow', null, { signal: controller.signal, onEvent });
 	} catch (error) {
 		if (!controller.signal.aborted) console.warn('Could not follow the own profile:', error);
 	}

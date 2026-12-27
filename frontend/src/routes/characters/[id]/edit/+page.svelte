@@ -4,14 +4,15 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { Character, CharacterDraft } from '$lib/types';
-	import { subscribeCharacter } from '$lib/nostr/characters';
+	import { followCharacter } from '$lib/state/characterCache.svelte';
 	import {
 		createOrEditCharacter,
 		getMyCharacters,
 		importCharacterCardJson,
 		importCharacterCardPng,
 		importCharacterDraft,
-		isCharacterLocalOnly
+		isCharacterLocalOnly,
+		isCharactersReady
 	} from '$lib/state/characters.svelte';
 	import CharacterForm from '$lib/components/CharacterForm.svelte';
 	import ChatSiteImportPanel from '$lib/components/ChatSiteImportPanel.svelte';
@@ -37,31 +38,25 @@
 		else importDialogEl?.close();
 	});
 
+	const localOnly = $derived(isCharacterLocalOnly(id));
+
 	$effect(() => {
 		character = null;
 		notFound = false;
 		const currentId = id;
-
-		// Local-only characters were never published to a relay — fetching them from
-		// the network would always report not-found. Their doc only lives in the local
-		// "my characters" store.
-		const local = getMyCharacters().find((c) => c.id === currentId);
-		if (local && isCharacterLocalOnly(currentId)) {
+		if (!isCharactersReady()) return;
+		const local = untrack(() => getMyCharacters().find((c) => c.id === currentId));
+		if (local && localOnly) {
 			character = local;
 			return;
 		}
 
+		// Later versions would replace what the user is typing.
 		return untrack(() =>
-			subscribeCharacter(currentId, (result) => {
-				if (result.ok) {
-					character = result.doc;
-					notFound = false;
-				} else if (!character) {
-					// Only flag not-found while we have nothing to show yet — a relay's
-					// `.on()` can fire once with stale/missing local data before a
-					// relay answers, then fire again once the real doc syncs in.
-					notFound = true;
-				}
+			followCharacter(currentId, (published) => {
+				if (character) return;
+				character = published ?? local ?? null;
+				notFound = !character;
 			})
 		);
 	});

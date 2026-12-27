@@ -1,31 +1,15 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { SavedCharacterEntry } from '$lib/db/savedCharacters';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { run } from '$lib/storage';
 import type { Character } from '$lib/types';
-
-// $lib/db/savedCharacters wraps idb-keyval, which needs a real IndexedDB that
-// isn't available under plain Node/vitest — swap it for an in-memory map, same
-// pattern as characters-relay-resync.test.ts.
-let entryStore = new Map<string, SavedCharacterEntry>();
-vi.mock('$lib/db/savedCharacters', () => ({
-	loadSavedCharacterEntries: async () => Object.fromEntries(entryStore),
-	saveCharacterEntry: async (character: Character, auto: boolean) => {
-		const existing = entryStore.get(character.id);
-		entryStore.set(character.id, { character, auto: existing ? existing.auto && auto : auto });
-	},
-	removeSavedCharacterEntry: async (id: string) => {
-		entryStore.delete(id);
-	}
-}));
-
-const {
-	initSavedCharacters,
-	getSavedCharacters,
+import {
 	getSavedCharacter,
-	isCharacterSaved,
+	getSavedCharacters,
 	isCharacterAutoSaved,
+	isCharacterSaved,
+	reloadSavedCharacters,
 	saveCharacterLocally,
 	unsaveCharacter
-} = await import('./savedCharacters.svelte');
+} from './savedCharacters.svelte';
 
 function makeCharacter(id: string, overrides: Partial<Character> = {}): Character {
 	return {
@@ -44,6 +28,7 @@ function makeCharacter(id: string, overrides: Partial<Character> = {}): Characte
 		alternate_greetings: [],
 		example_dialogues: [],
 		comments_enabled: true,
+		slideshow_enabled: false,
 		forked_from: null,
 		author: 'author-pub',
 		created_at: 1,
@@ -55,8 +40,8 @@ function makeCharacter(id: string, overrides: Partial<Character> = {}): Characte
 }
 
 beforeEach(async () => {
-	entryStore = new Map();
-	await initSavedCharacters();
+	await run('storage.delete', 'charshare:saved-characters');
+	await reloadSavedCharacters();
 });
 
 describe('saveCharacterLocally / unsaveCharacter', () => {
@@ -99,16 +84,11 @@ describe('saveCharacterLocally / unsaveCharacter', () => {
 
 	it("backfills a missing media array on entries cached before the field existed, instead of crashing render code that indexes into it", async () => {
 		const { media: _omitted, ...withoutMedia } = makeCharacter('char-4');
-		entryStore.set('char-4', { character: withoutMedia as unknown as Character, auto: false });
+		const value = { 'char-4': { character: withoutMedia, auto: false } };
+		await run('storage.set', { key: 'charshare:saved-characters', value });
+		await reloadSavedCharacters();
 
-		// initSavedCharacters() memoizes its init promise at module scope, so a
-		// fresh module instance is needed to re-run it against entryStore's
-		// pre-seeded (pre-media-field) data above.
-		vi.resetModules();
-		const fresh = await import('./savedCharacters.svelte');
-		await fresh.initSavedCharacters();
-
-		expect(fresh.getSavedCharacter('char-4')?.media).toEqual([]);
-		expect(fresh.getSavedCharacters()[0].media).toEqual([]);
+		expect(getSavedCharacter('char-4')?.media).toEqual([]);
+		expect(getSavedCharacters()[0].media).toEqual([]);
 	});
 });

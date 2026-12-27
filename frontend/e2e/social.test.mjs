@@ -127,4 +127,119 @@ inEachBrowser((t) => {
 		// WebKit reports sockets that a reload closes.
 		assert.deepEqual(t.errors.filter((error) => !error.includes('access control checks')), []);
 	});
+
+	/** Publishes a character, and returns its ID and event. */
+	async function character(secret, name, { published_at = now() - 100, tags = [], ...content } = {}) {
+		const id = `${name.toLowerCase().replaceAll(' ', '-')}-${t.engine}`;
+		const words = name.toLowerCase().split(' ').map((word) => ['n', word]);
+		const event = finalizeEvent({
+			kind: 31333, created_at: published_at, content: JSON.stringify({ ...CHARACTER, name, ...content }),
+			tags: [['d', id], ['published_at', String(published_at)], ...words, ...tags.map((tag) => ['t', tag])]
+		}, secret);
+		assert.equal((await ask(['EVENT', event], 'OK'))[0][2], true);
+		return { id: `${event.pubkey}:${id}`, address: `31333:${event.pubkey}:${id}`, event };
+	}
+	const now = () => Math.floor(Date.now() / 1000);
+	const signedIn = (secret) => ({
+		'charshare:keyring': { publicKey: getPublicKey(secret), secretKey: Buffer.from(secret).toString('hex') },
+		'charshare:account-registered': true,
+		'charshare:preferences': { nostrRelays: [url] }
+	});
+	const noErrors = () => assert.deepEqual(t.errors.filter((error) => !error.includes('access control checks')), []);
+
+	it('creates, edits, deletes and restores an own character', async () => {
+		const secret = key(nextKey++);
+		await seedPage(t.page, signedIn(secret));
+		await t.page.goto(`${origin}/characters/new`);
+		await t.page.getByLabel('Name', { exact: true }).fill('Zed One');
+		await t.page.getByLabel(/Keep local-only/).uncheck();
+		await t.page.getByRole('button', { name: 'Create character' }).click();
+		const own = { kinds: [31333], authors: [getPublicKey(secret)] };
+		const first = await published(own);
+		assert.equal(JSON.parse(first.content).name, 'Zed One');
+
+		await t.page.getByRole('link', { name: /Zed One/ }).first().click();
+		await t.page.getByRole('link', { name: 'Edit', exact: true }).click();
+		await t.page.getByLabel('Name', { exact: true }).fill('Zed Two');
+		await t.page.getByRole('button', { name: 'Save changes' }).click();
+		const second = await published(own, (event) => event.id !== first.id);
+		assert.equal(JSON.parse(second.content).name, 'Zed Two');
+		const tag = (event, name) => event.tags.find(([key]) => key === name)[1];
+		assert.equal(tag(second, 'd'), tag(first, 'd'));
+		assert.equal(tag(second, 'published_at'), tag(first, 'published_at'));
+
+		await t.page.goto(`${origin}/characters/${getPublicKey(secret)}:${tag(first, 'd')}`);
+		await t.page.getByRole('heading', { name: 'Zed Two' }).waitFor();
+		await t.page.getByRole('button', { name: 'Delete', exact: true }).click();
+		await t.page.getByRole('button', { name: 'Delete remote only' }).click();
+		await published(own, (event) => JSON.parse(event.content).deleted);
+		await published({ kinds: [5], authors: own.authors });
+
+		await t.page.goto(`${origin}/characters/${getPublicKey(secret)}:${tag(first, 'd')}`);
+		await t.page.getByRole('button', { name: 'Republish', exact: true }).click();
+		await t.page.getByRole('dialog').getByRole('button', { name: 'Republish', exact: true }).click();
+		const restored = await published(own, (event) => !JSON.parse(event.content).deleted);
+		assert.equal(JSON.parse(restored.content).name, 'Zed Two');
+		noErrors();
+	});
+
+	it('browses and searches', async () => {
+		const secret = key(nextKey++);
+		const word = `w${t.engine}`;
+		for (let i = 0; i < 65; i++) await character(secret, `${word} N${i}`, { published_at: now() + 1000 - i, tags: i % 2 ? [] : ['even'] });
+		await seedPage(t.page, { 'charshare:preferences': { nostrRelays: [url] } });
+		await t.page.goto(`${origin}/characters`);
+		const cards = t.page.getByRole('link', { name: new RegExp(`${word} N\\d+`) });
+		await t.page.getByRole('link', { name: new RegExp(`${word} N0\\b`) }).first().waitFor();
+		await t.page.getByRole('button', { name: 'Load more' }).click();
+		await t.page.getByRole('link', { name: new RegExp(`${word} N40\\b`) }).first().waitFor();
+
+		const search = t.page.getByPlaceholder(/^Search by name/).first();
+		await search.fill(`${word} n64`);
+		await search.press('Enter');
+		await t.page.getByRole('link', { name: new RegExp(`${word} N64\\b`) }).first().waitFor();
+		await t.page.waitForFunction((word) => !document.body.innerText.includes(`${word} N0`), word);
+		assert.ok((await cards.count()) > 0);
+		await search.fill(`@${getPublicKey(secret)}`);
+		await search.press('Enter');
+		await t.page.getByRole('link', { name: new RegExp(`${word} N7\\b`) }).first().waitFor();
+		noErrors();
+	});
+
+	it('comments and likes', async () => {
+		const [writer, reader, other] = [key(nextKey++), key(nextKey++), key(nextKey++)];
+		const { id, address } = await character(writer, 'Talkative', { comments_enabled: true });
+		const theirs = finalizeEvent({
+			kind: 1111, created_at: now() - 50, content: 'their comment',
+			tags: [['A', address], ['K', '31333'], ['P', getPublicKey(writer)], ['a', address], ['k', '31333'], ['p', getPublicKey(writer)]]
+		}, other);
+		await ask(['EVENT', theirs], 'OK');
+		await seedPage(t.page, signedIn(reader));
+		await t.page.goto(`${origin}/characters/${id}`);
+		await t.page.getByText('their comment').waitFor();
+		const mine = (kind) => ({ kinds: [kind], authors: [getPublicKey(reader)] });
+
+		await t.page.getByRole('button', { name: 'Reply', exact: true }).click();
+		await t.page.getByPlaceholder(/reply/i).fill('my reply');
+		await t.page.getByRole('button', { name: 'Post comment' }).last().click();
+		const reply = await published(mine(1111));
+		assert.deepEqual(reply.tags.find(([name]) => name === 'e').slice(0, 2), ['e', theirs.id]);
+		assert.deepEqual(reply.tags.find(([name]) => name === 'A').slice(0, 2), ['A', address]);
+		await t.page.getByText('my reply').waitFor();
+
+		await t.page.getByRole('button', { name: /^Like/ }).click();
+		const like = await published(mine(7));
+		assert.equal(like.content, '+');
+		await t.page.getByRole('button', { name: /^Liked\s*1$/ }).waitFor();
+		await t.page.reload();
+		await t.page.getByRole('button', { name: /^Liked\s*1$/ }).click();
+		await published(mine(5), (event) => event.tags.some(([, value]) => value === like.id));
+		await t.page.getByRole('button', { name: /^Like\s*0$/ }).waitFor();
+
+		await t.page.getByRole('button', { name: 'Delete', exact: true }).click();
+		await t.page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+		await published(mine(5), (event) => event.tags.some(([, value]) => value === reply.id));
+		await t.page.getByText('my reply').waitFor({ state: 'detached' });
+		noErrors();
+	});
 });

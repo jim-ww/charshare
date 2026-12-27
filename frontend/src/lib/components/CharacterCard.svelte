@@ -5,7 +5,7 @@
 		isCharacterInMyCharacters,
 		isCharacterLocalOnly,
 	} from "$lib/state/characters.svelte";
-	import { getCharacter } from "$lib/nostr/characters";
+	import { getCharacter } from "$lib/state/characterCache.svelte";
 	import {
 		isCharacterSaved,
 		saveCharacterLocally,
@@ -86,7 +86,7 @@
 					danger: true,
 				});
 				if (!confirmed) return;
-			} else if (!(await getCharacter(character.id)).ok) {
+			} else if (!(await getCharacter(character.id).catch(() => null))) {
 				// Not deleted, but not reachable on any relay right now either
 				// (e.g. saved from an out-of-band source, or the author simply
 				// never published it) — same irrecoverable-loss situation as the

@@ -1,82 +1,67 @@
-import type { CharacterId, Comment, PubKey } from '$lib/types';
-import { deleteComment, getCommentsAuthoredBy, getCommentsForCharacter, postComment } from '$lib/nostr/comments';
+import type { CharacterId, Comment, CommentId } from '$lib/types';
+import { runAlongside } from '$lib/storage';
 
+/** Comments on characters. The Go core gets them from relays (see
+ *  core/social/comments.go). */
 let comments = $state<Record<CharacterId, Comment[]>>({});
 let loading = $state<Record<CharacterId, boolean>>({});
+let errors = $state<Record<CharacterId, string | undefined>>({});
 
 let myComments = $state<Comment[]>([]);
 let myCommentsLoading = $state(false);
 
-export function getMyComments(): Comment[] {
-	return myComments;
-}
+export const getMyComments = (): Comment[] => myComments;
+export const isLoadingMyComments = (): boolean => myCommentsLoading;
 
-export function isLoadingMyComments(): boolean {
-	return myCommentsLoading;
-}
-
-export async function loadMyComments(pubkey: PubKey): Promise<void> {
+export async function loadMyComments(): Promise<void> {
 	myCommentsLoading = true;
 	try {
-		myComments = await getCommentsAuthoredBy(pubkey);
+		myComments = await runAlongside('comments.own', null);
 	} finally {
 		myCommentsLoading = false;
 	}
 }
 
-export function getCommentsFor(characterId: CharacterId): Comment[] {
-	return comments[characterId] ?? [];
-}
+export const getCommentsFor = (characterId: CharacterId): Comment[] => comments[characterId] ?? [];
+export const isLoadingComments = (characterId: CharacterId): boolean => loading[characterId] ?? false;
 
-export function isLoadingComments(characterId: CharacterId): boolean {
-	return loading[characterId] ?? false;
-}
+/** Why the comments couldn't be loaded, if so. */
+export const getCommentsError = (characterId: CharacterId): string | undefined => errors[characterId];
 
-// A cold relay pool can have its WebSocket connected but still not have
-// synced this character's comment events yet — the very first load of a
-// session can come back empty even though comments actually exist (same
-// cold-start gap search.svelte.ts's network feed retries around; comments
-// never got the same treatment since this is a one-shot queryEvents call
-// with no live subscription to eventually catch up on its own). Retrying a
-// couple times with a growing delay picks up the data once it arrives,
-// without the user having to notice and reload the page themselves.
-const COMMENTS_RETRY_DELAYS_MS = [1500, 3000];
+const latestLoad: Record<CharacterId, number> = {};
 
 export async function loadComments(characterId: CharacterId): Promise<void> {
+	const load = (latestLoad[characterId] = (latestLoad[characterId] ?? 0) + 1);
 	loading = { ...loading, [characterId]: true };
 	try {
-		comments = { ...comments, [characterId]: await getCommentsForCharacter(characterId) };
-		for (const delay of COMMENTS_RETRY_DELAYS_MS) {
-			if ((comments[characterId]?.length ?? 0) > 0) return;
-			await new Promise((resolve) => setTimeout(resolve, delay));
-			comments = { ...comments, [characterId]: await getCommentsForCharacter(characterId) };
-		}
+		const found = await runAlongside<Comment[]>('comments.list', characterId);
+		// An earlier load may lack a comment that was just posted.
+		if (load !== latestLoad[characterId]) return;
+		comments = { ...comments, [characterId]: found };
+		errors = { ...errors, [characterId]: undefined };
+	} catch (error) {
+		if (load !== latestLoad[characterId]) return;
+		errors = { ...errors, [characterId]: error instanceof Error ? error.message : String(error) };
 	} finally {
-		loading = { ...loading, [characterId]: false };
+		if (load === latestLoad[characterId]) loading = { ...loading, [characterId]: false };
 	}
 }
 
-export async function addComment(
-	characterId: CharacterId,
-	content: string,
-	parentId: Comment['parent_id'] = null,
-	replyToId: Comment['parent_id'] = parentId
-): Promise<void> {
-	await postComment(characterId, content, parentId, replyToId);
+/** `replyTo` is the exact comment being replied to. Threads are shown with a
+ *  single level, so the core puts all replies under the first comment. */
+export async function addComment(characterId: CharacterId, content: string, replyTo: CommentId | null = null): Promise<void> {
+	await runAlongside('comments.post', { characterId, content, replyTo });
 	await loadComments(characterId);
 }
 
-/** Requests deletion of a comment (see nostr/comments.ts: comments are
- *  immutable Nostr events, so this is a best-effort NIP-09 request, not a
- *  guaranteed removal — the comment still shows up here afterward, marked
- *  `deleted`, for the UI to render as "deletion requested" rather than
- *  silently disappearing). */
-export async function removeComment(characterId: CharacterId, commentId: string): Promise<void> {
-	await deleteComment(commentId);
+/** Asks relays to delete a comment. They may not do so, which is why it's
+ *  still shown, marked as `deleted`, while any of them has it. */
+export async function removeComment(characterId: CharacterId, commentId: CommentId): Promise<void> {
+	await runAlongside('comments.delete', commentId);
 	await loadComments(characterId);
 }
 
-export async function removeMyComment(commentId: string): Promise<void> {
-	const updated = await deleteComment(commentId);
-	myComments = myComments.map((c) => (c.id === commentId ? updated : c));
+export async function removeMyComment(commentId: CommentId): Promise<void> {
+	await runAlongside('comments.delete', commentId);
+	myComments = myComments.map((comment) => (comment.id === commentId ? { ...comment, deleted: true } : comment));
 }

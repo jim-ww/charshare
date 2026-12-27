@@ -12,7 +12,6 @@
 	} from "$lib/state/characters.svelte";
 	import { getSavedCharacters } from "$lib/state/savedCharacters.svelte";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
-	import { sortByPublishedAt } from "$lib/nostr/browse";
 	import CharacterCard from "$lib/components/CharacterCard.svelte";
 	import PullToRefresh from "$lib/components/PullToRefresh.svelte";
 	import TagCarousel from "$lib/components/TagCarousel.svelte";
@@ -28,6 +27,7 @@
 	} from "$lib/state/contacts.svelte";
 	import {
 		effectiveQuery,
+		getNetworkError,
 		getNetworkResults,
 		getNetworkSortOrder,
 		getRemoteResults,
@@ -44,6 +44,7 @@
 		setNetworkSortOrder,
 		setSearchQuery,
 		setSelectedTags,
+		sortByPublishedAt,
 		toggleTag,
 	} from "$lib/state/search.svelte";
 	import { m } from "$lib/paraglide/messages.js";
@@ -381,6 +382,8 @@
 		<p class="opacity-70">
 			{#if (listFilter === "all" || listFilter === "network") && isOfflineMode()}
 				{m.char_list_offline()}
+			{:else if listFilter !== "mine" && getNetworkError()}
+				{m.error_generic({ message: getNetworkError() ?? "" })}
 			{:else if listFilter === "mine" && !getSearchQuery().trim()}
 				{m.char_list_empty_mine()}
 			{:else}

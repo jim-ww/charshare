@@ -1,3 +1,5 @@
+import { m } from '$lib/paraglide/messages.js';
+
 /** General-purpose transient-message stack — toasts/banners for things a user
  *  should notice but that don't warrant a modal (e.g. a username conflict
  *  auto-resolved in the background). Not tied to any one feature; anything
@@ -47,4 +49,8 @@ export function notify(
 
 export function dismissNotification(id: string): void {
 	notifications = notifications.filter((n) => n.id !== id);
+}
+
+export function notifyError(error: unknown): void {
+	notify(m.error_generic({ message: error instanceof Error ? error.message : String(error) }), { kind: 'error' });
 }

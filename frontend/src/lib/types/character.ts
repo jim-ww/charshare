@@ -2,10 +2,9 @@ import type { Signed, Tombstonable } from "./signed";
 import type { MediaItem } from "./media";
 
 /** `"{authorPubkey}:{uuid}"` — encodes the author so any holder of an id can
- *  locate the character via a relay-native authors+d-tag filter (see
- *  nostr/characters.ts) without a separate global lookup index. Opaque to
- *  everything outside nostr/characters.ts — routes, comments, chat state, etc.
- *  just pass this string around. */
+ *  locate the character via a relay-native authors+d-tag filter
+ *  without a separate global lookup index. Opaque to the UI, which just passes
+ *  this string around. */
 export type CharacterId = string;
 
 export interface CharacterFields {
@@ -32,7 +31,7 @@ export interface CharacterFields {
 export type Character = CharacterFields & Signed & Tombstonable;
 
 /** Input shape for the create/edit form — no id/version/signature/timestamps yet,
- *  those get filled in by lib/nostr/characters.ts on publish. */
+ *  the Go core fills those in. */
 export type CharacterDraft = Omit<
 	CharacterFields,
 	"id" | "version" | "forked_from"

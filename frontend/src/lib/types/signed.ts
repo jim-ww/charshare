@@ -14,9 +14,3 @@ export interface Tombstonable {
   deleted: boolean;
   deleted_at: number | null;
 }
-
-/** Result of verifying an incoming document against its claimed signature/schema.
- *  Anything that fails is dropped by the caller — never partially trusted. */
-export type Verified<T> =
-  | { ok: true; doc: T }
-  | { ok: false; reason: 'bad_signature' | 'invalid_schema' | 'unknown_version' };

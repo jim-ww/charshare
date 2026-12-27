@@ -2,65 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { categoryFilename, bundleFilename, importDataFile, CATEGORY_IDS } from './dataExport';
 import { __setChatsForTests, createChat, getChats } from '$lib/state/chats.svelte';
 import { __setPersonasForTests, createPersona, getPersonas } from '$lib/state/personas.svelte';
-import { __setKeyringForTests } from '$lib/state/auth.svelte';
-import { generateKeyring } from '$lib/nostr/keys';
-import { __setPoolForTests } from '$lib/nostr/pool';
-import { createFakePool } from '$lib/nostr/testUtils';
 import type { Character } from '$lib/types';
-import type { SavedCharacterEntry } from '$lib/db/savedCharacters';
-import type { LocalCharacterEntry } from '$lib/db/characters';
-
-// $lib/db/characters wraps idb-keyval, which needs a real IndexedDB that
-// isn't available under plain Node/vitest — same in-memory swap as
-// characters-relay-resync.test.ts, so the "characters" category's own
-// restoreCharacter/keepPublished path can be exercised here.
-let characterEntryStore = new Map<string, LocalCharacterEntry>();
-vi.mock('$lib/db/characters', () => ({
-	loadMyCharacterEntries: async () => Array.from(characterEntryStore.values()),
-	addPublishedCharacterId: async (id: string, character?: unknown) => {
-		const existing = characterEntryStore.get(id);
-		characterEntryStore.set(id, {
-			id,
-			published: true,
-			character: (character ?? existing?.character) as never,
-			keepPublished: existing?.keepPublished
-		});
-	},
-	saveLocalOnlyCharacter: async (character: { id: string }) => {
-		const existing = characterEntryStore.get(character.id);
-		characterEntryStore.set(character.id, {
-			id: character.id,
-			published: false,
-			character: character as never,
-			keepPublished: existing?.keepPublished
-		});
-	},
-	removeMyCharacterEntry: async (id: string) => {
-		characterEntryStore.delete(id);
-	},
-	setKeepPublished: async (id: string, keepPublished: boolean) => {
-		const existing = characterEntryStore.get(id);
-		if (!existing) return;
-		characterEntryStore.set(id, { ...existing, keepPublished });
-	}
-}));
-
-const { __refreshCharactersForTests } = await import('$lib/state/characters.svelte');
-
-// $lib/db/savedCharacters wraps idb-keyval, which needs a real IndexedDB that
-// isn't available under plain Node/vitest — swap it for an in-memory map,
-// same pattern as characters-relay-resync.test.ts / savedCharacters.svelte.test.ts.
-let savedCharacterStore = new Map<string, SavedCharacterEntry>();
-vi.mock('$lib/db/savedCharacters', () => ({
-	loadSavedCharacterEntries: async () => Object.fromEntries(savedCharacterStore),
-	saveCharacterEntry: async (character: Character, auto: boolean) => {
-		const existing = savedCharacterStore.get(character.id);
-		savedCharacterStore.set(character.id, { character, auto: existing ? existing.auto && auto : auto });
-	},
-	removeSavedCharacterEntry: async (id: string) => {
-		savedCharacterStore.delete(id);
-	}
-}));
+import { run } from '$lib/storage';
 
 // The conflict prompt is a singleton UI modal (GlobalConfirmDialog) that
 // state modules await external resolution of — swap it for a controllable
@@ -71,7 +14,7 @@ vi.mock('$lib/state/confirmDialog.svelte', () => ({
 	confirmDialogWithExtra: (request: unknown) => confirmDialogWithExtra(request)
 }));
 
-const { getSavedCharacters } = await import('$lib/state/savedCharacters.svelte');
+const { getSavedCharacters, reloadSavedCharacters } = await import('$lib/state/savedCharacters.svelte');
 const { __setPreferencesForTests, getPreferences, DEFAULT_PREFERENCES } = await import(
 	'$lib/state/preferences.svelte'
 );
@@ -107,12 +50,14 @@ function fileOf(name: string, content: string, type = 'application/json'): File 
 	return new File([content], name, { type });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
 	__setChatsForTests({});
 	__setPersonasForTests({});
-	savedCharacterStore = new Map();
-	characterEntryStore = new Map();
-	__setPreferencesForTests(DEFAULT_PREFERENCES);
+	await run('storage.delete', 'charshare:my-characters');
+	await run('storage.delete', 'charshare:saved-characters');
+	await reloadSavedCharacters();
+	// Without relays, nothing leaves the test.
+	__setPreferencesForTests({ ...DEFAULT_PREFERENCES, nostrRelays: [] });
 	confirmDialogWithExtra.mockReset();
 	confirmDialogWithExtra.mockResolvedValue('confirm');
 });
@@ -222,12 +167,8 @@ describe('personas import', () => {
 
 describe('characters import', () => {
 	it("round-trips a local-only character's \"keep published\" setting through export and re-import", async () => {
-		const { pool } = createFakePool();
-		__setPoolForTests(pool);
-		const keyring = generateKeyring();
-		__setKeyringForTests(keyring);
-
-		const { createOrEditCharacter, getMyCharacters, isKeepPublished, setCharacterKeepPublished } = await import(
+		await run('account.load');
+		const { createOrEditCharacter, getMyCharacters, isKeepPublished, refreshCharacters, setCharacterKeepPublished } = await import(
 			'$lib/state/characters.svelte'
 		);
 		const draft = makeCharacter('char-1');
@@ -259,8 +200,9 @@ describe('characters import', () => {
 		);
 
 		// Simulate restoring onto a fresh browser with no local index yet.
-		characterEntryStore = new Map();
-		await __refreshCharactersForTests();
+		await run('storage.delete', 'charshare:my-characters');
+		await refreshCharacters();
+		expect(getMyCharacters()).toEqual([]);
 
 		const summaries = await importDataFile(file);
 

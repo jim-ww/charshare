@@ -1,7 +1,7 @@
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
-import { exportAccount, getCurrentUser, getMyProfile, importAccount } from '$lib/state/auth.svelte';
-import { getMyCharacters, isKeepPublished, restoreCharacter, setCharacterKeepPublished } from '$lib/state/characters.svelte';
-import { getSavedCharacters, restoreSavedCharacter } from '$lib/state/savedCharacters.svelte';
+import { exportAccount, getMyProfile, importAccount } from '$lib/state/auth.svelte';
+import { getMyCharacters, isKeepPublished, restoreCharacters } from '$lib/state/characters.svelte';
+import { getSavedCharacters, restoreSavedCharacters } from '$lib/state/savedCharacters.svelte';
 import { getPersonas, restorePersona } from '$lib/state/personas.svelte';
 import { getChats, restoreChat } from '$lib/state/chats.svelte';
 import { getPreferences, importPreferences } from '$lib/state/preferences.svelte';
@@ -189,46 +189,16 @@ function detectCategory(filename: string, parsed: unknown): DataCategory | null 
 	return null;
 }
 
-/** Restores a full "characters" backup, preserving each character's original
- *  id — re-restoring the same backup merges by id (see restoreCharacter)
- *  instead of piling up duplicates like the single-item share/import flow.
- *
- *  A backup taken under a different identity (account switch/restore-elsewhere)
- *  can contain characters authored by that old key — restoring those into the
- *  local characters index would make them un-unsave-able and un-deletable,
- *  since both actions require real authorship. Route those to the saved
- *  characters store instead, exactly where they'd land if you'd bookmarked
- *  them from the network. */
 async function importCharactersFile(json: string, conflict: ImportConflictState): Promise<ImportSummary> {
 	const parsed: unknown = JSON.parse(json);
 	if (!Array.isArray(parsed)) throw new Error(m.data_export_error_not_valid_characters());
-	const myPubkey = getCurrentUser();
-	const results: ('added' | 'updated' | 'skipped')[] = [];
-	for (const item of parsed as (Character & { keep_published?: boolean })[]) {
-		if (item.author !== myPubkey) {
-			results.push(await restoreSavedCharacter(item));
-			continue;
-		}
-		const result = await restoreCharacter(item, { conflict });
-		results.push(result);
-		if (result !== 'skipped' && item.keep_published) {
-			await setCharacterKeepPublished(item.id, true);
-		}
-	}
-	return summarizeRestoreResults('characters', results);
+	return summarizeRestoreResults('characters', await restoreCharacters(parsed, conflict));
 }
 
-/** Restores a "saved characters" backup — always overwrites by id (no
- *  version-conflict prompt like restoreCharacter needs, since saved
- *  characters have no local edit chain of our own to protect). */
 async function importSavedCharactersFile(json: string): Promise<ImportSummary> {
 	const parsed: unknown = JSON.parse(json);
 	if (!Array.isArray(parsed)) throw new Error(m.data_export_error_not_valid_saved_characters());
-	const results: ('added' | 'updated' | 'skipped')[] = [];
-	for (const item of parsed as Character[]) {
-		results.push(await restoreSavedCharacter(item));
-	}
-	return summarizeRestoreResults('savedCharacters', results);
+	return summarizeRestoreResults('savedCharacters', await restoreSavedCharacters(parsed));
 }
 
 async function importPersonasFile(json: string, conflict: ImportConflictState): Promise<ImportSummary> {

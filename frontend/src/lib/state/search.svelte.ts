@@ -1,14 +1,17 @@
 import type { Character } from "$lib/types";
-import {
-	browseByAuthor,
-	browseByName,
-	browseByTag,
-	browseForksOf,
-	browseNetworkPage,
-	sortByPublishedAt,
-	type BrowseCursor,
-	type BrowseSortOrder,
-} from "$lib/nostr/browse";
+import { runAlongside, watch } from "$lib/storage";
+
+export type BrowseSortOrder = "desc" | "asc";
+
+/** A page of all published characters (see core/social/browse.go). */
+interface Page {
+	characters: Character[];
+	more: boolean;
+}
+
+export function sortByPublishedAt(characters: Character[], order: BrowseSortOrder): Character[] {
+	return [...characters].sort((a, b) => (order === "desc" ? b.created_at - a.created_at : a.created_at - b.created_at));
+}
 
 let query = $state("");
 // Tags picked via the tag checkboxes — kept separate from the free-text
@@ -17,20 +20,14 @@ let query = $state("");
 let selectedTags = $state<Set<string>>(new Set());
 let remoteResults = $state<Character[]>([]);
 let networkResults = $state<Character[]>([]);
-let networkCursor: BrowseCursor | null = null;
 let networkExhausted = $state(false);
 let networkLoadingMore = $state(false);
-// True from the moment a refreshNetwork() call starts until it (or a newer
-// call superseding it) settles — separate from networkResults.length === 0,
-// which is also true, indistinguishably, once a load has genuinely come back
-// empty. Lets the UI show "loading" instead of "no characters found" while a
-// first fetch (or retry) is still in flight (see routes/characters/+page.svelte).
+// Tells "nothing found" from "not known yet".
 let networkLoading = $state(false);
+let networkError = $state<string | null>(null);
 let networkSortOrder = $state<BrowseSortOrder>("desc");
 let searching = $state(false);
 let searchedQuery = $state("");
-
-const NETWORK_PAGE_SIZE = 30;
 
 export function getNetworkSortOrder(): BrowseSortOrder {
 	return networkSortOrder;
@@ -97,85 +94,48 @@ export function isNetworkLoading(): boolean {
 	return networkLoading;
 }
 
-// A cold relay pool can have its WebSocket connected (see poolConnected) but
-// still not have synced the tag index data from the relay yet — the first
-// page of a session can come back empty even though the network isn't
-// actually empty. Retrying a couple times with a growing delay picks up the
-// data once it arrives, without the user having to notice and press search
-// themselves to force a second fetch.
-const NETWORK_RETRY_DELAYS_MS = [1500, 3000];
-
-// refreshNetwork() has several callers that can overlap (mount, sort-order
-// change, pull-to-refresh) and each retries internally over several seconds
-// (see NETWORK_RETRY_DELAYS_MS above, plus queryEvents' own per-attempt
-// timeout) — without this guard, an older call's slower attempt finishing
-// after a newer call's already landed would unconditionally clobber
-// networkResults with its own (possibly empty/stale) results, silently
-// discarding real data that had just been shown. Mirrors the same
-// stale-response guard in characters.svelte.ts:refresh().
-let networkRefreshSeq = 0;
-
-async function loadFirstNetworkPage(seq: number): Promise<void> {
-	// Paints cards as their events stream in (see browseNetworkPage's
-	// onCharacter/fetchBatch/streamEvents) instead of leaving the list blank
-	// until every relay in the active set has fully responded — a single
-	// slow/borderline relay no longer means staring at nothing for several
-	// seconds. Deduped by character id since the same character can arrive
-	// from more than one relay; superseded the moment a newer refresh starts
-	// (seq check), same as the final authoritative write below.
-	const streamed = new Map<string, Character>();
-	const { characters, cursor } = await browseNetworkPage(null, NETWORK_PAGE_SIZE, networkSortOrder, (character) => {
-		if (seq !== networkRefreshSeq) return;
-		streamed.set(character.id, character);
-		networkResults = sortByPublishedAt([...streamed.values()], networkSortOrder).slice(0, NETWORK_PAGE_SIZE);
-	});
-	if (seq !== networkRefreshSeq) {
-		console.warn('[search] loadFirstNetworkPage discarded a stale response', {
-			seq,
-			currentSeq: networkRefreshSeq,
-			charactersReceived: characters.length
-		});
-		return;
-	}
-	console.debug('[search] loadFirstNetworkPage writing networkResults', { seq, count: characters.length });
-	// Authoritative final write — supersedes whatever the streaming callback
-	// above painted in the meantime (correct pagination slice/order/cursor).
-	networkResults = characters;
-	networkCursor = cursor;
-	networkExhausted = cursor === null;
+/** Why the network couldn't be browsed, if so. */
+export function getNetworkError(): string | null {
+	return networkError;
 }
 
+let refresh = new AbortController();
+
+/** Starts the network feed over, showing characters as they arrive. */
 export async function refreshNetwork(): Promise<void> {
-	const seq = ++networkRefreshSeq;
+	refresh.abort();
+	const { signal } = (refresh = new AbortController());
 	networkLoading = true;
+	networkError = null;
+	const arrived = new Map<string, Character>();
+	const onEvent = (character: Character) => {
+		if (signal.aborted) return;
+		arrived.set(character.id, character);
+		networkResults = sortByPublishedAt([...arrived.values()], networkSortOrder);
+	};
 	try {
-		await loadFirstNetworkPage(seq);
-		for (const delay of NETWORK_RETRY_DELAYS_MS) {
-			if (seq !== networkRefreshSeq) return;
-			if (networkResults.length > 0) return;
-			await new Promise((resolve) => setTimeout(resolve, delay));
-			if (seq !== networkRefreshSeq) return;
-			await loadFirstNetworkPage(seq);
-		}
+		const page = await watch<Page, Character>("browse.start", { oldestFirst: networkSortOrder === "asc" }, { signal, onEvent });
+		if (signal.aborted) return;
+		networkResults = page.characters;
+		networkExhausted = !page.more;
+	} catch (error) {
+		if (!signal.aborted) networkError = error instanceof Error ? error.message : String(error);
 	} finally {
-		// Only the call that's still current gets to clear the flag — an
-		// older, now-superseded call finishing late must not flip it off
-		// while a newer call is still actually in flight.
-		if (seq === networkRefreshSeq) networkLoading = false;
+		if (!signal.aborted) networkLoading = false;
 	}
 }
 
-/** Fetches and appends the next page of the network feed — a no-op if
- *  already exhausted or a load is already in flight (guards the "Load more"
- *  button against double-fires from a fast double-click). */
 export async function loadMoreNetwork(): Promise<void> {
-	if (networkExhausted || networkLoadingMore) return;
+	if (networkExhausted || networkLoadingMore || networkLoading) return;
 	networkLoadingMore = true;
+	const { signal } = refresh;
 	try {
-		const { characters, cursor } = await browseNetworkPage(networkCursor, NETWORK_PAGE_SIZE);
-		networkResults = [...networkResults, ...characters];
-		networkCursor = cursor;
-		networkExhausted = cursor === null;
+		const page = await runAlongside<Page>("browse.more", null);
+		if (signal.aborted) return;
+		networkResults = [...networkResults, ...page.characters];
+		networkExhausted = !page.more;
+	} catch (error) {
+		console.warn("Could not load more characters:", error);
 	} finally {
 		networkLoadingMore = false;
 	}
@@ -212,64 +172,39 @@ export function matchesQuery(c: Character, q: string): boolean {
 	return words.every((w) => matchesWord(c, w));
 }
 
+/** Searches the network for characters with all words and tags. "@" with a
+ *  username or public key finds an author's characters instead, and "fork:"
+ *  with an ID finds forks. */
+export function searchNetwork(query: string, tags: string[] = []): Promise<Character[]> {
+	return runAlongside("browse.search", { query, tags });
+}
+
+let latestSearch = 0;
+
 export async function runSearch(): Promise<void> {
-	// "@name"/"@pubkey" author search is its own mode — selected tags don't
-	// apply to it, so it's checked against the raw free-text query, not
-	// effectiveQuery() (which would otherwise push tag words in front of the
-	// "@" and break the prefix check).
+	const search = ++latestSearch;
 	const rawQuery = query.trim();
-	if (rawQuery.startsWith("@")) {
-		searching = true;
-		try {
-			remoteResults = await browseByAuthor(rawQuery.slice(1));
-			searchedQuery = rawQuery;
-		} finally {
-			searching = false;
-		}
-		return;
-	}
-
-	// "fork:<characterId>" — not something a user types by hand, this is the
-	// query the "View forks" link on a character's page builds (see
-	// characters/[id]/+page.svelte) since there's no room there to render a
-	// whole grid of results. Same "its own mode" treatment as "@": no local
-	// text-match equivalent, tags don't apply.
-	if (rawQuery.startsWith("fork:")) {
-		searching = true;
-		try {
-			remoteResults = await browseForksOf(rawQuery.slice("fork:".length));
-			searchedQuery = rawQuery;
-		} finally {
-			searching = false;
-		}
-		return;
-	}
-
-	const q = effectiveQuery();
-	if (!q) {
-		remoteResults = [];
-		searchedQuery = "";
-		searching = true;
-		try {
-			await refreshNetwork();
-		} finally {
-			searching = false;
-		}
-		return;
-	}
+	const alone = rawQuery.startsWith("@") || rawQuery.startsWith("fork:");
+	const wanted = alone ? rawQuery : effectiveQuery();
 	searching = true;
+	networkError = null;
 	try {
-		const words = queryWords(q);
-		const perWord = await Promise.all(
-			words.map((w) => Promise.all([browseByName(w), browseByTag(w)])),
-		);
-		const merged = new Map<string, Character>();
-		for (const [byName, byTag] of perWord) {
-			for (const c of [...byName, ...byTag]) merged.set(c.id, c);
+		if (!wanted) {
+			remoteResults = [];
+			searchedQuery = "";
+			await refreshNetwork();
+			return;
 		}
-		remoteResults = [...merged.values()].filter((c) => matchesQuery(c, q));
-		searchedQuery = q;
+		const found = await searchNetwork(rawQuery, alone ? [] : [...selectedTags]);
+		if (search !== latestSearch) return;
+		remoteResults = found;
+		searchedQuery = wanted;
+	} catch (error) {
+		if (search !== latestSearch) return;
+		remoteResults = [];
+		searchedQuery = wanted;
+		networkError = error instanceof Error ? error.message : String(error);
 	} finally {
-		searching = false;
+		if (search === latestSearch) searching = false;
 	}
 }
