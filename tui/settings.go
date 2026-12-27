@@ -327,6 +327,11 @@ func (s *settings) drawGeneral(c *ui.Column) {
 		a.changeView(func(v *viewSettings) { v.Start = starts[i] })
 	})
 	c.Gap(2)
+	vim := !a.view.PlainKeys
+	if c.Checkbox("settings/vim", m("tui_vim_label"), &vim) {
+		a.changeView(func(v *viewSettings) { v.PlainKeys = !vim })
+	}
+	c.Gap(1)
 
 	opacity := p.ChatOpacity
 	c.Label(m("general_tab_opacity_label", "percent", number(opacity)))

@@ -330,7 +330,7 @@ func (a *App) load(fail func(error)) {
 			a.notify(m("chats_damaged", "count", fmt.Sprint(len(l.damaged))), noticeWarning, 0)
 		}
 		a.useNetwork(l.network)
-		a.view = l.view
+		a.useView(l.view)
 		if a.route().page == "" {
 			a.history[a.at] = a.startRoute()
 		}
@@ -575,7 +575,7 @@ func (a *App) drawNavBar(r ui.Rect) {
 	}
 	button := ui.Rect{X: right - ui.ButtonWidth(label) - 1, Y: r.Y, W: ui.ButtonWidth(label), H: 1}
 	_, submitted := a.Edit("nav/search", ui.Rect{X: left + 1, Y: r.Y, W: button.X - left - 2, H: 1}, &a.browser.query,
-		ui.Field{Placeholder: m("navbar_search_placeholder"), Submit: true})
+		ui.Field{Placeholder: m("navbar_search_placeholder"), Submit: true, Brief: true})
 	if a.Button("nav/go", button, label, ui.Primary) || submitted {
 		a.submitSearch()
 	}

@@ -111,7 +111,7 @@ func (p *chatPage) shortcuts() []shortcut {
 		id := "chat/message/" + last.ID
 		out = append(out, shortcut{"e", m("tui_key_edit_last"), a.press(id + "/edit")})
 		if last.Role == data.RoleCharacter {
-			out = append(out, shortcut{"g", m("tui_key_regenerate"), a.press(id + "/again")}, shortcut{"c", m("tui_key_continue"), a.press(id + "/continue")})
+			out = append(out, shortcut{"R", m("tui_key_regenerate"), a.press(id + "/again")}, shortcut{"c", m("tui_key_continue"), a.press(id + "/continue")})
 		}
 	}
 	out = append(out, shortcut{"o", m("tui_key_options"), a.press("chat/options")})

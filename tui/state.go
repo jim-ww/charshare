@@ -142,6 +142,8 @@ type viewSettings struct {
 	Start string `json:"start"` // "characters", "chats", or "" for where the user left
 	Page  string `json:"page"`  // shown last
 	Chat  string `json:"chat"`
+
+	PlainKeys bool `json:"plainKeys"` // no vim keys in text fields
 }
 
 func (a *App) changeView(change func(*viewSettings)) {
@@ -149,8 +151,13 @@ func (a *App) changeView(change func(*viewSettings)) {
 	if change(&next); next == a.view {
 		return
 	}
-	a.view = next
+	a.useView(next)
 	a.save(func() error { return a.Vault.Set(viewKey, next) }, nil)
+}
+
+func (a *App) useView(v viewSettings) {
+	a.view = v
+	a.Vim = !v.PlainKeys
 }
 
 func (a *App) startRoute() route {

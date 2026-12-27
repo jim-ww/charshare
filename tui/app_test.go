@@ -575,16 +575,28 @@ func TestKeys(t *testing.T) {
 	f.until(func() bool { return f.chats[f.route().id].Draft == "g" })
 	f.send(tcell.KeyBackspace, 0)
 	f.send(tcell.KeyEscape, 0)
-	f.write("g")
+	f.write("R")
 	f.see("Answer 2.")
 	f.until(func() bool { return len(f.generating) == 0 })
 	f.write("e")
 	f.until(func() bool { return f.Focused(editID) })
+	f.send(tcell.KeyEscape, 0) // to normal mode
+	f.see(m("tui_mode_normal"))
+	f.write("0dwix ")
+	f.until(func() bool { return f.chats[f.route().id].EditingDraft == "x 2." })
+	f.send(tcell.KeyEscape, 0)
 	f.send(tcell.KeyEscape, 0)
 	f.write("i")
 	f.until(func() bool { return f.Focused(composerID) })
 	f.send(tcell.KeyEscape, 0)
-	f.write("q")
+	f.write("gt")
+	page("characters")
+	f.write("H")
+	page("chats")
+	f.until(func() bool { return f.Focused(editID) }) // it isn't finished
+	f.send(tcell.KeyEscape, 0)
+	f.send(tcell.KeyEscape, 0)
+	f.write("Lq")
 	<-f.ended
 }
 
@@ -651,4 +663,23 @@ func TestCharacterCards(t *testing.T) {
 	f.until(func() bool { return len(f.browser.results()) == 2 })
 	f.write("2")
 	f.until(func() bool { return f.route().page == "chats" })
+}
+
+func TestVimSetting(t *testing.T) {
+	prepare(t, network.Offline, nil)
+	f := start(t, nil)
+	f.do(func() {
+		if !f.Vim {
+			t.Error("wrong defaults")
+		}
+		f.openSettings("general")
+	})
+	f.press("settings/vim")
+	f.until(func() bool { return !f.Vim })
+	f.send(tcell.KeyEscape, 0)
+	f.write("n")
+	f.until(func() bool { return f.Focused("form/name") })
+	f.write("Bob")
+	f.send(tcell.KeyEscape, 0) // leaves at once
+	f.until(func() bool { return !f.Typing() })
 }

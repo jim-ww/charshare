@@ -55,6 +55,9 @@ type UI struct {
 	// characters.
 	SixelCell struct{ W, H int }
 
+	// Vim adds normal and visual mode to text fields.
+	Vim bool
+
 	screen tcell.Screen
 	width  int
 	height int
@@ -71,6 +74,10 @@ type UI struct {
 	areas  []area  // where popups are
 	before []area  // where they were in the last frame
 
+	normal      bool // mode of text fields, with Vim
+	prefix      bool // the last key was g
+	register    register
+	inGroup     string // the group with the keyboard in the last frame
 	pressing    string // the button that Press is about
 	home        string // where the keyboard goes first
 	mainScroll  string // the area that keys scroll from anywhere
@@ -191,7 +198,9 @@ func (u *UI) Handle(event tcell.Event, draw func()) {
 			}
 			return
 		}
-		u.in.key = event
+		if u.in.key = u.translate(event); u.in.key == nil {
+			return
+		}
 		u.autoFocus = false
 	case *tcell.EventMouse:
 		u.mouseX, u.mouseY = event.Position()
@@ -298,8 +307,10 @@ func (u *UI) moveFocus() {
 	if u.autoFocus && u.focus != u.home && u.Reachable(u.home) {
 		u.focus, u.again = u.home, true // without scrolling there
 	}
+	u.inGroup = ""
 	if i := slices.Index(u.focusOrder, u.focus); i >= 0 && u.focusGroups[i] != "" {
-		u.groupFocus[u.focusGroups[i]] = u.focus
+		u.inGroup = u.focusGroups[i]
+		u.groupFocus[u.inGroup] = u.focus
 	}
 	key := u.in.key
 	if key == nil || len(u.focusOrder) == 0 {
@@ -311,6 +322,16 @@ func (u *UI) moveFocus() {
 		step = -1
 	case key.Key() == tcell.KeyTab && key.Modifiers() == 0:
 		step = 1
+	case (key.Key() == tcell.KeyHome || key.Key() == tcell.KeyEnd) && u.inGroup != "":
+		u.in.key = nil
+		at := slices.Index(u.focusGroups, u.inGroup)
+		for i, group := range u.focusGroups {
+			if key.Key() == tcell.KeyEnd && group == u.inGroup {
+				at = i
+			}
+		}
+		u.Focus(u.focusOrder[at])
+		return
 	default:
 		u.moveFocusTowards(key)
 		return
@@ -387,23 +408,11 @@ func (u *UI) moveFocusTowards(key *tcell.EventKey) {
 		dy = -1
 	case tcell.KeyDown:
 		dy = 1
-	case tcell.KeyRune:
-		switch key.Str() {
-		case "h":
-			dx = -1
-		case "l":
-			dx = 1
-		case "k":
-			dy = -1
-		case "j":
-			dy = 1
-		default:
-			return
-		}
 	default:
 		return
 	}
 	u.in.key = nil
+	defer func(normal bool) { u.normal = normal }(u.normal)
 	at := slices.Index(u.focusOrder, u.focus)
 	if at < 0 {
 		if u.Reachable(u.home) {
@@ -457,11 +466,13 @@ func (u *UI) moveFocusTowards(key *tcell.EventKey) {
 func (u *UI) Screen() Rect { return Rect{0, 0, u.width, u.height} }
 
 // Focus moves the keyboard to a widget.
-func (u *UI) Focus(id string) { u.focus, u.focusMoved, u.autoFocus = id, true, false }
+func (u *UI) Focus(id string) {
+	u.focus, u.focusMoved, u.autoFocus, u.normal = id, true, false, false
+}
 
 // FocusHome gives the keyboard to what Home names, even if that only appears
 // or changes later, until the user does something.
-func (u *UI) FocusHome() { u.focus, u.autoFocus = "", true }
+func (u *UI) FocusHome() { u.focus, u.autoFocus, u.normal = "", true, false }
 
 func (u *UI) Focused(id string) bool { return u.focus == id }
 
@@ -482,7 +493,7 @@ func (u *UI) MainScroll(id string) { u.mainScroll = id }
 func (u *UI) HasFocus() bool { return slices.Contains(u.focusOrder, u.focus) }
 
 // Blur takes the keyboard from all widgets.
-func (u *UI) Blur() { u.focus, u.autoFocus = "", false }
+func (u *UI) Blur() { u.focus, u.autoFocus, u.normal = "", false, false }
 
 // Explain sets what Tip returns while a widget has the keyboard.
 func (u *UI) Explain(id, text string) {

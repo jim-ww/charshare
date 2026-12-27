@@ -59,11 +59,11 @@ func (a *App) keys() {
 	switch {
 	case a.Key(tcell.KeyCtrlF, tcell.ModCtrl):
 		a.Focus("nav/search")
-	case a.Key(tcell.KeyLeft, tcell.ModAlt):
+	case a.Key(tcell.KeyLeft, tcell.ModAlt), !a.Typing() && a.Rune("H", 0):
 		a.step(-1)
-	case a.Key(tcell.KeyRight, tcell.ModAlt):
+	case a.Key(tcell.KeyRight, tcell.ModAlt), !a.Typing() && a.Rune("L", 0):
 		a.step(1)
-	case a.Key(tcell.KeyTab, tcell.ModCtrl), a.Key(tcell.KeyTab, tcell.ModCtrl|tcell.ModShift):
+	case !a.Typing() && (a.Rune("gt", 0) || a.Rune("gT", 0)), a.Key(tcell.KeyTab, tcell.ModCtrl), a.Key(tcell.KeyTab, tcell.ModCtrl|tcell.ModShift):
 		if a.route().page == "characters" {
 			a.visit(route{page: "chats"})
 		} else {
@@ -92,7 +92,7 @@ func (a *App) help() { a.dialogs = append(a.dialogs, &helpDialog{a}) }
 func (d *helpDialog) draw() {
 	a := d.app
 	page, everywhere := a.shortcuts()
-	if a.Modal("help", 72, len(page)+len(everywhere)+21, func(c *ui.Column) {
+	if a.Modal("help", 72, len(page)+len(everywhere)+28, func(c *ui.Column) {
 		const keys = 22
 		list := func(heading string, shortcuts []shortcut) {
 			if len(shortcuts) == 0 {
@@ -116,7 +116,8 @@ func (d *helpDialog) draw() {
 		c.Gap(1)
 		for _, line := range []struct{ keys, about string }{
 			{"↑ ↓ ← →  h j k l", "tui_help_move"}, {"Tab  Shift+Tab", "tui_help_tab"}, {"Enter  Space", "tui_help_enter"},
-			{"Escape", "tui_help_escape"}, {"Page Up  Page Down", "tui_help_scroll"}, {"Alt+←  Alt+→", "tui_help_history"},
+			{"Escape", "tui_help_escape"}, {"Page Up  Page Down", "tui_help_scroll"}, {"Ctrl+D  Ctrl+U", "tui_help_half"}, {"gg  G", "tui_help_ends"},
+			{"Alt+←  Alt+→  H  L", "tui_help_history"}, {"gt", "tui_help_tabs"},
 			{"Alt+Enter", "tui_help_line"}, {"Ctrl+E", "tui_help_editor"}, {"Ctrl+A  Ctrl+C  Ctrl+X", "tui_help_copy"}, {"Ctrl+Z  Ctrl+Y", "tui_help_undo"},
 		} {
 			a.Print(c.X+2, c.Y, line.keys, ui.Style{Color: a.Theme.BaseContent, Bold: true})
@@ -125,6 +126,10 @@ func (d *helpDialog) draw() {
 			c.Y = text.Y
 		}
 		c.Gap(1)
+		if a.Vim {
+			c.Faint(m("tui_help_vim"))
+			c.Gap(1)
+		}
 		flow := c.Flow()
 		if flow.Button("help/close", m("char_form_tag_guidelines_got_it"), ui.Primary) {
 			a.close(d)
@@ -160,7 +165,21 @@ func (a *App) drawHints(r ui.Rect) {
 	}
 	before := ""
 	if a.Typing() {
-		hint("Esc", m("tui_key_stop_typing"), a.Blur)
+		label, escape := m("tui_key_stop_typing"), a.Blur
+		switch mode := a.Mode(); mode {
+		case "normal", "visual":
+			x += a.Print(x, r.Y, m("tui_mode_"+mode), ui.Style{Color: a.Theme.Accent, Bold: true}) + 2
+			if mode == "visual" {
+				label, escape = m("tui_key_normal_mode"), a.Normal
+			} else {
+				hint("i", m("tui_key_write"), a.Insert)
+			}
+		case "insert":
+			if a.EscapeStays() {
+				label, escape = m("tui_key_normal_mode"), a.Normal
+			}
+		}
+		hint("Esc", label, escape)
 		before = "Alt+"
 	}
 	if !hint("Tab", m("tui_key_next_area"), a.NextGroup) {

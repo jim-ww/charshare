@@ -114,7 +114,7 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 	end()
 	flow = c.Flow()
 	field := flow.Next(min(24, c.W), 1)
-	_, entered := c.Edit(id+"/custom", field, &p.custom, ui.Field{Placeholder: m("tag_carousel_custom_placeholder"), Submit: true})
+	_, entered := c.Edit(id+"/custom", field, &p.custom, ui.Field{Placeholder: m("tag_carousel_custom_placeholder"), Submit: true, Brief: true})
 	look := ui.Plain
 	if typed == "" {
 		look = ui.Disabled

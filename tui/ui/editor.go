@@ -17,9 +17,13 @@ type Field struct {
 	Multiline bool
 	// Submit reports Enter.
 	Submit bool
+	// Brief fields are left with a single Escape, also with vim keys.
+	Brief bool
 	// MaxLength is in UTF-16 units, as browsers count.
 	MaxLength int
 }
+
+func (f Field) plain() bool { return f.Password || f.Brief }
 
 type edit struct {
 	text   string
@@ -36,6 +40,16 @@ type editor struct {
 	redo   []edit
 	typed  bool // so that a word is undone as a whole
 	reveal bool // the cursor, as it was moved
+
+	// For vim keys.
+	plain       bool
+	keys        string // of an unfinished command
+	visual      bool
+	visualLines bool
+	found       command // the last f, F, t or T
+	steps       int     // for the arrow key that a command has become
+	leave       bool    // to the next widget with it
+	escape      bool    // it's going to use Escape
 }
 
 type row struct{ start, end int }
@@ -115,7 +129,16 @@ func utf16Length(s string) (n int) {
 	return n
 }
 
-func (e *editor) selection() (from, to int) { return min(e.cursor, e.anchor), max(e.cursor, e.anchor) }
+func (e *editor) selected(text string) (from, to int) {
+	from, to = min(e.cursor, e.anchor), max(e.cursor, e.anchor)
+	switch {
+	case e.visualLines:
+		return lineStart(text, from), lineEnd(text, to)
+	case e.visual:
+		return from, next(text, to)
+	}
+	return from, to
+}
 
 func (e *editor) move(to int, selecting bool) {
 	e.cursor = to
@@ -219,7 +242,7 @@ func (u *UI) CursorToEnd(id string) {
 func (u *UI) Edit(id string, r Rect, value *string, f Field) (changed, submitted bool) {
 	e := u.editors[id]
 	if e == nil {
-		e = &editor{cursor: len(*value), anchor: len(*value), column: -1}
+		e = &editor{plain: f.plain(), cursor: len(*value), anchor: len(*value), column: -1}
 		u.editors[id] = e
 	}
 	e.cursor, e.anchor = min(e.cursor, len(*value)), min(e.anchor, len(*value))
@@ -238,7 +261,10 @@ func (u *UI) Edit(id string, r Rect, value *string, f Field) (changed, submitted
 	focused := u.focusable(id, r)
 	clicked := u.Clicked(r)
 	if clicked {
-		u.dragging = id
+		u.dragging, u.normal = id, false
+	}
+	if !focused || !u.Vim || !u.normal {
+		e.keys, e.visual, e.visualLines = "", false, false
 	}
 	if u.dragging == id && u.active() {
 		x, y := u.mouseX-inner.X, 0
@@ -260,7 +286,7 @@ func (u *UI) Edit(id string, r Rect, value *string, f Field) (changed, submitted
 	if focused {
 		submitted = u.editKeys(e, value, lines, f)
 		if u.in.text != "" {
-			from, to := e.selection()
+			from, to := e.selected(*value)
 			e.replace(value, from, to, u.in.text, f)
 			u.in.text = ""
 		}
@@ -274,6 +300,7 @@ func (u *UI) Edit(id string, r Rect, value *string, f Field) (changed, submitted
 		u.focusMoved = u.focusMoved || focused
 	}
 	e.reveal = false
+	e.escape = focused && u.Vim && !f.plain() && *value != "" && (!u.normal || e.visual || e.keys != "")
 	u.drawEdit(e, r, inner, *value, lines, focused, f)
 	return *value != before, submitted
 }
@@ -329,7 +356,7 @@ func (u *UI) drawEdit(e *editor, r, inner Rect, value string, lines []row, focus
 			}
 		})
 	}
-	from, to := e.selection()
+	from, to := e.selected(value)
 	if !focused {
 		to = from
 	}
@@ -377,6 +404,14 @@ func (u *UI) drawEdit(e *editor, r, inner Rect, value string, lines []row, focus
 		u.focusRect = place
 	}
 	if focused && cursorY >= 0 && cursorY < inner.H && !place.Intersect(u.clip).Empty() && !u.covered(place) {
+		style := tcell.CursorStyleDefault
+		if u.Vim {
+			style = tcell.CursorStyleSteadyBar
+			if u.normal && !f.plain() {
+				style = tcell.CursorStyleSteadyBlock
+			}
+		}
+		u.screen.SetCursorStyle(style)
 		u.screen.ShowCursor(place.X, place.Y)
 	}
 }
@@ -396,10 +431,19 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 	if k == nil {
 		return false
 	}
+	normal := false
+	e.steps, e.leave = 1, false
+	if u.Vim && !f.plain() {
+		if u.vimKey(e, value, f) {
+			u.in.key = nil
+			return false
+		}
+		k, normal = u.in.key, u.normal
+	}
 	text := *value
-	from, to := e.selection()
+	from, to := e.selected(text)
 	mod := k.Modifiers()
-	shift, word := mod&tcell.ModShift != 0, mod&(tcell.ModCtrl|tcell.ModAlt) != 0
+	shift, word := mod&tcell.ModShift != 0 || e.visual, mod&(tcell.ModCtrl|tcell.ModAlt) != 0
 	at := rowAt(lines, e.cursor)
 	vertical := func(by int) {
 		if e.column < 0 {
@@ -409,12 +453,20 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 		switch to := at + by; {
 		case to < 0:
 			e.move(0, shift)
+		case to >= len(lines) && normal:
+			e.move(position(text, lines[len(lines)-1], column), shift)
 		case to >= len(lines):
 			e.move(len(text), shift)
 		default:
 			e.move(position(text, lines[to], column), shift)
 		}
 		e.column = column
+	}
+	switch key := k.Key(); {
+	case e.leave:
+		return false
+	case normal && (key == tcell.KeyCtrlU || key == tcell.KeyCtrlW || key == tcell.KeyCtrlK):
+		return false
 	}
 	used := true
 	switch key := k.Key(); key {
@@ -495,13 +547,16 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 	case tcell.KeyUp, tcell.KeyDown:
 		// At the edge they go on to the next widget.
 		atEdge := key == tcell.KeyUp && e.cursor == 0 || key == tcell.KeyDown && e.cursor == len(text)
+		if normal && !e.visual {
+			atEdge = key == tcell.KeyUp && at == 0 || key == tcell.KeyDown && at == len(lines)-1
+		}
 		if !f.Multiline || mod&^tcell.ModShift != 0 || atEdge && from == to {
 			return false
 		}
 		if key == tcell.KeyUp {
-			vertical(-1)
+			vertical(-e.steps)
 		} else {
-			vertical(1)
+			vertical(e.steps)
 		}
 	case tcell.KeyCtrlA:
 		e.anchor, e.cursor, e.typed = 0, len(text), false

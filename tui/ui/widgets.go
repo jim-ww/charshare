@@ -372,14 +372,18 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 			move = -max(r.H-2, 1)
 		case u.Key(tcell.KeyPgDn, 0):
 			move = max(r.H-2, 1)
-		case free && u.Key(tcell.KeyHome, 0):
+		case u.Key(tcell.KeyCtrlU, tcell.ModCtrl):
+			move = -max(r.H/2, 1)
+		case u.Key(tcell.KeyCtrlD, tcell.ModCtrl):
+			move = max(r.H/2, 1)
+		case free && u.inGroup == "" && u.Key(tcell.KeyHome, 0):
 			move = -s.height
-		case free && u.Key(tcell.KeyEnd, 0):
+		case free && u.inGroup == "" && u.Key(tcell.KeyEnd, 0):
 			move = s.height
 		// Text that is followed is there to be read, not to move through.
-		case follow && u.focus == "" && (u.Key(tcell.KeyUp, 0) || u.Rune("k", 0)):
+		case follow && u.focus == "" && u.Key(tcell.KeyUp, 0):
 			move = -3
-		case follow && u.focus == "" && (u.Key(tcell.KeyDown, 0) || u.Rune("j", 0)):
+		case follow && u.focus == "" && u.Key(tcell.KeyDown, 0):
 			move = 3
 		}
 	}
@@ -434,7 +438,8 @@ func (u *UI) Modal(id string, width, height int, draw func(*Column)) (closed boo
 	above := slices.ContainsFunc(u.before, func(a area) bool { return a.layer > layer })
 	if wasOpen && !above {
 		outside := u.in.clicked && !r.Contains(u.mouseX, u.mouseY)
-		escape := u.in.key != nil && u.in.key.Key() == tcell.KeyEscape
+		field := u.editors[u.focus]
+		escape := u.in.key != nil && u.in.key.Key() == tcell.KeyEscape && (field == nil || !field.escape)
 		if closed = outside || escape; closed {
 			u.in = input{}
 		}
