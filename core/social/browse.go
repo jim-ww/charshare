@@ -283,7 +283,7 @@ func (c *Client) Search(ctx context.Context, query string, tags []string) ([]*da
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(found, func(character *data.Character) bool { return !matches(character, words) }), nil
+	return slices.DeleteFunc(found, func(character *data.Character) bool { return !Matches(character, words) }), nil
 }
 
 func unique(list []string) []string {
@@ -291,9 +291,9 @@ func unique(list []string) []string {
 	return slices.Compact(list)
 }
 
-// matches is whether every word is a tag of the character or part of its
+// Matches is whether every word is a tag of the character or part of its
 // name. The web UI filters local characters the same way, in search.svelte.ts.
-func matches(c *data.Character, words []string) bool {
+func Matches(c *data.Character, words []string) bool {
 	name := strings.ToLower(c.Name)
 	return !slices.ContainsFunc(words, func(word string) bool {
 		return !strings.Contains(name, word) &&

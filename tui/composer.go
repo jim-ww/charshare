@@ -1,0 +1,238 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/gdamore/tcell/v3"
+
+	"charshare/core/ai"
+	"charshare/core/data"
+	"charshare/core/network"
+	"charshare/core/tokens"
+	"charshare/tui/ui"
+)
+
+// composer is where the user writes messages. The text itself is the draft of
+// the chat.
+type composer struct {
+	history int    // how many messages of the user back is shown, or 0 for the draft
+	draft   string // while history is shown
+
+	counted    promptKey // what historyTokens is about
+	promptSize int
+	draftText  string // what draftSize is about
+	draftSize  int
+}
+
+// promptKey changes with what the AI would get.
+type promptKey struct {
+	chatID    string
+	character *data.Character
+	persona   string
+	messages  int
+	last      string
+	updated   float64
+}
+
+func (c *composer) set(a *App, chat *data.Chat, text string) {
+	chat.Draft = text
+	a.updateChatSoon(chat.ID, "draft", text)
+	a.CursorToEnd(composerID)
+}
+
+// draw returns how many rows it takes at the end of the area.
+func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Character) int {
+	t := a.Theme
+	width := min(r.W-2, 110)
+	x := r.X + (r.W-width)/2
+	field := min(max(ui.FieldHeight(chat.Draft, width), 3), max(min(r.H/3, 12), 3))
+	failure := ui.Wrap([]ui.Span{{Text: a.chatErrors[chat.ID], Style: ui.Style{Color: t.Error}}}, width)
+	height := field + 1
+	if a.chatErrors[chat.ID] != "" {
+		height += len(failure)
+	} else {
+		failure = nil
+	}
+	top := r.Y + r.H - height
+
+	g := a.generating[chat.ID]
+	c.browseHistory(a, chat)
+	changed, submitted := a.Edit(composerID, ui.Rect{X: x, Y: top, W: width, H: field}, &chat.Draft,
+		ui.Field{Placeholder: m("tui_composer_placeholder"), Multiline: true, Submit: true})
+	if changed {
+		c.history = 0
+		a.updateChatSoon(chat.ID, "draft", chat.Draft)
+	}
+
+	bar := top + field
+	draft, look := "✳ "+m("chat_composer_generate_for_me"), ui.Plain
+	if g != nil && g.draft {
+		draft = "■ " + m("chat_composer_stop")
+	} else if g != nil {
+		look = ui.Disabled
+	}
+	if a.Button("chat/draft", ui.Rect{X: x, Y: bar, W: ui.ButtonWidth(draft), H: 1}, draft, look) {
+		if g != nil {
+			g.cancel()
+		} else {
+			c.generate(a, chat, character)
+		}
+	}
+	send := "↑ " + m("chat_composer_send")
+	if g != nil {
+		send = "■ " + m("chat_composer_stop")
+	}
+	sendX := x + width - ui.ButtonWidth(send)
+	if a.Button("chat/send", ui.Rect{X: sendX, Y: bar, W: ui.ButtonWidth(send), H: 1}, send, ui.Primary) || submitted {
+		if g != nil {
+			g.cancel()
+		} else {
+			c.send(a, chat, character)
+		}
+	}
+	c.count(a, chat, character)
+	if size := int(a.preferences.Provider.ContextSize); size > 0 && c.promptSize > 0 {
+		used := c.promptSize + c.draftSize
+		text, color := m("chat_composer_token_usage", "used", formatTokens(used), "total", formatTokens(size)), t.Faint()
+		if used > size {
+			color = t.Warning
+		}
+		a.Print(sendX-ui.Width(text)-2, bar, text, ui.Style{Color: color})
+	}
+	for i, line := range failure {
+		a.PrintLine(x, bar+1+i, line)
+	}
+	return height
+}
+
+// browseHistory goes through the user's own messages with the arrow keys, at
+// the start and end of the text.
+func (c *composer) browseHistory(a *App, chat *data.Chat) {
+	cursor := a.Cursor(composerID)
+	if cursor < 0 {
+		return
+	}
+	message := func(back int) (string, bool) {
+		path := chat.ActivePath()
+		for i := len(path) - 1; i >= 0; i-- {
+			if path[i].Role == data.RoleUser {
+				if back--; back == 0 {
+					return path[i].Content, true
+				}
+			}
+		}
+		return "", false
+	}
+	if cursor == 0 {
+		if text, ok := message(c.history + 1); ok && a.Key(tcell.KeyUp, 0) {
+			if c.history == 0 {
+				c.draft = chat.Draft
+			}
+			c.history++
+			c.set(a, chat, text)
+			return
+		}
+	}
+	if c.history > 0 && cursor == len(chat.Draft) && a.Key(tcell.KeyDown, 0) {
+		c.history--
+		text := c.draft
+		if c.history > 0 {
+			text, _ = message(c.history)
+		}
+		c.set(a, chat, text)
+	}
+}
+
+func (c *composer) send(a *App, chat *data.Chat, character *data.Character) {
+	id, backup, text := chat.ID, chat.Draft, strings.TrimSpace(chat.Draft)
+	if text != "" {
+		c.set(a, chat, "")
+	}
+	c.history = 0
+	a.ScrollToEnd("chat/messages/" + id)
+	a.generate(id, func(ctx context.Context, emit func(ai.Event)) error {
+		if text == "" {
+			return a.AI.Continue(ctx, id, prompt(character), emit)
+		}
+		return a.AI.Send(ctx, id, prompt(character), text, emit)
+	}, func(err error) {
+		// It comes back, unless the user has started another message.
+		if chat := a.chats[id]; err != nil && chat != nil && chat.Draft == "" {
+			c.set(a, chat, backup)
+		}
+	})
+}
+
+// generate writes the user's next message for them.
+func (c *composer) generate(a *App, chat *data.Chat, character *data.Character) {
+	if err := a.policy.Allow(network.AI); err != nil {
+		a.chatErrors[chat.ID] = problem(err)
+		return
+	}
+	id := chat.ID
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.generating[id] = &generation{cancel: cancel, draft: true}
+	delete(a.chatErrors, id)
+	fetched(a, func(context.Context) (string, error) { return a.AI.Draft(ctx, id, prompt(character)) }, func(text string, err error) {
+		stopped := ctx.Err() != nil
+		cancel()
+		delete(a.generating, id)
+		switch chat := a.chats[id]; {
+		case err != nil && !stopped:
+			a.chatErrors[id] = problem(err)
+		case err == nil && chat != nil:
+			c.history = 0
+			c.set(a, chat, text)
+		}
+	})
+}
+
+// count estimates the size of the next request.
+func (c *composer) count(a *App, chat *data.Chat, character *data.Character) {
+	if chat.Draft != c.draftText {
+		c.draftText = chat.Draft
+		text := chat.Draft
+		fetched(a, func(context.Context) (int, error) { return tokens.Count(text), nil }, func(n int, _ error) {
+			if text == c.draftText {
+				c.draftSize = n
+			}
+		})
+	}
+	if a.generating[chat.ID] != nil {
+		return
+	}
+	path := chat.ActivePath()
+	key := promptKey{chatID: chat.ID, character: character, messages: len(path)}
+	if p := a.persona(string(chat.PersonaID)); p != nil {
+		key.persona = p.Description
+	}
+	for _, message := range path {
+		key.last, key.updated = message.ID, key.updated+float64(message.UpdatedAt)
+	}
+	if key == c.counted {
+		return
+	}
+	c.counted = key
+	// After changes that are still being saved.
+	stored(a, func() (*data.Chat, error) { return a.Data.Chat(chat.ID) }, func(chat *data.Chat, err error) {
+		if err != nil {
+			return
+		}
+		fetched(a, func(context.Context) (int, error) { return a.AI.ChatTokens(chat, prompt(character)), nil }, func(n int, _ error) {
+			if key == c.counted {
+				c.promptSize = n
+			}
+		})
+	})
+}
+
+// formatTokens shortens numbers above a thousand, as in 1.2k.
+func formatTokens(n int) string {
+	if n < 1000 {
+		return strconv.Itoa(n)
+	}
+	return strings.Replace(fmt.Sprintf("%.1fk", float64(n)/1000), ".0k", "k", 1)
+}

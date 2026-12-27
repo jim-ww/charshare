@@ -1,0 +1,699 @@
+// Package tui is the app for the terminal. It follows the web app's UI, in
+// frontend/src, and shares its texts and themes.
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gdamore/tcell/v3"
+
+	"charshare/core/ai"
+	"charshare/core/api"
+	"charshare/core/data"
+	"charshare/core/network"
+	"charshare/core/social"
+	"charshare/frontend/messages"
+	"charshare/tui/ui"
+)
+
+var m = messages.Get
+
+// App is only used by the goroutine that draws, except for its services. Work
+// in the background gives its results to Do.
+type App struct {
+	*ui.UI
+	*api.Services
+	platform api.Platform
+	policy   *network.Policy
+	keychain Keychain
+
+	ctx     context.Context // ends when the app does
+	stop    context.CancelFunc
+	changes queue          // to saved data, in order
+	replies sync.WaitGroup // being written, or saved
+
+	phase   phase
+	failure string
+	unlock  unlockForm
+	landing landingPage
+
+	history []route
+	at      int // in history
+	page    page
+	dialogs []dialog
+	notices []*notice
+	menu    *settings // nil when closed
+
+	preferences     *data.Preferences
+	preferenceEdits int // still being saved
+	network         networkSettings
+	account         *data.Account
+	profileSynced   bool
+	stopProfile     context.CancelFunc
+
+	chats         map[string]*data.Chat
+	chatOrder     []string // as added
+	chatsReady    bool
+	unsaved       map[string]map[string]any // fields of chats that are newer here
+	unsavedTimer  *time.Timer
+	streaming     map[string]string // the text so far of messages being written
+	generating    map[string]*generation
+	chatErrors    map[string]string
+	expandedChats map[string]bool // characters with all their chats shown
+	bubbles       map[bubbleKey]*bubble
+
+	personas        []*data.Persona
+	own             []*data.OwnCharacter
+	saved           []*data.SavedCharacter
+	charactersReady bool
+	cache           map[string]*data.Character // of others, that chats refer to
+	loads           map[string]*characterLoad
+
+	names          map[string]string // usernames by public key
+	followed       map[string]bool
+	followedFor    string // the account that followed is about
+	followedChange int
+	likes          map[string]social.Likes
+	counts         map[*data.Character]characterTokens
+
+	browser  browser
+	pictures pictures
+	backup   mediaBackup
+}
+
+// Keychain remembers the passphrase of encrypted data.
+type Keychain struct {
+	Save   func(passphrase string) error
+	Saved  func() (string, error)
+	Forget func() error
+}
+
+type phase int
+
+const (
+	opening phase = iota
+	failed
+	locked
+	ready
+)
+
+// page is what is shown below the navigation bar.
+type page interface {
+	draw(r ui.Rect)
+	// leave is called when another page replaces it.
+	leave()
+}
+
+// guarded pages can ask the user before they are left.
+type guarded interface {
+	mayLeave(leave func()) bool
+}
+
+// route says which page to show, like the address in a browser.
+type route struct {
+	page  string
+	id    string
+	query string
+	tags  string
+}
+
+func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
+	a := &App{
+		UI: ui.New(screen), platform: platform, policy: platform.Network, keychain: keychain,
+		preferences: data.DefaultPreferences(), history: []route{{page: "chats"}},
+		chats: map[string]*data.Chat{}, unsaved: map[string]map[string]any{}, streaming: map[string]string{},
+		generating: map[string]*generation{}, chatErrors: map[string]string{}, expandedChats: map[string]bool{}, bubbles: map[bubbleKey]*bubble{},
+		cache: map[string]*data.Character{}, loads: map[string]*characterLoad{}, names: map[string]string{},
+		followed: map[string]bool{}, likes: map[string]social.Likes{}, counts: map[*data.Character]characterTokens{},
+	}
+	a.ctx, a.stop = context.WithCancel(context.Background())
+	a.changes.wake = sync.NewCond(&a.changes.mu)
+	go a.changes.run()
+	a.browser.app, a.pictures.app, a.backup.app = a, a, a
+	return a
+}
+
+// Run shows the app until the user quits, starting at a share link if there
+// is one.
+func (a *App) Run(link string) {
+	a.start(link)
+	a.UI.Run(a.draw)
+	a.finish()
+}
+
+func (a *App) start(link string) {
+	if _, encoded, ok := strings.Cut(link, "d="); ok {
+		link = encoded
+	}
+	if link != "" {
+		a.history = append(a.history, route{page: "shared", id: link})
+		a.at++
+	}
+	a.open()
+}
+
+// finish saves what is left.
+func (a *App) finish() {
+	a.saveUnsaved()
+	for _, g := range a.generating {
+		g.cancel()
+	}
+	a.stop()
+	a.Discard()
+	a.replies.Wait()
+	a.changes.wait()
+}
+
+// queue runs functions one after the other.
+type queue struct {
+	mu      sync.Mutex
+	wake    *sync.Cond
+	waiting []func()
+	busy    bool
+}
+
+func (q *queue) add(f func()) {
+	q.mu.Lock()
+	q.waiting = append(q.waiting, f)
+	q.mu.Unlock()
+	q.wake.Broadcast()
+}
+
+func (q *queue) run() {
+	q.mu.Lock()
+	for {
+		for len(q.waiting) == 0 {
+			q.busy = false
+			q.wake.Broadcast()
+			q.wake.Wait()
+		}
+		f := q.waiting[0]
+		q.waiting = q.waiting[1:]
+		q.busy = true
+		q.mu.Unlock()
+		f()
+		q.mu.Lock()
+	}
+}
+
+func (q *queue) wait() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for q.busy || len(q.waiting) > 0 {
+		q.wake.Wait()
+	}
+}
+
+// stored reads or changes saved data in the background, one call at a time.
+func stored[T any](a *App, work func() (T, error), done func(T, error)) {
+	a.changes.add(func() {
+		out, err := work()
+		a.Do(func() { done(out, err) })
+	})
+}
+
+// save is for changes of which only a failure matters.
+func (a *App) save(change func() error, done func()) {
+	stored(a, func() (struct{}, error) { return struct{}{}, change() }, func(_ struct{}, err error) {
+		if err != nil {
+			a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
+		} else if done != nil {
+			done()
+		}
+	})
+}
+
+// fetched works in the background without holding up anything else.
+func fetched[T any](a *App, work func(context.Context) (T, error), done func(T, error)) {
+	go func() {
+		out, err := work(a.ctx)
+		a.Do(func() { done(out, err) })
+	}()
+}
+
+func (a *App) open() {
+	a.phase = opening
+	fail := func(err error) {
+		a.phase, a.failure = failed, m("storage_open_failed", "message", err.Error())
+	}
+	stored(a, func() (bool, error) {
+		if a.Services == nil {
+			services, err := api.Open(a.platform)
+			if err != nil {
+				return false, err
+			}
+			a.Services = services
+		}
+		status, err := a.Vault.Status()
+		if err != nil || !status.Locked {
+			return false, err
+		}
+		if saved, err := a.keychain.Saved(); err == nil && saved != "" && a.Vault.Unlock(saved) == nil {
+			return false, nil
+		}
+		return true, nil
+	}, func(isLocked bool, err error) {
+		switch {
+		case err != nil:
+			fail(err)
+		case isLocked:
+			a.phase, a.unlock = locked, unlockForm{remember: true}
+			a.Focus("unlock/passphrase")
+		default:
+			a.load(fail)
+		}
+	})
+}
+
+// load gets everything that the UI shows from the data.
+func (a *App) load(fail func(error)) {
+	type loaded struct {
+		preferences *data.Preferences
+		network     networkSettings
+		chats       []*data.Chat
+		damaged     []string
+		personas    []*data.Persona
+		own         []*data.OwnCharacter
+		saved       []*data.SavedCharacter
+		account     data.Account
+	}
+	stored(a, func() (l loaded, err error) {
+		if l.preferences, err = a.Data.Preferences(); err != nil {
+			return
+		}
+		if l.network, err = a.loadNetwork(); err != nil {
+			return
+		}
+		if l.account, err = a.Data.Identity(); err != nil {
+			return
+		}
+		if l.own, err = a.Data.OwnCharacters(); err != nil {
+			return
+		}
+		if l.saved, err = a.Data.SavedCharacters(); err != nil {
+			return
+		}
+		if l.personas, err = a.Data.Personas(); err != nil {
+			return
+		}
+		l.chats, l.damaged, err = a.Data.Chats()
+		return
+	}, func(l loaded, err error) {
+		if err != nil {
+			fail(err)
+			return
+		}
+		a.phase = ready
+		a.preferences, a.personas, a.saved, a.own = l.preferences, l.personas, l.saved, l.own
+		a.Theme = ui.FindTheme(l.preferences.Theme)
+		a.showChats(l.chats)
+		a.chatsReady, a.charactersReady = true, true
+		if len(l.damaged) > 0 {
+			a.notify(m("chats_damaged", "count", fmt.Sprint(len(l.damaged))), noticeWarning, 0)
+		}
+		a.useNetwork(l.network)
+		a.showAccount(l.account)
+		a.syncCharacters()
+		if !l.network.Chosen {
+			if a.route().page != "shared" {
+				a.history[a.at] = route{page: "landing"}
+			}
+			a.dialogs = append(a.dialogs, &networkDialog{a})
+		}
+		a.showRoute()
+		if a.menu != nil { // after a change of data
+			a.openSettings(a.menu.tab)
+		}
+	})
+}
+
+func (a *App) route() route { return a.history[a.at] }
+
+// visit goes to a page, unless the user wants to stay.
+func (a *App) visit(r route) {
+	a.leave(func() {
+		if a.route() == r {
+			a.showRoute()
+			return
+		}
+		a.history = append(a.history[:a.at+1], r)
+		a.at++
+		a.showRoute()
+	})
+}
+
+// replace is like visit, without a way back to the current page.
+func (a *App) replace(r route) {
+	a.history[a.at] = r
+	a.showRoute()
+}
+
+func (a *App) step(by int) {
+	if to := a.at + by; to >= 0 && to < len(a.history) {
+		a.leave(func() {
+			a.at = to
+			a.showRoute()
+		})
+	}
+}
+
+func (a *App) leave(leave func()) {
+	if page, ok := a.page.(guarded); ok && !page.mayLeave(leave) {
+		return
+	}
+	leave()
+}
+
+func (a *App) showRoute() {
+	if a.page != nil {
+		a.page.leave()
+	}
+	a.Blur()
+	r := a.route()
+	switch r.page {
+	case "landing":
+		a.page = &a.landing
+		a.landing.app = a
+	case "legal", "license":
+		a.page = &textPage{app: a, name: r.page}
+	case "characters":
+		a.browser.show(r)
+		a.page = &a.browser
+	case "character":
+		a.page = newCharacterPage(a, r.id)
+	case "new":
+		a.page = newFormPage(a, "")
+	case "edit":
+		a.page = newFormPage(a, r.id)
+	case "shared":
+		a.page = newSharedPage(a, r.id)
+	default:
+		a.page = newChatPage(a, r.id, r.query == "pick")
+	}
+}
+
+// refresh loads the current page's content from the network again.
+func (a *App) refresh() {
+	a.syncCharacters()
+	a.followedFor = ""
+	a.loadFollowed()
+	if r := a.route(); r.page == "characters" {
+		a.browser.search()
+	} else {
+		a.leave(a.showRoute)
+	}
+}
+
+func (a *App) draw() {
+	screen := a.Screen()
+	if screen.H < 5 || screen.W < 20 {
+		a.Print(0, 0, m("tui_too_small"), ui.Style{Color: a.Theme.BaseContent})
+		return
+	}
+	switch a.phase {
+	case opening:
+		a.Spinner(screen.W/2-1, screen.H/2)
+	case failed:
+		c := a.Column(ui.Rect{X: 2, Y: screen.H/2 - 3, W: screen.W - 4})
+		c.Error(a.failure)
+		c.Gap(1)
+		if c.Button("retry", ui.Rect{X: c.X, Y: c.Y, W: ui.ButtonWidth(m("core_retry")), H: 1}, m("core_retry"), ui.Primary) {
+			a.open()
+		}
+	case locked:
+		a.drawUnlock()
+	case ready:
+		a.drawNavBar(ui.Rect{W: screen.W, H: 1})
+		a.Column(ui.Rect{Y: 1, W: screen.W}).Line()
+		view := ui.Rect{Y: 2, W: screen.W, H: screen.H - 3}
+		a.Within(view, func() { a.page.draw(view) })
+		if a.menu != nil {
+			a.menu.draw()
+		}
+	}
+	for _, d := range slices.Clone(a.dialogs) {
+		d.draw()
+	}
+	a.drawNotices()
+	a.keys()
+	a.drawStatus(ui.Rect{Y: screen.H - 1, W: screen.W, H: 1})
+}
+
+// keys handles what works everywhere.
+func (a *App) keys() {
+	if a.Key(tcell.KeyCtrlQ, tcell.ModCtrl) {
+		a.leave(a.Quit)
+	}
+	if a.phase != ready {
+		return
+	}
+	switch {
+	case a.Key(tcell.KeyF1, 0):
+		a.help()
+	case a.Key(tcell.KeyF2, 0), a.Rune("1", tcell.ModAlt):
+		a.visit(route{page: "characters"})
+	case a.Key(tcell.KeyF3, 0), a.Rune("2", tcell.ModAlt):
+		a.visit(route{page: "chats"})
+	case a.Key(tcell.KeyF4, 0), a.Rune("3", tcell.ModAlt):
+		a.visit(route{page: "new"})
+	case a.Key(tcell.KeyF5, 0):
+		a.refresh()
+	case a.Key(tcell.KeyF6, 0), a.Rune("s", tcell.ModAlt):
+		a.openSettings("")
+	case a.Key(tcell.KeyCtrlF, tcell.ModCtrl):
+		a.Focus("nav/search")
+	case a.Key(tcell.KeyLeft, tcell.ModAlt):
+		a.step(-1)
+	case a.Key(tcell.KeyRight, tcell.ModAlt):
+		a.step(1)
+	case a.Key(tcell.KeyTab, tcell.ModCtrl), a.Key(tcell.KeyTab, tcell.ModCtrl|tcell.ModShift):
+		if a.route().page == "characters" {
+			a.visit(route{page: "chats"})
+		} else {
+			a.visit(route{page: "characters"})
+		}
+	case a.Key(tcell.KeyEscape, 0):
+		a.Blur()
+	}
+}
+
+func (a *App) help() {
+	a.confirm(confirmation{title: m("tui_help_title"), message: m("tui_help"), confirm: m("char_form_tag_guidelines_got_it"), only: true})
+}
+
+func (a *App) drawStatus(r ui.Rect) {
+	t := a.Theme
+	a.Fill(r, t.Base200)
+	x := r.W
+	if a.phase == ready {
+		mode := " " + m("tui_network_"+string(a.network.Mode)) + " "
+		look := t.Success
+		switch a.network.Mode {
+		case network.Offline:
+			look = t.Error
+		case network.Download:
+			look = t.Warning
+		}
+		x -= ui.Width(mode)
+		place := ui.Rect{X: x, Y: r.Y, W: ui.Width(mode), H: 1}
+		a.Print(x, r.Y, mode, ui.Style{Color: look, Bold: true})
+		if a.Clicked(place) {
+			a.openSettings("network")
+		}
+	}
+	tip := a.Tip()
+	if tip == "" {
+		tip = m("tui_status_keys")
+	}
+	a.Print(1, r.Y, ui.Truncate(ui.OneLine(tip), x-2), ui.Style{Color: t.Faint()})
+}
+
+func (a *App) userName() string {
+	switch {
+	case a.account == nil:
+		return ""
+	case !a.account.Registered:
+		return m("navbar_guest_sign_in")
+	case a.account.Profile != nil && a.account.Profile.Username != "":
+		return a.account.Profile.Username
+	}
+	key := a.account.Keyring.PublicKey
+	return key[:min(6, len(key))] + "…" + key[max(len(key)-4, 0):]
+}
+
+func (a *App) drawNavBar(r ui.Rect) {
+	section := func(page string) ui.Look {
+		at := a.route().page
+		if at == "character" || at == "new" || at == "edit" {
+			at = "characters"
+		}
+		if at == page {
+			return ui.Selected
+		}
+		return ui.Ghost
+	}
+	add, name := m("navbar_new_character"), "⚙ "+ui.Truncate(ui.OneLine(a.userName()), 24)
+	left, right := 0, r.W
+	place := func(label string) ui.Rect {
+		w := ui.ButtonWidth(label)
+		left += w
+		return ui.Rect{X: left - w, Y: r.Y, W: w, H: 1}
+	}
+	if r.W < 100 {
+		items := []ui.Item{
+			{Label: m("navbar_nav_characters"), Do: func() { a.visit(route{page: "characters"}) }},
+			{Label: m("navbar_nav_chats"), Do: func() { a.visit(route{page: "chats"}) }},
+			{Label: add, Do: func() { a.visit(route{page: "new"}) }},
+			{Label: name, Do: func() { a.openSettings("") }},
+			{Label: "charshare", Do: func() { a.visit(route{page: "landing"}) }},
+		}
+		a.Menu("nav/menu", place("☰"), "☰", ui.Ghost, items)
+	} else {
+		if a.Button("nav/home", place("charshare"), "charshare", ui.Ghost) {
+			a.visit(route{page: "landing"})
+		}
+		for _, link := range []struct{ page, label string }{{"characters", m("navbar_nav_characters")}, {"chats", m("navbar_nav_chats")}} {
+			if a.Button("nav/"+link.page, place(link.label), link.label, section(link.page)) {
+				a.visit(route{page: link.page})
+			}
+		}
+		right -= ui.ButtonWidth(name)
+		defer func(x int) {
+			if a.Button("nav/settings", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(name), H: 1}, name, ui.Ghost) {
+				a.openSettings("")
+			}
+			a.Explain("nav/settings", m("navbar_account_settings"))
+		}(right)
+		right -= ui.ButtonWidth(add) + 1
+		defer func(x int) {
+			if a.Button("nav/new", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(add), H: 1}, add, ui.Primary) {
+				a.visit(route{page: "new"})
+			}
+		}(right)
+	}
+	label := m("navbar_search_button")
+	if a.browser.searching {
+		label = "…"
+	}
+	button := ui.Rect{X: right - ui.ButtonWidth(label) - 1, Y: r.Y, W: ui.ButtonWidth(label), H: 1}
+	_, submitted := a.Edit("nav/search", ui.Rect{X: left + 1, Y: r.Y, W: button.X - left - 2, H: 1}, &a.browser.query,
+		ui.Field{Placeholder: m("navbar_search_placeholder"), Submit: true})
+	if a.Button("nav/go", button, label, ui.Primary) || submitted {
+		a.submitSearch()
+	}
+}
+
+func (a *App) submitSearch() {
+	query := strings.TrimSpace(a.browser.query)
+	if _, shared, ok := strings.Cut(query, "/shared?d="); ok {
+		a.browser.query = ""
+		a.visit(route{page: "shared", id: shared})
+		return
+	}
+	r := route{page: "characters", query: query, tags: strings.Join(a.browser.tags, ",")}
+	if a.route() == r {
+		a.browser.search()
+	} else {
+		a.visit(r)
+	}
+}
+
+// noticeKind is how a notice looks.
+type noticeKind int
+
+const (
+	noticeInfo noticeKind = iota
+	noticeSuccess
+	noticeWarning
+	noticeError
+)
+
+const noticeTime = 7 * time.Second
+
+type notice struct {
+	text  string
+	kind  noticeKind
+	label string // of the action, if there is one
+	do    func()
+}
+
+// notify shows a message until time is over, or until the user closes it if
+// that's zero.
+func (a *App) notify(text string, kind noticeKind, visible time.Duration) *notice {
+	n := &notice{text: text, kind: kind}
+	a.notices = append(a.notices, n)
+	if visible > 0 {
+		time.AfterFunc(visible, func() { a.Do(func() { a.dismiss(n) }) })
+	}
+	return n
+}
+
+func (a *App) dismiss(n *notice) {
+	a.notices = slices.DeleteFunc(a.notices, func(other *notice) bool { return other == n })
+}
+
+func problem(err error) string { return m("error_generic", "message", err.Error()) }
+
+// notifyError ignores what the user canceled.
+func (a *App) notifyError(err error) {
+	if err != nil && !errors.Is(err, context.Canceled) {
+		a.notify(problem(err), noticeError, noticeTime)
+	}
+}
+
+func (a *App) drawNotices() {
+	screen, y := a.Screen(), 2
+	for i, n := range slices.Clone(a.notices) {
+		t := a.Theme
+		color, fill := t.InfoContent, t.Info
+		switch n.kind {
+		case noticeSuccess:
+			color, fill = t.SuccessContent, t.Success
+		case noticeWarning:
+			color, fill = t.WarningContent, t.Warning
+		case noticeError:
+			color, fill = t.ErrorContent, t.Error
+		}
+		style := ui.Style{Color: color}
+		w := min(max(24, min(ui.Width(ui.OneLine(n.text)), 56))+6, screen.W)
+		lines := ui.Wrap([]ui.Span{{Text: n.text, Style: style}}, w-6)
+		h := len(lines)
+		if n.label != "" {
+			h++
+		}
+		r := ui.Rect{X: screen.W - w, Y: y, W: w, H: h}
+		if y += h + 1; r.Y+h > screen.H-1 {
+			break
+		}
+		id := fmt.Sprintf("notice/%d", i)
+		a.Popup(r, false, func() {
+			a.Fill(r, fill)
+			for i, line := range lines {
+				a.PrintLine(r.X+2, r.Y+i, line)
+			}
+			if a.Button(id+"/close", ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}, "✕", ui.Ghost) {
+				a.dismiss(n)
+			}
+			if n.label != "" && a.Button(id+"/do", ui.Rect{X: r.X + 2, Y: r.Y + h - 1, W: ui.ButtonWidth(n.label), H: 1}, n.label, ui.Plain) {
+				a.dismiss(n)
+				n.do()
+			}
+		})
+	}
+}
+
+// generation is a reply being written.
+type generation struct {
+	cancel context.CancelFunc
+	draft  bool // of the user's own message
+}
+
+func prompt(c *data.Character) ai.Character {
+	return ai.Character{SystemPrompt: c.SystemPrompt, Personality: c.Personality, Scenario: c.Scenario, ExampleDialogues: c.ExampleDialogues}
+}

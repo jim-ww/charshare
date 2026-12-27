@@ -1,0 +1,422 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"charshare/core/ai"
+	"charshare/core/data"
+	"charshare/tui/ui"
+)
+
+// bubbleContext is what a message is shown as a part of.
+type bubbleContext struct {
+	chat      *data.Chat
+	character *data.Character
+	userName  string // may be empty
+	readonly  bool   // a shared chat
+}
+
+type bubbleKey struct {
+	content string
+	user    bool
+	width   int
+	theme   *ui.Theme
+}
+
+// bubble is the content of a message, ready to be drawn.
+type bubble struct {
+	parts []bubblePart
+	width int // of the longest line
+}
+
+type bubblePart struct {
+	lines []ui.Line
+	image string
+	alt   string
+}
+
+const messageImageHeight = 12
+
+var (
+	markdownImage = regexp.MustCompile(`\[([^\]]*)\]\((https?://[^\s)]+)\)`)
+	markdownStars = regexp.MustCompile(`\*([^*]+)\*`)
+	parentheses   = regexp.MustCompile(`\([^)]+\)`)
+	userMacro     = regexp.MustCompile(`(?i)\{\{user\}\}`)
+)
+
+// format dims *actions*, and marks instructions of the user in parentheses.
+func format(text string, user bool, t *ui.Theme) []ui.Span {
+	var plain strings.Builder
+	var actions [][]int
+	last := 0
+	for _, at := range markdownStars.FindAllStringSubmatchIndex(text, -1) {
+		plain.WriteString(text[last:at[0]])
+		start := plain.Len()
+		plain.WriteString(text[at[2]:at[3]])
+		actions = append(actions, []int{start, plain.Len()})
+		last = at[1]
+	}
+	plain.WriteString(text[last:])
+	out := plain.String()
+	var asides [][]int
+	if user {
+		asides = parentheses.FindAllStringIndex(out, -1)
+	}
+	edges := []int{0, len(out)}
+	for _, part := range slices.Concat(actions, asides) {
+		edges = append(edges, part...)
+	}
+	slices.Sort(edges)
+	edges = slices.Compact(edges)
+	within := func(parts [][]int, at int) bool {
+		return slices.ContainsFunc(parts, func(part []int) bool { return at >= part[0] && at < part[1] })
+	}
+	var spans []ui.Span
+	for i := range len(edges) - 1 {
+		style := ui.Style{Color: t.BaseContent}
+		if within(asides, edges[i]) {
+			style.Color = t.Secondary
+		}
+		if within(actions, edges[i]) {
+			style.Italic, style.Color = true, style.Color.Mix(t.Base300, 0.35)
+		}
+		spans = append(spans, ui.Span{Text: out[edges[i]:edges[i+1]], Style: style})
+	}
+	return spans
+}
+
+func (a *App) bubble(key bubbleKey) *bubble {
+	if known := a.bubbles[key]; known != nil {
+		return known
+	}
+	if len(a.bubbles) > 3000 {
+		clear(a.bubbles)
+	}
+	b := &bubble{}
+	add := func(text string) {
+		if text = strings.Trim(text, "\n"); text == "" {
+			return
+		}
+		part := bubblePart{lines: ui.Wrap(format(text, key.user, key.theme), key.width)}
+		for _, line := range part.lines {
+			b.width = max(b.width, lineWidth(line))
+		}
+		b.parts = append(b.parts, part)
+	}
+	last := 0
+	for _, at := range markdownImage.FindAllStringSubmatchIndex(key.content, -1) {
+		add(key.content[last:at[0]])
+		b.parts = append(b.parts, bubblePart{alt: key.content[at[2]:at[3]], image: key.content[at[4]:at[5]]})
+		b.width = min(40, key.width)
+		last = at[1]
+	}
+	add(key.content[last:])
+	a.bubbles[key] = b
+	return b
+}
+
+func (b *bubble) height() (height int) {
+	for _, part := range b.parts {
+		height += len(part.lines)
+		if part.image != "" {
+			height += messageImageHeight
+		}
+	}
+	return max(height, 1)
+}
+
+func (a *App) drawBubble(r ui.Rect, b *bubble) {
+	y := r.Y
+	for _, part := range b.parts {
+		for _, line := range part.lines {
+			a.PrintLine(r.X, y, line)
+			y++
+		}
+		if part.image == "" {
+			continue
+		}
+		view := ui.Rect{X: r.X, Y: y, W: r.W, H: messageImageHeight}
+		y += messageImageHeight
+		if !a.Visible(view, 5) {
+			continue
+		}
+		switch p := a.pictures.get(part.image); {
+		case p.err != nil:
+			a.Print(view.X, view.Y, ui.Truncate("⚠ "+ui.OneLine(part.alt)+" "+part.image, view.W), ui.Style{Color: a.Theme.Faint()})
+		case p.Picture == nil:
+			a.Spinner(view.X, view.Y)
+		default:
+			size := p.Size()
+			view.W = min(view.W, max(int(float64(messageImageHeight)*a.CellRatio()*float64(size.X)/float64(size.Y)), 1))
+			a.Image(view, p.Picture, false, a.Theme.Base300)
+		}
+	}
+}
+
+// messageTime leaves out the date if it's today.
+func messageTime(at data.Time) string {
+	t := time.UnixMilli(int64(at))
+	if t.Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
+		return t.Format("15:04")
+	}
+	return t.Format("Jan 2, 15:04")
+}
+
+func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext) {
+	t, chat := a.Theme, in.chat
+	user := message.Role == data.RoleUser
+	id := "chat/message/" + message.ID
+	name, image := in.character.Name, firstImage(in.character.Media)
+	if in.userName == "" {
+		in.userName = m("chat_bubble_default_user_name")
+	}
+	content := userMacro.ReplaceAllLiteralString(message.Content, in.userName)
+	if user {
+		name, image = in.userName, ""
+		if !in.readonly && a.account != nil && a.account.Profile != nil {
+			image = a.account.Profile.ImageURL
+		}
+	}
+	open := func() {
+		switch {
+		case !user:
+			a.visit(route{page: "character", id: in.character.ID})
+		case !in.readonly && a.registered():
+			a.showProfile(a.pubkey())
+		}
+	}
+
+	const gutter = avatarWidth + 2
+	area := ui.Rect{X: c.X + gutter, Y: c.Y, W: c.W - gutter}
+	avatarX := c.X
+	if user {
+		area.X, avatarX = c.X, c.X+c.W-avatarWidth
+	}
+	if a.Visible(ui.Rect{Y: c.Y, H: avatarHeight}, 5) {
+		a.avatar(avatarX, c.Y, name, image)
+	}
+	if a.Clicked(ui.Rect{X: avatarX, Y: c.Y, W: avatarWidth, H: avatarHeight}) {
+		open()
+	}
+
+	editing := !in.readonly && string(chat.EditingMessageID) == message.ID
+	a.drawMessageHeader(area, id, message, name, user, editing || in.readonly, open, chat)
+	c.Y++
+
+	streaming := a.generating[chat.ID] != nil && !a.generating[chat.ID].draft && a.isStreaming(message.ID)
+	maxWidth := max(area.W*9/10-4, 8)
+	switch {
+	case editing:
+		a.drawMessageEditor(c, area, message, in, user, maxWidth)
+	default:
+		if content == "" && !user {
+			content = "*" + m("chat_bubble_generation_interrupted") + "*"
+			if streaming {
+				content = "*" + m("chat_bubble_replying") + "…*"
+			}
+		}
+		b := a.bubble(bubbleKey{content, user, maxWidth, t})
+		box := ui.Rect{X: area.X, Y: c.Y, W: b.width + 4, H: b.height()}
+		if user {
+			box.X = area.X + area.W - box.W
+		}
+		if a.Visible(box, 0) {
+			a.Tint(box, t.Base300, a.preferences.ChatOpacity/100)
+			a.drawBubble(ui.Rect{X: box.X + 2, Y: box.Y, W: b.width, H: box.H}, b)
+			if streaming {
+				a.Spinner(box.X+box.W-1, box.Y+box.H-1)
+			}
+		}
+		c.Y += box.H
+	}
+	if !in.readonly && !editing {
+		a.drawMessageFooter(c, area, message, in, user, streaming)
+	}
+	c.Y++
+	if c.Y < area.Y+avatarHeight+1 {
+		c.Y = area.Y + avatarHeight + 1
+	}
+}
+
+func (a *App) isStreaming(messageID string) bool {
+	_, streaming := a.streaming[messageID]
+	return streaming
+}
+
+func (a *App) drawMessageHeader(area ui.Rect, id string, message *data.Message, name string, user, plain bool, open func(), chat *data.Chat) {
+	t, at := a.Theme, messageTime(message.CreatedAt)
+	name = ui.Truncate(ui.OneLine(name), max(area.W-ui.Width(at)-12, 4))
+	const buttons = 7
+	width := ui.ButtonWidth(name) + ui.Width(at) + 1
+	x := area.X
+	if user {
+		x = area.X + area.W - width
+	}
+	if a.Button(id+"/name", ui.Rect{X: x, Y: area.Y, W: ui.ButtonWidth(name), H: 1}, name, ui.Ghost) {
+		open()
+	}
+	a.Print(x+ui.ButtonWidth(name), area.Y, at, ui.Style{Color: t.Faint(), Italic: true})
+	if plain {
+		return
+	}
+	x += width
+	if user {
+		x -= width + buttons
+	}
+	if a.Button(id+"/edit", ui.Rect{X: x, Y: area.Y, W: 3, H: 1}, "✎", ui.Ghost) {
+		a.startEditing(chat, message)
+	}
+	a.Explain(id+"/edit", m("chat_bubble_edit_message"))
+	if a.Button(id+"/delete", ui.Rect{X: x + 3, Y: area.Y, W: 3, H: 1}, "✕", ui.Ghost) {
+		messageID := message.ID
+		a.changeChat(func() (*data.Chat, error) { return a.Data.DeleteMessage(chat.ID, messageID) })
+	}
+	a.Explain(id+"/delete", m("chat_bubble_delete_message"))
+}
+
+func (a *App) drawMessageFooter(c *ui.Column, area ui.Rect, message *data.Message, in bubbleContext, user, streaming bool) {
+	branches := in.chat.Siblings(message.ID)
+	if user && len(branches) < 2 {
+		return
+	}
+	chatID, messageID, id := in.chat.ID, message.ID, "chat/message/"+message.ID
+	footer := &ui.Column{UI: a.UI, X: area.X, Y: c.Y, W: area.W}
+	if user {
+		footer.X = area.X + area.W - 16
+	}
+	c.Y++
+	flow := footer.Flow()
+	button := func(name, label, tip string, enabled bool) bool {
+		look := ui.Ghost
+		if !enabled {
+			look = ui.Disabled
+		}
+		pressed := flow.Button(id+"/"+name, label, look)
+		if tip != "" {
+			a.Explain(id+"/"+name, tip)
+		}
+		return pressed
+	}
+	if len(branches) > 1 {
+		at := slices.IndexFunc(branches, func(b data.Message) bool { return b.ID == messageID })
+		show := func(by int) {
+			target := branches[at+by].ID
+			a.changeChat(func() (*data.Chat, error) { return a.Data.SwitchBranch(chatID, target) })
+		}
+		if button("previous", "‹", "", at > 0) {
+			show(-1)
+		}
+		position := fmt.Sprintf("%d/%d", at+1, len(branches))
+		place := flow.Next(ui.Width(position), 1)
+		a.Print(place.X, place.Y, position, ui.Style{Color: a.Theme.Faint()})
+		if button("next", "›", "", at < len(branches)-1) {
+			show(1)
+		}
+	}
+	if user {
+		return
+	}
+	if streaming {
+		if button("stop", "■ "+m("chat_composer_stop"), m("chat_bubble_stop_generating"), true) {
+			a.stopGenerating(chatID)
+		}
+		return
+	}
+	free, character := a.generating[chatID] == nil, prompt(in.character)
+	if button("again", "↻", m("chat_bubble_regenerate_response"), free) {
+		a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
+			return a.AI.Regenerate(ctx, chatID, messageID, character, emit)
+		}, nil)
+	}
+	if button("continue", "»", m("chat_bubble_continue_message"), free && message.Content != "") {
+		a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
+			return a.AI.Extend(ctx, chatID, messageID, character, emit)
+		}, nil)
+	}
+}
+
+// Editing. Which message it is and its new text are saved with the chat, so
+// that the user can go on later.
+
+func (a *App) startEditing(chat *data.Chat, message *data.Message) {
+	id, content := message.ID, message.Content
+	start := func() {
+		a.updateChat(chat.ID, map[string]any{"editing_message_id": id, "editing_draft": content})
+		a.Forget(editID)
+		a.Focus(editID)
+	}
+	for _, other := range chat.ActivePath() {
+		if other.ID != string(chat.EditingMessageID) || other.Content == chat.EditingDraft {
+			continue
+		}
+		a.confirm(confirmation{
+			title: m("chat_edit_switch_title"), message: m("chat_edit_switch_message"),
+			confirm: m("chat_edit_switch_save"), extra: m("chat_edit_switch_discard"),
+			then: func(answer answer) {
+				if answer == canceled {
+					return
+				}
+				if draft := chat.EditingDraft; answer == confirmed {
+					a.changeChat(func() (*data.Chat, error) { return a.Data.SetMessage(chat.ID, other.ID, draft) })
+				}
+				start()
+			},
+		})
+		return
+	}
+	start()
+}
+
+func (a *App) stopEditing(chatID string) {
+	a.updateChat(chatID, map[string]any{"editing_message_id": data.Ref(""), "editing_draft": ""})
+	a.Focus(composerID)
+}
+
+func (a *App) drawMessageEditor(c *ui.Column, area ui.Rect, message *data.Message, in bubbleContext, user bool, maxWidth int) {
+	chatID, messageID := in.chat.ID, message.ID
+	longest := 0
+	for line := range strings.SplitSeq(in.chat.EditingDraft, "\n") {
+		longest = max(longest, ui.Width(line))
+	}
+	width := min(max(longest+5, 40), maxWidth+4)
+	height := min(ui.FieldHeight(in.chat.EditingDraft, width), max(a.Screen().H*6/10, 3))
+	r := ui.Rect{X: area.X, Y: c.Y, W: width, H: height}
+	if user {
+		r.X = area.X + area.W - width
+	}
+	if changed, _ := a.Edit(editID, r, &in.chat.EditingDraft, ui.Field{Multiline: true}); changed {
+		a.updateChatSoon(chatID, "editing_draft", in.chat.EditingDraft)
+	}
+	c.Y += height
+	draft := in.chat.EditingDraft
+	save := func() {
+		a.changeChat(func() (*data.Chat, error) { return a.Data.SetMessage(chatID, messageID, draft) })
+		a.stopEditing(chatID)
+	}
+	buttons := &ui.Column{UI: a.UI, X: r.X, Y: c.Y, W: r.W}
+	flow := buttons.Flow()
+	if user {
+		if flow.Button("chat/edit/send", m("chat_bubble_send"), ui.Primary) && a.generating[chatID] == nil {
+			character := prompt(in.character)
+			a.stopEditing(chatID)
+			a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
+				return a.AI.Resend(ctx, chatID, messageID, draft, character, emit)
+			}, nil)
+		}
+		if flow.Button("chat/edit/save", m("chat_bubble_save_only"), ui.Plain) {
+			save()
+		}
+	} else if flow.Button("chat/edit/save", m("chat_bubble_save"), ui.Primary) {
+		save()
+	}
+	if flow.Button("chat/edit/cancel", m("chat_bubble_cancel"), ui.Plain) {
+		a.stopEditing(chatID)
+	}
+	flow.End()
+	c.Y = buttons.Y
+}
