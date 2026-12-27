@@ -724,13 +724,6 @@
 	"data_category_preferences_label": "Preferences",
 	"data_category_preferences_description": "Theme, blocked tags, AI provider settings — including any API keys you've entered.",
 
-	"data_export_error_not_valid_characters": "Not a valid characters export.",
-	"data_export_error_not_valid_saved_characters": "Not a valid saved characters export.",
-	"data_export_error_not_valid_personas": "Not a valid personas export.",
-	"data_export_error_not_valid_chats": "Not a valid chats export.",
-	"data_export_error_not_valid_preferences": "Not a valid preferences export.",
-	"data_export_error_not_json": "{filename}: not valid JSON.",
-	"data_export_error_unknown_category": "{filename}: couldn't tell what kind of data this is.",
 
 	"network_tab_relays_label": "Nostr relays (one per line, e.g. wss://relay.example)",
 	"network_tab_own_relays_label": "Your published relay list (NIP-65)",

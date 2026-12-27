@@ -49,11 +49,6 @@ type messageOutput struct {
 	Message *data.Message `json:"message"`
 }
 
-type restoreInput[T any] struct {
-	Item    T    `json:"item"`
-	Replace bool `json:"replace"`
-}
-
 type personaInput struct {
 	ID string `json:"id"`
 	data.PersonaDraft
@@ -83,9 +78,6 @@ func (c *Core) dataOperations() map[string]operation {
 		"chats.export": withStore(c, func(id string) (string, error) { return c.data.ExportChat(id) }),
 		"chats.import": withStore(c, func(in importChatInput) (*data.Chat, error) {
 			return c.data.ImportChat(in.CharacterID, in.JSON, in.PersonaID)
-		}),
-		"chats.restore": withStore(c, func(in restoreInput[*data.Chat]) (data.Restored, error) {
-			return c.data.RestoreChat(in.Item, in.Replace)
 		}),
 		"chats.addMessage": withStore(c, func(in messageInput) (messageOutput, error) {
 			if in.ParentID == nil {
@@ -119,13 +111,9 @@ func (c *Core) dataOperations() map[string]operation {
 		"personas.delete": withStore(c, func(id string) (nothing, error) { return nothing{}, c.data.DeletePersona(id) }),
 		"personas.export": withStore(c, func(id string) (string, error) { return c.data.ExportPersona(id) }),
 		"personas.parse":  wrap(data.ParsePersona),
-		"personas.restore": withStore(c, func(in restoreInput[*data.Persona]) (data.Restored, error) {
-			return c.data.RestorePersona(in.Item, in.Replace)
-		}),
 
 		"preferences.get":    withStore(c, func(nothing) (*data.Preferences, error) { return c.data.Preferences() }),
 		"preferences.update": withStore(c, func(patch object) (*data.Preferences, error) { return c.data.UpdatePreferences(patch) }),
-		"preferences.import": withStore(c, func(backup object) (*data.Preferences, error) { return c.data.ImportPreferences(backup) }),
 		"preferences.updateProvider": withStore(c, func(patch object) (*data.Preferences, error) {
 			return c.data.UpdateProvider(patch)
 		}),

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { exportAccount, getCurrentUser, getKeyring, getMyProfile, importAccount, initAuth, isAccountReady, isAccountRegistered, logout } from './auth.svelte';
+import { getCurrentUser, getKeyring, getMyProfile, importAccount, initAuth, isAccountReady, isAccountRegistered, logout } from './auth.svelte';
 
 describe('account', () => {
 	it('starts as a guest, and can be replaced and logged out of', async () => {
@@ -13,7 +13,7 @@ describe('account', () => {
 		expect(getCurrentUser()).toBe('7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e');
 		expect(isAccountRegistered()).toBe(true);
 		expect(getMyProfile()?.username).toBe('jo');
-		expect(JSON.parse(await exportAccount())).toMatchObject({ username: 'jo', description: 'hi' });
+		expect(getMyProfile()?.description).toBe('hi');
 
 		await expect(importAccount('nsec1x')).rejects.toThrow('Unrecognized');
 		expect(getMyProfile()?.username).toBe('jo');

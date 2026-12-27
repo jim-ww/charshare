@@ -1,15 +1,16 @@
-import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
-import { exportAccount, getMyProfile, importAccount } from '$lib/state/auth.svelte';
-import { getMyCharacters, isKeepPublished, restoreCharacters } from '$lib/state/characters.svelte';
-import { getSavedCharacters, restoreSavedCharacters } from '$lib/state/savedCharacters.svelte';
-import { getPersonas, restorePersona } from '$lib/state/personas.svelte';
-import { getChats, restoreChat } from '$lib/state/chats.svelte';
-import { getPreferences, importPreferences } from '$lib/state/preferences.svelte';
+import { reloadAccount } from '$lib/state/auth.svelte';
+import { reloadCharacters } from '$lib/state/characters.svelte';
+import { reloadSavedCharacters } from '$lib/state/savedCharacters.svelte';
+import { reloadPersonas } from '$lib/state/personas.svelte';
+import { reloadChats } from '$lib/state/chats.svelte';
+import { reloadPreferences } from '$lib/state/preferences.svelte';
+import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
+import { base64ToBytes, bytesToBase64 } from '$lib/base64';
 import { downloadFile } from '$lib/export/download';
-import type { Character, Chat, Persona } from '$lib/types';
-import { createImportConflictState, type ImportConflictState } from '$lib/export/importConflict';
+import { run, runAlongside } from '$lib/storage';
 import { m } from '$lib/paraglide/messages.js';
 
+/** Backups are made and read by the Go core (see core/backup). */
 export type DataCategory = 'account' | 'characters' | 'savedCharacters' | 'personas' | 'chats' | 'preferences';
 
 /** Fixed id order — labels/descriptions are locale-dependent (see
@@ -46,243 +47,69 @@ export function dataCategories(): { id: DataCategory; label: string; description
 	];
 }
 
-
-const APP_NAME = 'charshare';
-
-function dateStamp(): string {
-	return new Date().toISOString().slice(0, 10);
+interface BackupFile {
+	name: string;
+	/** base64 */
+	data: string;
 }
 
-/** Sanitizes a username for use in a filename — strips anything that isn't
- *  alphanumeric, a dash, or an underscore. */
-function sanitizeForFilename(name: string): string {
-	return name.trim().replace(/[^a-zA-Z0-9-_]+/g, '_');
-}
-
-export function categoryFilename(category: DataCategory): string {
-	if (category === 'account') {
-		const username = getMyProfile()?.username;
-		const suffix = username ? `-${sanitizeForFilename(username)}` : '';
-		return `${APP_NAME}-${category}${suffix}-${dateStamp()}.json`;
-	}
-	return `${APP_NAME}-${category}-${dateStamp()}.json`;
-}
-
-export function bundleFilename(): string {
-	return `${APP_NAME}-export-${dateStamp()}.zip`;
-}
-
-// ---- export ----
-
-async function buildCategory(category: DataCategory): Promise<{ filename: string; json: string } | null> {
-	switch (category) {
-		case 'account': {
-			return { filename: categoryFilename(category), json: await exportAccount() };
-		}
-		case 'characters':
-			return {
-				filename: categoryFilename(category),
-				// keep_published is a local-only preference (never part of the
-				// published document itself, see LocalCharacterEntry) — stow it
-				// alongside each character here so a full backup restore doesn't
-				// silently lose it (see importCharactersFile).
-				json: JSON.stringify(
-					getMyCharacters().map((c) => ({ ...c, keep_published: isKeepPublished(c.id) })),
-					null,
-					2
-				)
-			};
-		case 'savedCharacters':
-			return {
-				filename: categoryFilename(category),
-				json: JSON.stringify(getSavedCharacters(), null, 2)
-			};
-		case 'personas':
-			return {
-				filename: categoryFilename(category),
-				json: JSON.stringify(getPersonas(), null, 2)
-			};
-		case 'chats':
-			return { filename: categoryFilename(category), json: JSON.stringify(getChats(), null, 2) };
-		case 'preferences':
-			return {
-				filename: categoryFilename(category),
-				json: JSON.stringify(getPreferences(), null, 2)
-			};
-	}
-}
-
-/** Exports the selected data categories. A single category downloads as one
- *  plain JSON file; multiple categories are bundled into a zip so the user
- *  gets one download instead of several browser save prompts. */
+/** Saves the categories as a JSON file, or a ZIP if there's more than one. */
 export async function exportData(categories: DataCategory[]): Promise<void> {
-	const parts = (await Promise.all(categories.map(buildCategory))).filter((part) => part !== null);
-	if (parts.length === 0) return;
-
-	if (parts.length === 1) {
-		const [part] = parts;
-		await downloadFile(part.json, part.filename);
-		return;
-	}
-
-	const files: Record<string, Uint8Array> = {};
-	for (const part of parts) files[part.filename] = strToU8(part.json);
-	const zipped = zipSync(files);
-	await downloadFile(zipped, bundleFilename());
+	const { name, data } = await run<BackupFile>('backup.export', categories);
+	await downloadFile(base64ToBytes(data), name);
 }
 
-// ---- import ----
+interface Item {
+	category: DataCategory;
+	id: string;
+	name: string;
+}
 
+/** The numbers are zero for the account and preferences. */
 export interface ImportSummary {
 	category: DataCategory;
-	/** Number of items imported, for the list-shaped categories. */
-	count?: number;
-	/** How many of `count` were new vs. replaced an existing item with the
-	 *  same id vs. left untouched because an existing item was preferred —
-	 *  only set for categories that dedupe by id (characters/personas/chats). */
-	added?: number;
-	updated?: number;
-	skipped?: number;
+	added: number;
+	updated: number;
+	skipped: number;
 }
 
-/** Tallies restore outcomes ('added' | 'updated' | 'skipped') into the
- *  count/added/updated/skipped shape ImportSummary expects. */
-function summarizeRestoreResults(
-	category: DataCategory,
-	results: ('added' | 'updated' | 'skipped')[]
-): ImportSummary {
-	const added = results.filter((r) => r === 'added').length;
-	const updated = results.filter((r) => r === 'updated').length;
-	const skipped = results.filter((r) => r === 'skipped').length;
-	return { category, count: added + updated, added, updated, skipped };
-}
-
-/** Guesses which category a file holds — first from its filename (our own
- *  exports are always named `charshare-<category>-<date>.json`, so this
- *  covers the normal case), falling back to sniffing the parsed shape for
- *  files the user renamed. */
-function detectCategory(filename: string, parsed: unknown): DataCategory | null {
-	const lower = filename.toLowerCase();
-	// Longest id first — "savedCharacters" contains "characters" as a
-	// substring, so checking the shorter id first would misdetect a
-	// "charshare-savedcharacters-....json" filename as plain "characters".
-	const idsByLengthDesc = [...CATEGORY_IDS].sort((a, b) => b.length - a.length);
-	for (const category of idsByLengthDesc) {
-		if (lower.includes(category.toLowerCase())) return category;
+/** Returns the conflicting items that the user wants to replace. */
+async function chooseReplaced(conflicts: Item[]): Promise<Item[]> {
+	const chosen: Item[] = [];
+	for (const [i, item] of conflicts.entries()) {
+		const { name } = item;
+		const answer = await confirmDialogWithExtra({
+			title: m.import_conflict_title(),
+			message:
+				item.category === 'chats'
+					? m.chats_restore_conflict_message({ name })
+					: item.category === 'personas'
+						? m.personas_restore_conflict_message({ name })
+						: m.characters_restore_conflict_message({ name }),
+			confirmLabel: m.import_conflict_replace(),
+			extraLabel: m.import_conflict_replace_all()
+		});
+		if (answer === 'extra') return [...chosen, ...conflicts.slice(i)];
+		if (answer === 'confirm') chosen.push(item);
 	}
-	if (Array.isArray(parsed)) {
-		const [first] = parsed as Record<string, unknown>[];
-		if (!first) return null;
-		if ('auto_name' in first) return 'personas';
-		if ('messages' in first && 'character_id' in first) return 'chats';
-		// A renamed characters/savedCharacters export can't be told apart by
-		// shape alone (both are Character[]) — defaults to 'characters' here,
-		// an accepted limitation since filename detection above is the normal path.
-		if ('system_prompt' in first || 'personality' in first) return 'characters';
-		return null;
-	}
-	if (parsed && typeof parsed === 'object') {
-		const obj = parsed as Record<string, unknown>;
-		if (typeof obj.nsec === 'string') return 'account';
-		if ('providerConfigs' in obj || 'theme' in obj) return 'preferences';
-	}
-	return null;
+	return chosen;
 }
 
-async function importCharactersFile(json: string, conflict: ImportConflictState): Promise<ImportSummary> {
-	const parsed: unknown = JSON.parse(json);
-	if (!Array.isArray(parsed)) throw new Error(m.data_export_error_not_valid_characters());
-	return summarizeRestoreResults('characters', await restoreCharacters(parsed, conflict));
-}
-
-async function importSavedCharactersFile(json: string): Promise<ImportSummary> {
-	const parsed: unknown = JSON.parse(json);
-	if (!Array.isArray(parsed)) throw new Error(m.data_export_error_not_valid_saved_characters());
-	return summarizeRestoreResults('savedCharacters', await restoreSavedCharacters(parsed));
-}
-
-async function importPersonasFile(json: string, conflict: ImportConflictState): Promise<ImportSummary> {
-	const parsed: unknown = JSON.parse(json);
-	if (!Array.isArray(parsed)) throw new Error(m.data_export_error_not_valid_personas());
-	const results: ('added' | 'updated' | 'skipped')[] = [];
-	for (const item of parsed as Persona[]) {
-		results.push(await restorePersona(item, { conflict }));
-	}
-	return summarizeRestoreResults('personas', results);
-}
-
-async function importChatsFile(json: string, conflict: ImportConflictState): Promise<ImportSummary> {
-	const parsed: unknown = JSON.parse(json);
-	if (!Array.isArray(parsed)) throw new Error(m.data_export_error_not_valid_chats());
-	const results: ('added' | 'updated' | 'skipped')[] = [];
-	for (const item of parsed as Chat[]) {
-		results.push(await restoreChat(item, { conflict }));
-	}
-	return summarizeRestoreResults('chats', results);
-}
-
-async function importPreferencesFile(json: string): Promise<void> {
-	const parsed: unknown = JSON.parse(json);
-	if (typeof parsed !== 'object' || parsed === null) throw new Error(m.data_export_error_not_valid_preferences());
-	await importPreferences(parsed);
-}
-
-async function importOne(filename: string, json: string, conflict: ImportConflictState): Promise<ImportSummary> {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(json);
-	} catch {
-		throw new Error(m.data_export_error_not_json({ filename }));
-	}
-	const category = detectCategory(filename, parsed);
-	if (!category) throw new Error(m.data_export_error_unknown_category({ filename }));
-	switch (category) {
-		case 'account':
-			await importAccount(json);
-			return { category };
-		case 'characters':
-			return importCharactersFile(json, conflict);
-		case 'savedCharacters':
-			return importSavedCharactersFile(json);
-		case 'personas':
-			return importPersonasFile(json, conflict);
-		case 'chats':
-			return importChatsFile(json, conflict);
-		case 'preferences':
-			await importPreferencesFile(json);
-			return { category };
-	}
-}
-
-/** Imports a previously exported file — either a single category's JSON, or
- *  a zip bundle produced when exporting more than one category at once. */
+/** Imports an exported file, asking about items that differ from what's here. */
 export async function importDataFile(file: File): Promise<ImportSummary[]> {
-	// Shared across every item restored below — see importConflict.ts. A
-	// "Replace All" choice on the first same-version conflict anywhere in
-	// this import (any category, single file or zip bundle) silently
-	// resolves every later one the same way instead of prompting per item.
-	const conflict = createImportConflictState();
-	const isZip = file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip';
-	if (!isZip) {
-		return [await importOne(file.name, await file.text(), conflict)];
+	type Summary = ImportSummary & { conflicts: Item[] };
+	const backup: BackupFile = { name: file.name, data: bytesToBase64(new Uint8Array(await file.arrayBuffer())) };
+	try {
+		const summaries = await runAlongside<Summary[]>('backup.import', backup);
+		const conflicts = summaries.flatMap((summary) => summary.conflicts);
+		const replace = await chooseReplaced(conflicts);
+		const replaced = replace.length > 0 ? await runAlongside<Summary[]>('backup.import', { ...backup, replace }) : [];
+		return summaries.map(({ category, added, updated, skipped, conflicts }) => {
+			const changed = replaced.find((summary) => summary.category === category)?.updated ?? 0;
+			return { category, added, updated: updated + changed, skipped: skipped + conflicts.length - changed };
+		});
+	} finally {
+		// Some may have been imported even if others failed.
+		await Promise.all([reloadPreferences(), reloadAccount(), reloadCharacters(), reloadSavedCharacters(), reloadPersonas(), reloadChats()]);
 	}
-	const buffer = new Uint8Array(await file.arrayBuffer());
-	const entries = unzipSync(buffer);
-	// Preferences first, if present — it's what applies the user's own relay
-	// set (see getActiveRelays), and every network call made while restoring
-	// later categories (characters' existence checks, relay-list lookups,
-	// etc.) needs that in place first. Account next — characters/personas
-	// imported afterward get signed under whichever keyring is active.
-	const rank = (name: string): number => {
-		const lower = name.toLowerCase();
-		if (lower.includes('preferences')) return 0;
-		if (lower.includes('account')) return 1;
-		return 2;
-	};
-	const names = Object.keys(entries).sort((a, b) => rank(a) - rank(b));
-	const summaries: ImportSummary[] = [];
-	for (const name of names) {
-		summaries.push(await importOne(name, strFromU8(entries[name]), conflict));
-	}
-	return summaries;
 }

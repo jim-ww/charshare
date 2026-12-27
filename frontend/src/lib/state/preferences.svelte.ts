@@ -41,13 +41,18 @@ export function isPreferencesReady(): boolean {
 export function initPreferences(): Promise<void> {
 	if (!browser) return Promise.resolve();
 	if (!initPromise) {
-		initPromise = run<Preferences>("preferences.get").then((loaded) => {
-			preferences = loaded;
+		initPromise = reloadPreferences().then(() => {
 			ready = true;
 		});
 		initPromise.catch(() => (initPromise = null));
 	}
 	return initPromise;
+}
+
+export async function reloadPreferences(): Promise<void> {
+	const id = ++latestChange;
+	const loaded = await run<Preferences>("preferences.get");
+	if (id === latestChange) preferences = loaded;
 }
 
 let latestChange = 0;
@@ -58,21 +63,15 @@ async function change(
 	operation: string,
 	input: unknown = null,
 	optimistic: Partial<Preferences> = {},
-	send: typeof run = save,
 ): Promise<void> {
 	const id = ++latestChange;
 	preferences = { ...preferences, ...optimistic };
-	const result = await send<Preferences>(`preferences.${operation}`, input);
+	const result = await save<Preferences>(`preferences.${operation}`, input);
 	if (id === latestChange) preferences = result;
 }
 
 export function updatePreferences(patch: Partial<Preferences>): Promise<void> {
 	return change("update", patch, patch);
-}
-
-/** Applies preferences from a backup, which may be from an older version. */
-export function importPreferences(backup: object): Promise<void> {
-	return change("import", backup, {}, run);
 }
 
 /** Updates the active provider's config, which is also kept for when the user

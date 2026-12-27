@@ -43,8 +43,12 @@ export function requireAccount(): void {
 
 /** Creates an identity on first use, without telling anyone about it. */
 export function initAuth(): Promise<void> {
-	initPromise ??= run<Account>('account.load').then(show);
+	initPromise ??= reloadAccount();
 	return initPromise;
+}
+
+export async function reloadAccount(): Promise<void> {
+	show(await run<Account>('account.load'));
 }
 
 function show(next: Account): void {
@@ -89,9 +93,6 @@ export async function saveProfile(fields: ProfileFields): Promise<void> {
 	synced = true;
 }
 
-/** A backup file with the key as a standard `nsec`. */
-export const exportAccount = (): Promise<string> => run('account.export');
-
 /** Replaces the identity with one from a backup file or a bare `nsec`. */
 export async function importAccount(backup: string): Promise<void> {
 	show(await run<Account>('account.import', backup));
@@ -101,11 +102,6 @@ export async function importAccount(backup: string): Promise<void> {
  *  user has a backup. */
 export async function logout(): Promise<void> {
 	show(await run<Account>('account.logOut'));
-}
-
-/** For tests of code that signs by itself. */
-export function __setKeyringForTests(keyring: Keyring | null): void {
-	account = keyring && { keyring, registered: true, profile: null };
 }
 
 export function __setRegisteredForTests(registered: boolean): void {

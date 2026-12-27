@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"charshare/core/ai"
+	"charshare/core/backup"
 	"charshare/core/card"
 	"charshare/core/data"
 	"charshare/core/jsonx"
@@ -41,6 +42,7 @@ type Core struct {
 	data   *data.Data
 	ai     *ai.AI
 	social *social.Client
+	backup *backup.Backup
 
 	runningMu sync.Mutex
 	running   map[string]context.CancelFunc
@@ -138,6 +140,7 @@ func (c *Core) open() error {
 		func() error { return policy.Allow(network.Publish) })
 	policy.OnChange(pool.Disconnect)
 	c.social = social.New(c.data, pool)
+	c.backup = &backup.Backup{Data: c.data, Social: c.social}
 	return nil
 }
 

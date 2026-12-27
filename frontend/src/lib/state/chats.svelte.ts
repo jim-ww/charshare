@@ -1,10 +1,8 @@
 import { browser } from '$app/environment';
 import type { Chat, ChatId, CharacterId, Message, MessageId, MessageRole, PersonaId } from '$lib/types';
 import { run, runAlongside, save } from '$lib/storage';
-import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
 import { endStreaming, startStreaming } from '$lib/state/messageStreaming.svelte';
 import { notify } from '$lib/state/notifications.svelte';
-import type { ImportConflictState } from '$lib/export/importConflict';
 import { m } from '$lib/paraglide/messages.js';
 
 /** Chats are local-only, never published to any relay. The Go core owns them
@@ -44,19 +42,28 @@ export function chatLastMessageAt(chat: Chat): number {
 
 export function initChats(): Promise<void> {
 	if (!browser) return Promise.resolve();
-	initPromise ??= (async () => {
-		const { chats: list, damaged } = await run<{ chats: Chat[]; damaged: ChatId[] }>('chats.list');
-		chats = Object.fromEntries(list.map((chat) => [chat.id, chat]));
+	initPromise ??= reloadChats().then((damaged) => {
 		if (damaged.length > 0) notify(m.chats_damaged({ count: damaged.length }), { kind: 'warning', duration: 0 });
 		ready = true;
-	})();
+	});
 	return initPromise;
 }
 
-/** Shows a chat returned by the core, except for what is newer here. */
-function show(chat: Chat): Chat {
+/** Returns the IDs of chats that can't be read. */
+export async function reloadChats(): Promise<ChatId[]> {
+	const { chats: list, damaged } = await run<{ chats: Chat[]; damaged: ChatId[] }>('chats.list');
+	chats = Object.fromEntries(list.map((chat) => [chat.id, withUnsaved(chat)]));
+	return damaged;
+}
+
+/** Keeps what is newer here than in the core. */
+function withUnsaved(chat: Chat): Chat {
 	const messages = chat.messages.map((message) => ({ ...message, content: replies.get(message.id) ?? message.content }));
-	chats = { ...chats, [chat.id]: { ...chat, messages, ...unsaved.get(chat.id) } };
+	return { ...chat, messages, ...unsaved.get(chat.id) };
+}
+
+function show(chat: Chat): Chat {
+	chats = { ...chats, [chat.id]: withUnsaved(chat) };
 	return chats[chat.id];
 }
 
@@ -183,34 +190,6 @@ export async function importChat(
 	personaId: PersonaId | null = null
 ): Promise<Chat> {
 	return show(await run<Chat>('chats.import', { characterId, json, personaId }));
-}
-
-/** Restores a chat from a data backup under its original id, asking the user
- *  if a different chat with that id exists. */
-export async function restoreChat(
-	chat: Chat,
-	options: { conflict?: ImportConflictState } = {}
-): Promise<'added' | 'updated' | 'skipped'> {
-	type Result = 'added' | 'updated' | 'skipped' | 'conflict';
-	const restore = (replace: boolean) => run<Result>('chats.restore', { item: chat, replace });
-	let result = await restore(options.conflict?.replaceAll ?? false);
-	if (result === 'conflict') {
-		const choice = await confirmDialogWithExtra({
-			title: m.import_conflict_title(),
-			message: m.chats_restore_conflict_message({ name: chats[chat.id]?.name ?? chat.name }),
-			confirmLabel: m.import_conflict_replace(),
-			extraLabel: m.import_conflict_replace_all()
-		});
-		if (choice === 'cancel') return 'skipped';
-		if (choice === 'extra' && options.conflict) options.conflict.replaceAll = true;
-		result = await restore(true);
-	}
-	if (result === 'conflict') return 'skipped';
-	if (result !== 'skipped') {
-		unsaved.delete(chat.id);
-		await update(chat.id, {}); // read it back with missing fields filled in
-	}
-	return result;
 }
 
 /** Walks the chat's active_child pointers from root_id to the leaf,

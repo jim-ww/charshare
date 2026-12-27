@@ -1,9 +1,6 @@
 import { browser } from '$app/environment';
 import type { CharacterId, Persona, PersonaId } from '$lib/types';
 import { run, save } from '$lib/storage';
-import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
-import type { ImportConflictState } from '$lib/export/importConflict';
-import { m } from '$lib/paraglide/messages.js';
 import { getMyProfile } from './auth.svelte';
 import { getPreferences, updatePreferences } from './preferences.svelte';
 
@@ -36,13 +33,13 @@ export function personaDisplayName(persona: Persona): string {
 	return persona.name.trim() || 'User';
 }
 
-async function reload(): Promise<void> {
+export async function reloadPersonas(): Promise<void> {
 	personas = Object.fromEntries((await run<Persona[]>('personas.list')).map((persona) => [persona.id, persona]));
 }
 
 export function initPersonas(): Promise<void> {
 	if (!browser) return Promise.resolve();
-	initPromise ??= reload().then(() => {
+	initPromise ??= reloadPersonas().then(() => {
 		ready = true;
 	});
 	return initPromise;
@@ -70,31 +67,6 @@ export async function deletePersona(id: PersonaId): Promise<void> {
 	await run('personas.delete', id);
 	const { [id]: _removed, ...rest } = personas;
 	personas = rest;
-}
-
-/** Restores a persona from a data backup under its original id, asking the
- *  user if a different persona with that id exists. */
-export async function restorePersona(
-	persona: Persona,
-	options: { conflict?: ImportConflictState } = {}
-): Promise<'added' | 'updated' | 'skipped'> {
-	type Result = 'added' | 'updated' | 'skipped' | 'conflict';
-	const restore = (replace: boolean) => run<Result>('personas.restore', { item: persona, replace });
-	let result = await restore(options.conflict?.replaceAll ?? false);
-	if (result === 'conflict') {
-		const choice = await confirmDialogWithExtra({
-			title: m.import_conflict_title(),
-			message: m.personas_restore_conflict_message({ name: personaDisplayName(personas[persona.id] ?? persona) }),
-			confirmLabel: m.import_conflict_replace(),
-			extraLabel: m.import_conflict_replace_all()
-		});
-		if (choice === 'cancel') return 'skipped';
-		if (choice === 'extra' && options.conflict) options.conflict.replaceAll = true;
-		result = await restore(true);
-	}
-	if (result === 'conflict') return 'skipped';
-	if (result !== 'skipped') await reload();
-	return result;
 }
 
 export function exportPersona(id: PersonaId): Promise<string> {

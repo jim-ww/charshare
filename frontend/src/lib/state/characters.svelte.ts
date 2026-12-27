@@ -2,12 +2,8 @@ import { browser } from '$app/environment';
 import type { Character, CharacterDraft, CharacterId } from '$lib/types';
 import { firstImageUrl } from '$lib/types/media';
 import { run, runAlongside, watch } from '$lib/storage';
-import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
 import { initAuth } from '$lib/state/auth.svelte';
-import { reloadSavedCharacters } from '$lib/state/savedCharacters.svelte';
-import type { ImportConflictState } from '$lib/export/importConflict';
 import { embedTavernCardInPng, parseTavernCardJson, parseTavernCardPng } from '$lib/import/characterCard';
-import { m } from '$lib/paraglide/messages.js';
 
 /** The user's own characters. The Go core owns them (see
  *  core/social/characters.go); this is a copy for the UI to show. */
@@ -57,7 +53,7 @@ export function showPublished(character: Character): void {
 	if (entry?.published && character.updated_at > (entry.character?.updated_at ?? 0)) show({ ...entry, character });
 }
 
-async function reload(): Promise<void> {
+export async function reloadCharacters(): Promise<void> {
 	const list = await run<OwnCharacter[]>('characters.list');
 	own = Object.fromEntries(list.map((entry) => [entry.id, entry]));
 	ready = true;
@@ -73,7 +69,7 @@ async function sync(): Promise<void> {
 }
 
 export async function refreshCharacters(): Promise<void> {
-	await reload();
+	await reloadCharacters();
 	await sync();
 }
 
@@ -126,41 +122,6 @@ export async function restoreMyCharacter(id: CharacterId): Promise<Character> {
 /** Copies a character into a new local one of the user. */
 export async function forkCharacter(source: Character): Promise<Character> {
 	return show(await runAlongside<OwnCharacter>('characters.fork', source));
-}
-
-/** Restores characters from a backup with their IDs, so doing it again makes
- *  no duplicates. Those by other authors become saved characters, as the user
- *  couldn't change them. */
-export async function restoreCharacters(
-	characters: (Character & { keep_published?: boolean })[],
-	conflict?: ImportConflictState
-): Promise<('added' | 'updated' | 'skipped')[]> {
-	const results: ('added' | 'updated' | 'skipped')[] = [];
-	const restore = (character: Character & { keep_published?: boolean }, replace: boolean) =>
-		runAlongside<'added' | 'updated' | 'skipped' | 'conflict'>('characters.import', {
-			character,
-			keepPublished: character.keep_published === true,
-			replace
-		});
-	try {
-		for (const character of characters) {
-			let result = await restore(character, conflict?.replaceAll ?? false);
-			if (result === 'conflict') {
-				const answer = await confirmDialogWithExtra({
-					title: m.import_conflict_title(),
-					message: m.characters_restore_conflict_message({ name: character.name }),
-					confirmLabel: m.import_conflict_replace(),
-					extraLabel: m.import_conflict_replace_all()
-				});
-				if (answer === 'extra' && conflict) conflict.replaceAll = true;
-				result = answer === 'cancel' ? 'skipped' : await restore(character, true);
-			}
-			results.push(result === 'conflict' ? 'skipped' : result);
-		}
-	} finally {
-		await Promise.all([reload(), reloadSavedCharacters()]);
-	}
-	return results;
 }
 
 /** Serializes a character for the "Export" action — plain JSON so it round-trips

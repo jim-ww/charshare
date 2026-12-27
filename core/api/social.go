@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 
+	"charshare/core/backup"
 	"charshare/core/data"
 	"charshare/core/identity"
 	"charshare/core/jsonx"
@@ -50,12 +51,6 @@ type keepPublishedInput struct {
 	Keep bool   `json:"keep"`
 }
 
-type importCharacterInput struct {
-	Character     *data.Character `json:"character"`
-	KeepPublished bool            `json:"keepPublished"`
-	Replace       bool            `json:"replace"`
-}
-
 type saveCopyInput struct {
 	Character *data.Character `json:"character"`
 	Auto      bool            `json:"auto"`
@@ -65,6 +60,11 @@ type postCommentInput struct {
 	CharacterID string   `json:"characterId"`
 	ReplyTo     data.Ref `json:"replyTo"`
 	Content     string   `json:"content"`
+}
+
+type importBackupInput struct {
+	backup.File
+	Replace []backup.Item `json:"replace"`
 }
 
 type browseInput struct {
@@ -132,9 +132,6 @@ func (c *Core) characterOperations() map[string]operation {
 		"characters.keepPublished": withSocial(c, func(_ context.Context, s *social.Client, in keepPublishedInput) (*ownCharacter, error) {
 			return showOwn(s.KeepPublished(in.ID, in.Keep))
 		}),
-		"characters.import": withSocial(c, func(ctx context.Context, s *social.Client, in importCharacterInput) (data.Restored, error) {
-			return s.ImportCharacter(ctx, in.Character, in.KeepPublished, in.Replace)
-		}),
 		// What relays have, or null.
 		"characters.get": withSocial(c, func(ctx context.Context, s *social.Client, id string) (*data.Character, error) {
 			return s.Character(ctx, id)
@@ -149,9 +146,6 @@ func (c *Core) characterOperations() map[string]operation {
 			return c.data.SaveCharacter(in.Character, in.Auto)
 		}),
 		"saved.remove": withStore(c, func(id string) (nothing, error) { return nothing{}, c.data.RemoveSavedCharacter(id) }),
-		"saved.import": withSocial(c, func(_ context.Context, s *social.Client, character *data.Character) (data.Restored, error) {
-			return s.ImportSavedCharacter(character)
-		}),
 
 		"comments.list": withSocial(c, func(ctx context.Context, s *social.Client, characterID string) ([]*social.Comment, error) {
 			return s.Comments(ctx, characterID)
@@ -171,6 +165,13 @@ func (c *Core) characterOperations() map[string]operation {
 		}),
 		"likes.toggle": withSocial(c, func(ctx context.Context, s *social.Client, target social.LikeTarget) (social.Likes, error) {
 			return s.ToggleLike(ctx, target)
+		}),
+
+		"backup.export": withStore(c, func(categories []backup.Category) (backup.File, error) {
+			return c.backup.Export(categories)
+		}),
+		"backup.import": withSocial(c, func(ctx context.Context, _ *social.Client, in importBackupInput) ([]backup.Summary, error) {
+			return c.backup.Import(ctx, in.File, in.Replace)
 		}),
 
 		// Returns the first page, reporting its characters as they arrive.
@@ -195,7 +196,6 @@ func (c *Core) socialOperations() map[string]operation {
 		"account.update": withSocial(c, func(ctx context.Context, s *social.Client, in identity.ProfileFields) (data.Account, error) {
 			return s.UpdateProfile(ctx, in)
 		}),
-		"account.export": withStore(c, func(_ nothing) (string, error) { return c.data.ExportAccount() }),
 		// Takes a backup file or a bare nsec.
 		"account.import": withStore(c, func(in string) (data.Account, error) { return c.data.ImportAccount(in) }),
 		"account.logOut": withStore(c, func(_ nothing) (data.Account, error) { return c.data.LogOut() }),

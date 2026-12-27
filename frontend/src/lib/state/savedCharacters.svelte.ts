@@ -48,17 +48,6 @@ export function showSaved(character: Character): void {
 	}
 }
 
-/** Restores saved characters from a backup, replacing existing ones. */
-export async function restoreSavedCharacters(characters: Character[]): Promise<('added' | 'updated')[]> {
-	const results: ('added' | 'updated')[] = [];
-	try {
-		for (const character of characters) results.push(await run('saved.import', character));
-	} finally {
-		await reloadSavedCharacters();
-	}
-	return results;
-}
-
 export async function unsaveCharacter(id: CharacterId): Promise<void> {
 	await run('saved.remove', id);
 	const { [id]: _removed, ...rest } = entries;

@@ -374,7 +374,7 @@
 					<li>
 						{m.data_tab_imported_count({
 							category: categoryLabel(summary.category),
-							count: summary.count !== undefined ? ` (${summary.count})` : ''
+							count: ['account', 'preferences'].includes(summary.category) ? '' : ` (${summary.added + summary.updated})`
 						})}
 						{#if summary.skipped}
 							<span class="opacity-70">— {m.data_tab_skipped_unchanged({ skipped: String(summary.skipped) })}</span>

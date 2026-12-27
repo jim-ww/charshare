@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { categoryFilename, bundleFilename, importDataFile, CATEGORY_IDS } from './dataExport';
+import { CATEGORY_IDS, exportData, importDataFile } from './dataExport';
 import { __setChatsForTests, createChat, getChats } from '$lib/state/chats.svelte';
 import { __setPersonasForTests, createPersona, getPersonas } from '$lib/state/personas.svelte';
 import type { Character } from '$lib/types';
 import { run } from '$lib/storage';
+
+const downloadFile = vi.hoisted(() => vi.fn(async (_data: Uint8Array<ArrayBuffer>, _name: string) => {}));
+vi.mock('$lib/export/download', () => ({ downloadFile }));
 
 // The conflict prompt is a singleton UI modal (GlobalConfirmDialog) that
 // state modules await external resolution of — swap it for a controllable
@@ -62,16 +65,17 @@ beforeEach(async () => {
 	confirmDialogWithExtra.mockResolvedValue('confirm');
 });
 
-describe('export filenames', () => {
-	it('prefixes with the app name, category, and today\'s date', () => {
-		const today = new Date().toISOString().slice(0, 10);
-		expect(categoryFilename('preferences')).toBe(`charshare-preferences-${today}.json`);
-		expect(categoryFilename('account')).toBe(`charshare-account-${today}.json`);
-	});
+describe('export', () => {
+	it('makes a backup that can be imported, and reloads what changed', async () => {
+		await createPersona({ name: 'Alice', description: 'x' });
+		await exportData([...CATEGORY_IDS]);
+		const [data, name] = downloadFile.mock.calls[0];
+		expect(name).toMatch(/^charshare-export-.*\.zip$/);
+		await run('storage.delete', 'charshare:personas');
+		__setPersonasForTests({});
 
-	it('names a multi-category bundle as a zip with the app name and date', () => {
-		const today = new Date().toISOString().slice(0, 10);
-		expect(bundleFilename()).toBe(`charshare-export-${today}.zip`);
+		await importDataFile(new File([data], name));
+		expect(getPersonas().map((persona) => persona.name)).toContain('Alice');
 	});
 });
 
@@ -83,7 +87,7 @@ describe('chats import', () => {
 		__setChatsForTests({});
 		const summaries = await importDataFile(file);
 
-		expect(summaries).toEqual([{ category: 'chats', count: 1, added: 1, updated: 0, skipped: 0 }]);
+		expect(summaries).toEqual([{ category: 'chats', added: 1, updated: 0, skipped: 0 }]);
 		const imported = getChats();
 		expect(imported).toHaveLength(1);
 		expect(imported[0].name).toBe(chat.name);
@@ -97,7 +101,7 @@ describe('chats import', () => {
 
 		const summaries = await importDataFile(file);
 
-		expect(summaries).toEqual([{ category: 'chats', count: 0, added: 0, updated: 0, skipped: 1 }]);
+		expect(summaries).toEqual([{ category: 'chats', added: 0, updated: 0, skipped: 1 }]);
 		expect(getChats()).toHaveLength(1);
 	});
 });
@@ -114,7 +118,7 @@ describe('personas import', () => {
 		const summaries = await importDataFile(file);
 
 		expect(summaries).toEqual([
-			{ category: 'personas', count: 1, added: 1, updated: 0, skipped: 0 }
+			{ category: 'personas', added: 1, updated: 0, skipped: 0 }
 		]);
 		const imported = getPersonas();
 		expect(imported).toHaveLength(1);
@@ -132,7 +136,7 @@ describe('personas import', () => {
 		const summaries = await importDataFile(file);
 
 		expect(summaries).toEqual([
-			{ category: 'personas', count: 0, added: 0, updated: 0, skipped: 1 }
+			{ category: 'personas', added: 0, updated: 0, skipped: 1 }
 		]);
 		expect(getPersonas()).toHaveLength(1);
 	});
@@ -157,7 +161,7 @@ describe('personas import', () => {
 
 		expect(confirmDialogWithExtra).toHaveBeenCalledTimes(1);
 		expect(summaries).toEqual([
-			{ category: 'personas', count: 2, added: 0, updated: 2, skipped: 0 }
+			{ category: 'personas', added: 0, updated: 2, skipped: 0 }
 		]);
 		const imported = getPersonas();
 		expect(imported.find((p) => p.id === alice.id)?.description).toBe('original');
@@ -207,7 +211,7 @@ describe('characters import', () => {
 		const summaries = await importDataFile(file);
 
 		expect(summaries).toEqual([
-			{ category: 'characters', count: 1, added: 1, updated: 0, skipped: 0 }
+			{ category: 'characters', added: 1, updated: 0, skipped: 0 }
 		]);
 		expect(isKeepPublished(character.id)).toBe(true);
 	});
@@ -224,7 +228,7 @@ describe('saved characters import', () => {
 		const summaries = await importDataFile(file);
 
 		expect(summaries).toEqual([
-			{ category: 'savedCharacters', count: 1, added: 1, updated: 0, skipped: 0 }
+			{ category: 'savedCharacters', added: 1, updated: 0, skipped: 0 }
 		]);
 		expect(getSavedCharacters()).toEqual([character]);
 	});

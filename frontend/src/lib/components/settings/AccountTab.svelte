@@ -1,6 +1,5 @@
 <script lang="ts">
 	import {
-		exportAccount,
 		getMyProfile,
 		importAccount,
 		isAccountReady,
@@ -10,10 +9,9 @@
 		registerAccount,
 		saveProfile
 	} from '$lib/state/auth.svelte';
-	import { exportFile } from '$lib/export/download';
-	import { categoryFilename } from '$lib/export/dataExport';
+	import { exportData } from '$lib/export/dataExport';
 	import { m } from '$lib/paraglide/messages.js';
-	import { notify } from '$lib/state/notifications.svelte';
+	import { notify, notifyError } from '$lib/state/notifications.svelte';
 	import ConfirmDialog from '../ConfirmDialog.svelte';
 
 	const profileReady = $derived(isAccountReady());
@@ -95,7 +93,7 @@
 	}
 
 	function handleExport() {
-		return exportFile(exportAccount, categoryFilename('account'));
+		return exportData(['account']).catch(notifyError);
 	}
 
 	function handleLogout() {
