@@ -234,6 +234,7 @@ func (u *UI) frame(draw func()) {
 	u.before, u.areas = u.areas, nil
 	u.popups, u.layer, u.again = nil, 0, false
 	u.images.wanted, u.images.animating = nil, false
+	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
 	u.focusOrder, u.focusRects, u.focusLayer, u.tip = nil, nil, 0, ""
 	for _, a := range u.before {

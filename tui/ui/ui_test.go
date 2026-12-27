@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
@@ -359,9 +360,9 @@ func TestImages(t *testing.T) {
 		}
 	}
 	picture := NewPicture(source)
-	popup := false
+	popup, y := false, 0
 	f := newFixture(t, 20, 12, func(u *UI) {
-		u.Image(Rect{0, 0, 8, 4}, picture, true, Color{})
+		u.Image(Rect{0, y, 8, 4}, picture, true, Color{})
 		if popup {
 			u.Popup(Rect{2, 1, 3, 2}, false, func() { u.Fill(Rect{2, 1, 3, 2}, Color{0, 255, 0}) })
 		}
@@ -378,11 +379,28 @@ func TestImages(t *testing.T) {
 		}
 	}
 	f.SixelCell.W, f.SixelCell.H = 8, 16
-	f.Frame(f.draw)
-	wait()
-	if n := len(f.images.shown); n != 1 {
-		t.Fatalf("%d sixels", n)
+	// It's drawn with characters until it has stayed in place for a while.
+	still := func() {
+		t.Helper()
+		f.Frame(f.draw)
+		if text, _, _ := f.screen.Get(4, y+1); text != "▀" || len(f.images.shown) != 0 || !f.images.animating {
+			t.Errorf("moving: got %q, %d sixels, animating %v", text, len(f.images.shown), f.images.animating)
+		}
+		time.Sleep(settleTime)
+		f.Frame(f.draw)
 	}
+	still()
+	wait()
+	if n := len(f.images.shown); n != 1 || f.images.animating {
+		t.Fatalf("%d sixels, animating %v", n, f.images.animating)
+	}
+	y = 3
+	still()
+	if n := len(f.images.shown); n != 1 {
+		t.Fatalf("%d sixels after moving", n)
+	}
+	y = 0
+	still()
 	popup = true
 	f.Frame(f.draw)
 	if text, _, _ := f.screen.Get(7, 0); text != "▀" || len(f.images.shown) != 0 {

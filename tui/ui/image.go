@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/mattn/go-sixel"
@@ -57,7 +58,28 @@ type imageDrawer struct {
 	wanted    []placement // sixels in this frame
 	shown     []placement // sixels on the screen
 	animating bool        // something needs a new frame soon
-	workers   chan struct{}
+	// since is when each picture got to where it is, in this frame and the last.
+	since, sinceBefore map[spot]time.Time
+	workers            chan struct{}
+}
+
+type spot struct {
+	picture       *Picture
+	rect, visible Rect
+}
+
+// settleTime is how long a picture stays in place before it's drawn as a
+// sixel. While it moves, characters are much faster.
+const settleTime = 150 * time.Millisecond
+
+// settled reports whether a picture isn't moving.
+func (d *imageDrawer) settled(p spot) bool {
+	since, known := d.sinceBefore[p]
+	if !known {
+		since = time.Now()
+	}
+	d.since[p] = since
+	return time.Since(since) >= settleTime
 }
 
 // scale draws the visible part of a picture into pixels of the given size.
@@ -103,7 +125,10 @@ func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 	}
 	s := scaling{width: r.W, height: r.H, top: visible.Y - r.Y, rows: visible.H, cover: cover, background: background}
 	// Drawing on the last row can make the terminal scroll.
-	if visible.W == r.W && u.SixelCell.W > 0 && !u.covered(visible) && visible.Y+visible.H < u.height {
+	possible := u.SixelCell.W > 0 && visible.W == r.W && visible.Y+visible.H < u.height
+	if possible && !u.images.settled(spot{p, r, visible}) {
+		u.Animate()
+	} else if possible && !u.covered(visible) {
 		s.sixel = true
 		if out := u.render(p, s); out.sixel != "" {
 			// The text below has a color that nothing else has. So it only
