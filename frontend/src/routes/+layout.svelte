@@ -8,7 +8,6 @@
 	import favicon from '$lib/assets/favicon.svg';
 	import { initPreferences, getPreferences } from '$lib/state/preferences.svelte';
 	import { initAuth } from '$lib/state/auth.svelte';
-	import { initProfile, checkUsernameConflict } from '$lib/state/profile.svelte';
 	import { initCharacters } from '$lib/state/characters.svelte';
 	import { initSavedCharacters } from '$lib/state/savedCharacters.svelte';
 	import { initChats } from '$lib/state/chats.svelte';
@@ -66,7 +65,6 @@
 		await initPreferences();
 		phase = 'ready';
 		initAuth();
-		initProfile().then(() => checkUsernameConflict());
 		initCharacters();
 		initSavedCharacters();
 		initChats();

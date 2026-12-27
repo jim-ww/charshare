@@ -1,22 +1,22 @@
 <script lang="ts">
 	import {
+		exportAccount,
 		getMyProfile,
-		isProfileReady,
+		importAccount,
+		isAccountReady,
+		isAccountRegistered,
 		isProfileSynced,
-		saveProfile,
+		logout,
 		registerAccount,
-		loadProfileForSwitchedAccount
-	} from '$lib/state/profile.svelte';
-	import { getKeyring, isAccountRegistered, setKeyring, logout } from '$lib/state/auth.svelte';
-	import { exportAccountBackup, parseAccountBackup } from '$lib/identity/backup';
+		saveProfile
+	} from '$lib/state/auth.svelte';
 	import { exportFile } from '$lib/export/download';
 	import { categoryFilename } from '$lib/export/dataExport';
-	import { clearProfileForLogout } from '$lib/state/profile.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import { notify } from '$lib/state/notifications.svelte';
 	import ConfirmDialog from '../ConfirmDialog.svelte';
 
-	const profileReady = $derived(isProfileReady());
+	const profileReady = $derived(isAccountReady());
 	const profileSynced = $derived(isProfileSynced());
 	const registered = $derived(isAccountRegistered());
 
@@ -33,7 +33,6 @@
 	let imageUrl = $state('');
 	let saving = $state(false);
 	let saveError = $state<string | null>(null);
-	let loadedFromProfile = false;
 
 	let importError = $state<string | null>(null);
 	let importing = $state(false);
@@ -49,16 +48,13 @@
 	let keyError = $state<string | null>(null);
 	let keyBusy = $state(false);
 
-	// Seed the form from the loaded profile exactly once, so typing doesn't
-	// get clobbered by re-derivation on every profile-state read.
+	// Follow the profile, except while the user is changing it.
 	$effect(() => {
-		if (profileReady && registered && !loadedFromProfile) {
-			const profile = getMyProfile();
-			username = profile?.username ?? '';
-			description = profile?.description ?? '';
-			imageUrl = profile?.image_url ?? '';
-			loadedFromProfile = true;
-		}
+		if (!registered || editingProfile) return;
+		const profile = getMyProfile();
+		username = profile?.username ?? '';
+		description = profile?.description ?? '';
+		imageUrl = profile?.image_url ?? '';
 	});
 
 	async function handleRegister(event: SubmitEvent) {
@@ -67,7 +63,6 @@
 		saveError = null;
 		try {
 			await registerAccount({ username, description, image_url: imageUrl.trim() || undefined });
-			loadedFromProfile = true;
 			notify(m.account_tab_publish_backup_notice(), {
 				kind: 'warning',
 				duration: 0,
@@ -100,9 +95,7 @@
 	}
 
 	function handleExport() {
-		const keyring = getKeyring();
-		if (!keyring) return;
-		return exportFile(() => exportAccountBackup(keyring, getMyProfile()), categoryFilename('account'));
+		return exportFile(exportAccount, categoryFilename('account'));
 	}
 
 	function handleLogout() {
@@ -112,8 +105,6 @@
 	async function confirmLogout() {
 		confirmingLogout = false;
 		await logout();
-		clearProfileForLogout();
-		loadedFromProfile = false;
 		username = '';
 		description = '';
 		imageUrl = '';
@@ -131,10 +122,7 @@
 		importing = true;
 		try {
 			const text = await file.text();
-			const backup = await parseAccountBackup(text);
-			await setKeyring(backup.keyring);
-			loadedFromProfile = false;
-			await loadProfileForSwitchedAccount(backup.profileFields);
+			await importAccount(text);
 			imported = true;
 		} catch (err) {
 			importError = m.error_generic({
@@ -151,10 +139,7 @@
 		keyError = null;
 		keyBusy = true;
 		try {
-			const backup = await parseAccountBackup(keyInput);
-			await setKeyring(backup.keyring);
-			loadedFromProfile = false;
-			await loadProfileForSwitchedAccount(backup.profileFields);
+			await importAccount(keyInput);
 			keyInput = '';
 		} catch (err) {
 			keyError = m.error_generic({

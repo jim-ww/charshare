@@ -20,7 +20,7 @@
 	import { resolveCharacter, ensureCharacterLoaded } from '$lib/state/characterCache.svelte';
 	import { isCharactersReady } from '$lib/state/characters.svelte';
 	import { getPersona, personaDisplayName, getSelectedPersonaId } from '$lib/state/personas.svelte';
-	import { getMyProfile } from '$lib/state/profile.svelte';
+	import { getMyProfile } from '$lib/state/auth.svelte';
 	import { exportFile, safeFilename } from '$lib/export/download';
 	import { buildShareUrl, buildSharedChatData } from '$lib/share/chatShare';
 	import { notify } from '$lib/state/notifications.svelte';

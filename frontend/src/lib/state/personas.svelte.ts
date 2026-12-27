@@ -4,7 +4,7 @@ import { run, save } from '$lib/storage';
 import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
 import type { ImportConflictState } from '$lib/export/importConflict';
 import { m } from '$lib/paraglide/messages.js';
-import { getMyProfile } from './profile.svelte';
+import { getMyProfile } from './auth.svelte';
 import { getPreferences, updatePreferences } from './preferences.svelte';
 
 /** Personas are local-only, never published. The Go core owns them (see

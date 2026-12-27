@@ -4,8 +4,8 @@
 		getPreferences,
 		updatePreferences,
 	} from "$lib/state/preferences.svelte";
-	import { getCurrentUser, getKeyring, isAccountRegistered } from "$lib/state/auth.svelte";
-	import { getRelayList, publishRelayList } from "$lib/nostr/relayList";
+	import { isAccountRegistered } from "$lib/state/auth.svelte";
+	import { runAlongside } from "$lib/storage";
 	import { isWailsDesktop, reloadWindow } from "$lib/wails";
 	import { m } from '$lib/paraglide/messages.js';
 
@@ -28,7 +28,7 @@
 	let saveTimeout: ReturnType<typeof setTimeout> | undefined;
 
 	// The active relay set is only read at app startup (see
-	// +layout.svelte:initCharacters/initChats/initProfile) — a saved change
+	// +layout.svelte:initCharacters/initChats) — a saved change
 	// here has no effect on the already-running session until the page
 	// reloads, so offer that reload directly instead of leaving the user to
 	// notice the hint below and go do it themselves.
@@ -60,34 +60,25 @@
 	let ownRelaysSaved = $state(false);
 	let ownRelaysError = $state<string | null>(null);
 
+	let ownRelaysLoaded = $state(false);
+
 	onMount(async () => {
-		const pubkey = getCurrentUser();
-		if (!pubkey) {
-			ownRelaysLoading = false;
-			return;
-		}
+		if (!isAccountRegistered()) return;
 		try {
-			const list = await getRelayList(pubkey);
-			ownRelaysText = Array.from(new Set([...list.read, ...list.write])).join("\n");
+			ownRelaysText = (await runAlongside<string[]>("relays.list", null)).join("\n");
+			ownRelaysLoaded = true;
+		} catch (err) {
+			ownRelaysError = err instanceof Error ? err.message : String(err);
 		} finally {
 			ownRelaysLoading = false;
 		}
 	});
 
 	async function handleSaveOwnRelays() {
-		const keyring = getKeyring();
-		if (!keyring) return;
-		const relays = ownRelaysText
-			.split("\n")
-			.map((r) => r.trim())
-			.filter(Boolean);
 		ownRelaysSaving = true;
 		ownRelaysError = null;
 		try {
-			await publishRelayList(
-				relays.map((url) => ({ url, read: true, write: true })),
-				keyring,
-			);
+			await runAlongside("relays.publish", ownRelaysText.split("\n"));
 			ownRelaysSaved = true;
 			setTimeout(() => (ownRelaysSaved = false), 2000);
 		} catch (err) {
@@ -143,6 +134,7 @@
 		{:else}
 			<textarea
 				class="textarea textarea-bordered flex-1 resize-none"
+				disabled={!ownRelaysLoaded}
 				bind:value={ownRelaysText}
 			></textarea>
 			<p class="text-sm opacity-70">
@@ -152,7 +144,7 @@
 				<button
 					class="btn btn-sm btn-primary self-start"
 					type="button"
-					disabled={ownRelaysSaving}
+					disabled={ownRelaysSaving || !ownRelaysLoaded}
 					onclick={handleSaveOwnRelays}>{m.network_tab_save()}</button
 				>
 				{#if ownRelaysSaved}

@@ -5,7 +5,7 @@ import { __setPoolForTests } from './pool';
 import { createFakePool } from './testUtils';
 import { deleteCharacter, forkCharacter, publishCharacter, publishLocalCharacter } from './characters';
 import { browseByTag, browseNetworkPage, browseByName, browseByAuthor, browseForksOf } from './browse';
-import { publishProfile } from './profile';
+import { claimUsername } from './usernames';
 import { __setPreferencesForTests } from '$lib/state/preferences.svelte';
 
 async function browseNetwork() {
@@ -225,7 +225,7 @@ describe('browseByAuthor', () => {
 		const keyring = generateKeyring();
 		__setKeyringForTests(keyring);
 		const username = `author-${crypto.randomUUID().slice(0, 8)}`;
-		await publishProfile({ username, description: '' });
+		await claimUsername(username, keyring);
 		const created = await publishCharacter({ ...baseFields, name: 'ByUsername', tags: [] });
 
 		const results = await browseByAuthor(username);

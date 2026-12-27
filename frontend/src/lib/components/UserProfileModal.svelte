@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { pushState } from "$app/navigation";
 	import type { PubKey, User } from "$lib/types";
-	import { getProfile } from "$lib/nostr/profile";
+	import { getProfile } from "$lib/profiles";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
 	import {
 		followAuthor,
@@ -76,12 +76,14 @@
 		profile = null;
 		notFound = false;
 		loading = true;
-		getProfile(key).then((result) => {
-			if (key !== pubkey) return;
-			loading = false;
-			if (result.ok) profile = result.doc;
-			else notFound = true;
-		});
+		getProfile(key)
+			.catch(() => null)
+			.then((result) => {
+				if (key !== pubkey) return;
+				loading = false;
+				profile = result;
+				notFound = result === null;
+			});
 	});
 </script>
 

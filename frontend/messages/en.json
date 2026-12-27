@@ -541,6 +541,8 @@
 	"account_tab_edit_profile": "Edit",
 	"account_tab_cancel": "Cancel",
 	"account_tab_create_heading": "Create an account",
+	"account_renamed": "Someone else had already claimed your username \"@{from}\", so it was changed to \"@{to}\". You can pick another one in Account settings.",
+	"account_renamed_action": "Open Account settings",
 	"account_tab_username_label": "Username",
 	"account_tab_description_label": "Description",
 	"account_tab_image_url_label": "Image URL",

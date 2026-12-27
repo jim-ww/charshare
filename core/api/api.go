@@ -12,7 +12,6 @@ import (
 	"charshare/core/ai"
 	"charshare/core/card"
 	"charshare/core/data"
-	"charshare/core/identity"
 	"charshare/core/jsonx"
 	"charshare/core/network"
 	"charshare/core/nostr"
@@ -28,11 +27,6 @@ type operation func(ctx context.Context, input []byte, emit func(event []byte)) 
 type embedCardInput struct {
 	Image []byte     `json:"image"`
 	Card  card.Draft `json:"card"`
-}
-
-type exportBackupInput struct {
-	Keyring identity.Keyring        `json:"keyring"`
-	Profile *identity.ProfileFields `json:"profile"`
 }
 
 type nothing struct{}
@@ -71,12 +65,8 @@ func New(platform Platform) *Core {
 		"card.embedPNG": wrap(func(in embedCardInput) ([]byte, error) {
 			return card.EmbedPNG(in.Image, in.Card)
 		}),
-		"identity.exportBackup": wrap(func(in exportBackupInput) (string, error) {
-			return identity.ExportBackup(in.Keyring, in.Profile)
-		}),
-		"identity.parseBackup": wrap(identity.ParseBackup),
-		"share.encode":         wrap(share.Encode),
-		"share.decode":         wrap(share.Decode),
+		"share.encode": wrap(share.Encode),
+		"share.decode": wrap(share.Decode),
 	}
 	maps.Copy(c.operations, c.storageOperations())
 	maps.Copy(c.operations, c.dataOperations())

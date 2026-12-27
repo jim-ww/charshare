@@ -1,13 +1,10 @@
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
-import { getKeyring, setKeyring } from '$lib/state/auth.svelte';
-import { exportAccountBackup, parseAccountBackup } from '$lib/identity/backup';
-import { loadProfileForSwitchedAccount } from '$lib/state/profile.svelte';
+import { exportAccount, getCurrentUser, getMyProfile, importAccount } from '$lib/state/auth.svelte';
 import { getMyCharacters, isKeepPublished, restoreCharacter, setCharacterKeepPublished } from '$lib/state/characters.svelte';
 import { getSavedCharacters, restoreSavedCharacter } from '$lib/state/savedCharacters.svelte';
 import { getPersonas, restorePersona } from '$lib/state/personas.svelte';
 import { getChats, restoreChat } from '$lib/state/chats.svelte';
 import { getPreferences, importPreferences } from '$lib/state/preferences.svelte';
-import { getMyProfile } from '$lib/state/profile.svelte';
 import { downloadFile } from '$lib/export/download';
 import type { Character, Chat, Persona } from '$lib/types';
 import { createImportConflictState, type ImportConflictState } from '$lib/export/importConflict';
@@ -80,12 +77,7 @@ export function bundleFilename(): string {
 async function buildCategory(category: DataCategory): Promise<{ filename: string; json: string } | null> {
 	switch (category) {
 		case 'account': {
-			const keyring = getKeyring();
-			if (!keyring) return null;
-			return {
-				filename: categoryFilename(category),
-				json: await exportAccountBackup(keyring, getMyProfile())
-			};
+			return { filename: categoryFilename(category), json: await exportAccount() };
 		}
 		case 'characters':
 			return {
@@ -197,12 +189,6 @@ function detectCategory(filename: string, parsed: unknown): DataCategory | null 
 	return null;
 }
 
-async function importAccountFile(json: string): Promise<void> {
-	const backup = await parseAccountBackup(json);
-	await setKeyring(backup.keyring);
-	await loadProfileForSwitchedAccount(backup.profileFields);
-}
-
 /** Restores a full "characters" backup, preserving each character's original
  *  id — re-restoring the same backup merges by id (see restoreCharacter)
  *  instead of piling up duplicates like the single-item share/import flow.
@@ -216,7 +202,7 @@ async function importAccountFile(json: string): Promise<void> {
 async function importCharactersFile(json: string, conflict: ImportConflictState): Promise<ImportSummary> {
 	const parsed: unknown = JSON.parse(json);
 	if (!Array.isArray(parsed)) throw new Error(m.data_export_error_not_valid_characters());
-	const myPubkey = getKeyring()?.publicKey;
+	const myPubkey = getCurrentUser();
 	const results: ('added' | 'updated' | 'skipped')[] = [];
 	for (const item of parsed as (Character & { keep_published?: boolean })[]) {
 		if (item.author !== myPubkey) {
@@ -282,7 +268,7 @@ async function importOne(filename: string, json: string, conflict: ImportConflic
 	if (!category) throw new Error(m.data_export_error_unknown_category({ filename }));
 	switch (category) {
 		case 'account':
-			await importAccountFile(json);
+			await importAccount(json);
 			return { category };
 		case 'characters':
 			return importCharactersFile(json, conflict);

@@ -1,105 +1,114 @@
-import type { Keyring, PubKey } from '$lib/types';
-import { generateKeyring } from '$lib/nostr/keys';
-import { loadKeyring, saveKeyring, loadRegistered, saveRegistered } from '$lib/db/keyring';
+import { browser } from '$app/environment';
+import { callCore } from '$lib/core';
+import type { Keyring, PubKey, User } from '$lib/types';
+import { run, runAlongside } from '$lib/storage';
+import { notify } from '$lib/state/notifications.svelte';
+import { openSettings } from '$lib/state/settingsModal.svelte';
+import { m } from '$lib/paraglide/messages.js';
 
-let keyring = $state<Keyring | null>(null);
-let ready = $state(false);
-let registered = $state(false);
+/** The user's identity and profile. The Go core owns them (see
+ *  core/data/account.go and core/social/profile.go); this is a copy for the UI
+ *  to show. */
+interface Account {
+	keyring: Keyring;
+	/** Whether the user has published a profile, as opposed to a guest, whose
+	 *  identity is only used on this device. */
+	registered: boolean;
+	/** As last seen. */
+	profile: User | null;
+}
+
+export interface ProfileFields {
+	username: string;
+	description: string;
+	image_url?: string;
+}
+
+let account = $state<Account | null>(null);
+/** Whether a relay has confirmed the profile. */
+let synced = $state(false);
 let initPromise: Promise<void> | null = null;
+let following: AbortController | null = null;
 
-export function getCurrentUser(): PubKey | null {
-	return keyring?.publicKey ?? null;
-}
+export const getCurrentUser = (): PubKey | null => account?.keyring.publicKey ?? null;
+export const getKeyring = (): Keyring | null => account?.keyring ?? null;
+export const getMyProfile = (): User | null => account?.profile ?? null;
+export const isAccountReady = (): boolean => account !== null;
+export const isAccountRegistered = (): boolean => account?.registered ?? false;
+export const isProfileSynced = (): boolean => synced;
 
-export function getKeyring(): Keyring | null {
-	return keyring;
-}
-
-export function isAuthReady(): boolean {
-	return ready;
-}
-
-/** Whether this browser has an account registered with the network (a
- *  published profile), as opposed to a guest who only has a local identity
- *  used for signing local-only content. Actions that write to the network —
- *  publishing characters, comments — require this. */
-export function isAccountRegistered(): boolean {
-	return registered;
-}
-
-/** Marks this browser as having a registered account and persists it. Call
- *  after successfully publishing an initial profile (see
- *  state/profile.svelte.ts:registerAccount). */
-export async function markRegistered(): Promise<void> {
-	registered = true;
-	await saveRegistered(true);
-}
-
-/** Throws unless this browser has a registered account — guard for any
- *  network-write action (publishing characters/comments). */
+/** Throws for guests, who can't publish anything. */
 export function requireAccount(): void {
-	if (!registered) throw new Error('Create an account to do this.');
+	if (!isAccountRegistered()) throw new Error('Create an account to do this.');
 }
 
-/** Switches this browser to a different account (see identity/backup.ts) —
- *  persists it as the new local identity, replacing whatever was here.
- *  Resets the registered flag; callers restoring a backup of an already-
- *  registered account should call markRegistered() afterward. */
-export async function setKeyring(next: Keyring): Promise<void> {
-	await saveKeyring(next);
-	keyring = next;
-	registered = false;
-	await saveRegistered(false);
-	ready = true;
-}
-
-/** Logs out of the current account by replacing this browser's identity with
- *  a freshly generated one, as a guest. There is no key recovery, so callers
- *  must have already warned the user to back up their account first (see
- *  spec: no key recovery — this is the only copy). */
-export async function logout(): Promise<void> {
-	const generated = generateKeyring();
-	await saveKeyring(generated);
-	keyring = generated;
-	registered = false;
-	await saveRegistered(false);
-}
-
-/** Test-only escape hatch: sets the keyring directly, bypassing IndexedDB
- *  (unavailable under plain Node/vitest). Also marks the account registered,
- *  since most tests exercising a keyring are exercising publish/write paths
- *  that now require it. */
-export function __setKeyringForTests(k: Keyring | null): void {
-	keyring = k;
-	ready = k !== null;
-	registered = k !== null;
-}
-
-/** Test-only escape hatch: flips the registered flag without touching
- *  IndexedDB, so tests can simulate a guest (has a keyring, no account). */
-export function __setRegisteredForTests(value: boolean): void {
-	registered = value;
-}
-
-/** Loads the identity from IndexedDB, or generates and persists a new one on
- *  first run (see spec: no key recovery — this is the only copy). Generating
- *  a keypair is purely local (needed to sign local-only drafts/personas) and
- *  never touches the network — only registering an account does. Safe to
- *  call multiple times; the underlying load/generate only happens once. */
+/** Creates an identity on first use, without telling anyone about it. */
 export function initAuth(): Promise<void> {
-	if (!initPromise) {
-		initPromise = (async () => {
-			const existing = await loadKeyring();
-			if (existing) {
-				keyring = existing;
-			} else {
-				const generated = generateKeyring();
-				await saveKeyring(generated);
-				keyring = generated;
-			}
-			registered = (await loadRegistered()) ?? false;
-			ready = true;
-		})();
-	}
+	initPromise ??= run<Account>('account.load').then(show);
 	return initPromise;
+}
+
+function show(next: Account): void {
+	account = next;
+	synced = false;
+	following?.abort();
+	following = null;
+	if (browser && next.registered) void follow();
+}
+
+/** Keeps the profile up to date with changes from other devices. */
+async function follow(): Promise<void> {
+	const controller = new AbortController();
+	following = controller;
+	const onEvent = ({ profile, renamedFrom }: { profile: User; renamedFrom?: string }) => {
+		if (controller.signal.aborted || !account) return;
+		account = { ...account, profile };
+		synced = true;
+		if (renamedFrom) {
+			notify(m.account_renamed({ from: renamedFrom, to: profile.username }), {
+				kind: 'warning',
+				duration: 0,
+				action: { label: m.account_renamed_action(), onClick: () => openSettings('account') }
+			});
+		}
+	};
+	try {
+		await callCore('account.follow', null, { signal: controller.signal, onEvent });
+	} catch (error) {
+		if (!controller.signal.aborted) console.warn('Could not follow the own profile:', error);
+	}
+}
+
+/** Publishes the first profile, making the guest an account. */
+export async function registerAccount(fields: ProfileFields): Promise<void> {
+	show(await runAlongside<Account>('account.register', fields));
+	synced = true;
+}
+
+export async function saveProfile(fields: ProfileFields): Promise<void> {
+	account = await runAlongside<Account>('account.update', fields);
+	synced = true;
+}
+
+/** A backup file with the key as a standard `nsec`. */
+export const exportAccount = (): Promise<string> => run('account.export');
+
+/** Replaces the identity with one from a backup file or a bare `nsec`. */
+export async function importAccount(backup: string): Promise<void> {
+	show(await run<Account>('account.import', backup));
+}
+
+/** Replaces the identity with a new guest one. The old one is gone unless the
+ *  user has a backup. */
+export async function logout(): Promise<void> {
+	show(await run<Account>('account.logOut'));
+}
+
+/** For tests of code that signs by itself. */
+export function __setKeyringForTests(keyring: Keyring | null): void {
+	account = keyring && { keyring, registered: true, profile: null };
+}
+
+export function __setRegisteredForTests(registered: boolean): void {
+	if (account) account = { ...account, registered };
 }

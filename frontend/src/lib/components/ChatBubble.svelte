@@ -14,8 +14,7 @@
 	import { continueMessage, editUserMessage, regenerateMessage } from '$lib/ai/chat';
 	import { getEditingMessageId, requestStartEdit, stopEditing } from '$lib/state/chatEditing.svelte';
 	import { setChatGenerationError } from '$lib/state/chatGenerationError.svelte';
-	import { getMyProfile } from '$lib/state/profile.svelte';
-	import { getCurrentUser, isAccountRegistered } from '$lib/state/auth.svelte';
+	import { getCurrentUser, getMyProfile, isAccountRegistered } from '$lib/state/auth.svelte';
 	import { getPersona, personaDisplayName } from '$lib/state/personas.svelte';
 	import { getPreferences, updatePreferences } from '$lib/state/preferences.svelte';
 	import {

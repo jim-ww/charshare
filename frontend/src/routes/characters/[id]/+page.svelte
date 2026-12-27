@@ -72,7 +72,7 @@
 		loadLikeState,
 		toggleLike,
 	} from "$lib/state/reactions.svelte";
-	import { getProfile } from "$lib/nostr/profile";
+	import { getProfile } from "$lib/profiles";
 	import CharacterImageViewer from "$lib/components/CharacterImageViewer.svelte";
 	import PersonaSelectorButton from "$lib/components/PersonaSelectorButton.svelte";
 	import UserProfileModal from "$lib/components/UserProfileModal.svelte";
@@ -232,13 +232,12 @@
 		for (const author of authors) {
 			if (author in authorNames) continue;
 			authorNames = { ...authorNames, [author]: "" };
-			getProfile(author).then((result) => {
-				if (result.ok)
-					authorNames = {
-						...authorNames,
-						[author]: result.doc.username,
-					};
-			});
+			getProfile(author).then(
+				(profile) => {
+					if (profile) authorNames = { ...authorNames, [author]: profile.username };
+				},
+				() => {},
+			);
 		}
 	});
 

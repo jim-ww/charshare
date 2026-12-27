@@ -5,8 +5,8 @@
 	import {
 		getCurrentUser,
 		isAccountRegistered,
+		getMyProfile,
 	} from "$lib/state/auth.svelte";
-	import { getMyProfile } from "$lib/state/profile.svelte";
 	import { openSettings } from "$lib/state/settingsModal.svelte";
 	import {
 		getSearchQuery,
