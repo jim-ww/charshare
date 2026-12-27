@@ -18,7 +18,8 @@ const (
 	maxRetry       = time.Minute
 )
 
-var errNoRelays = errors.New("no usable relays")
+// ErrNoRelays means that the user has removed all relays, to stay offline.
+var ErrNoRelays = errors.New("No relays are configured. Add one in Settings → Network.")
 
 // Pool talks to many relays, keeping one connection to each.
 type Pool struct {
@@ -83,17 +84,18 @@ func (p *Pool) lookup(urls []string) []*relay {
 // Query passes every stored event matching filter to event, one at a time and
 // without duplicates, as they arrive. event must not wait for other relay
 // traffic. It fails only if no relay answered, so
-// that "nothing found" and "network down" can be told apart.
-func (p *Pool) Query(ctx context.Context, urls []string, filter Filter, event func(Event)) error {
+// that "nothing found" and "network down" can be told apart. If just some
+// didn't answer, missing says why.
+func (p *Pool) Query(ctx context.Context, urls []string, filter Filter, event func(Event)) (missing []error, err error) {
 	if err := p.allowRead(); err != nil {
-		return err
+		return nil, err
 	}
 	if filter.Impossible() {
-		return nil
+		return nil, nil
 	}
 	relays := p.lookup(urls)
 	if len(relays) == 0 {
-		return errNoRelays
+		return nil, ErrNoRelays
 	}
 	// Skip relays known to be down, unless that leaves none.
 	force := true
@@ -114,16 +116,15 @@ func (p *Pool) Query(ctx context.Context, urls []string, filter Filter, event fu
 			results <- err
 		}()
 	}
-	var failures []error
 	for range relays {
 		if err := <-results; err != nil {
-			failures = append(failures, err)
+			missing = append(missing, err)
 		}
 	}
-	if len(failures) == len(relays) && d.count() == 0 {
-		return errors.Join(failures...)
+	if len(missing) == len(relays) && d.count() == 0 {
+		return nil, errors.Join(missing...)
 	}
-	return nil
+	return missing, nil
 }
 
 // withLink runs f on the relay's connection. If that turns out to have died
@@ -174,7 +175,7 @@ func (p *Pool) Subscribe(ctx context.Context, urls []string, filter Filter, even
 	}
 	relays := p.lookup(urls)
 	if len(relays) == 0 {
-		return errNoRelays
+		return ErrNoRelays
 	}
 	d := &delivery{event: event, seen: map[string]bool{}}
 	defer d.stop()
@@ -248,7 +249,7 @@ func (p *Pool) Publish(ctx context.Context, urls []string, e Event) error {
 	}
 	relays := p.lookup(urls)
 	if len(relays) == 0 {
-		return errNoRelays
+		return ErrNoRelays
 	}
 	results := make(chan error, len(relays))
 	for _, r := range relays {

@@ -120,7 +120,7 @@ func serving(events ...Event) *fakeRelay {
 func query(t *testing.T, p *Pool, urls ...string) ([]string, error) {
 	t.Helper()
 	var got []string
-	err := p.Query(t.Context(), urls, notes, func(e Event) { got = append(got, e.Content) })
+	_, err := p.Query(t.Context(), urls, notes, func(e Event) { got = append(got, e.Content) })
 	return got, err
 }
 
@@ -204,7 +204,7 @@ func TestFailuresAreToldApartFromNoResults(t *testing.T) {
 		if strings.Contains(closing.log(), "CLOSE") {
 			t.Error("sent CLOSE for a subscription the relay ended")
 		}
-		if _, err := query(t, p, "https://web", "nonsense"); err != errNoRelays {
+		if _, err := query(t, p, "https://web", "nonsense"); err != ErrNoRelays {
 			t.Errorf("no valid relays: %v", err)
 		}
 	})
