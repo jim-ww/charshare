@@ -199,6 +199,7 @@ func TestRestoreProfile(t *testing.T) {
 	t.Run("event", func(t *testing.T) {
 		f := newFixture(t)
 		must(f.UpdateProfile(t.Context(), fields("jo")))
+		waitFor(t, func() bool { return f.newest(relayA, profileKind, "") != nil })
 		original := f.newest(relayA, profileKind, "")
 		f.now = f.now.Add(time.Hour)
 		f.setRelays(relayC)

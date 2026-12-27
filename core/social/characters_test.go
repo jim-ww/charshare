@@ -55,6 +55,8 @@ func TestPublishCharacter(t *testing.T) {
 	if !own.Published || !*own.KeepPublished || c.Version != 1 || c.Author != f.account.PublicKey || c.CreatedAt != 1_000_000 {
 		t.Errorf("got %+v", c)
 	}
+	// Publishing only waits for the first relay.
+	waitFor(t, func() bool { return f.character(relayA, own.ID) != nil })
 	event := f.character(relayA, own.ID)
 	_, name := data.SplitCharacterID(own.ID)
 	want := fmt.Sprintf("[[d %s] [n aria] [n s] [n übung] [n 2] [t Fantasy] [t elf] [published_at 1000] [content-warning nsfw]]", name)
@@ -228,7 +230,7 @@ func TestSyncCharacters(t *testing.T) {
 		f := newFixture(t)
 		own := must(f.SaveCharacter(t.Context(), draft("Aria"), false))
 		gone := signed(1, nostr.Template{Kind: deletionKind, CreatedAt: 2000, Tags: []nostr.Tag{{"a", characterAddress(own.ID)}}})
-		waitFor(t, func() bool { return f.character(relayB, own.ID) != nil })
+		waitFor(t, func() bool { return f.character(relayA, own.ID) != nil && f.character(relayB, own.ID) != nil })
 		f.relays[relayA].Store(gone)
 		f.relays[relayB].Store(gone)
 		before := len(f.relays[relayA].Received())
