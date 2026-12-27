@@ -37,12 +37,8 @@ type Core struct {
 	operations map[string]operation
 	platform   Platform
 
-	mu     sync.Mutex
-	vault  *vault.Vault // nil until opened
-	data   *data.Data
-	ai     *ai.AI
-	social *social.Client
-	backup *backup.Backup
+	mu        sync.Mutex
+	*Services // nil until opened
 
 	runningMu sync.Mutex
 	running   map[string]context.CancelFunc
@@ -59,6 +55,41 @@ type Platform struct {
 	Network   *network.Policy
 }
 
+// Services are the parts of the core, for frontends that are written in Go.
+type Services struct {
+	Vault  *vault.Vault
+	Data   *data.Data
+	AI     *ai.AI
+	Social *social.Client
+	Backup *backup.Backup
+}
+
+func Open(platform Platform) (*Services, error) {
+	s, err := platform.OpenStore()
+	if err != nil {
+		return nil, err
+	}
+	v, err := vault.Open(s, platform.KDF)
+	if err != nil {
+		if closer, ok := s.(io.Closer); ok {
+			closer.Close()
+		}
+		return nil, err
+	}
+	d := data.New(v)
+	policy := platform.Network
+	pool := nostr.NewPool(platform.DialRelay,
+		func() error { return policy.Allow(network.Read) },
+		func() error { return policy.Allow(network.Publish) })
+	policy.OnChange(pool.Disconnect)
+	client := social.New(d, pool)
+	return &Services{
+		Vault: v, Data: d, Social: client,
+		AI:     &ai.AI{Data: d, Fetch: platform.FetchAI},
+		Backup: &backup.Backup{Data: d, Social: client},
+	}, nil
+}
+
 func New(platform Platform) *Core {
 	c := &Core{platform: platform, running: map[string]context.CancelFunc{}}
 	c.operations = map[string]operation{
@@ -66,6 +97,11 @@ func New(platform Platform) *Core {
 		"card.parsePNG":  wrap(card.ParsePNG),
 		"card.embedPNG": wrap(func(in embedCardInput) ([]byte, error) {
 			return card.EmbedPNG(in.Image, in.Card)
+		}),
+		// Takes any file that a character can be imported from.
+		"card.parseFile": wrap(backup.ParseCharacter),
+		"card.parseSiteChat": wrap(func(body string) (card.SiteChat, error) {
+			return card.ParseSiteChat([]byte(body))
 		}),
 		"share.encode": wrap(share.Encode),
 		"share.decode": wrap(share.Decode),
@@ -118,29 +154,14 @@ func (c *Core) Cancel(id string) bool {
 func (c *Core) open() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.vault != nil {
+	if c.Services != nil {
 		return nil
 	}
-	s, err := c.platform.OpenStore()
+	services, err := Open(c.platform)
 	if err != nil {
 		return err
 	}
-	v, err := vault.Open(s, c.platform.KDF)
-	if err != nil {
-		if closer, ok := s.(io.Closer); ok {
-			closer.Close()
-		}
-		return err
-	}
-	c.vault, c.data = v, data.New(v)
-	c.ai = &ai.AI{Data: c.data, Fetch: c.platform.FetchAI}
-	policy := c.platform.Network
-	pool := nostr.NewPool(c.platform.DialRelay,
-		func() error { return policy.Allow(network.Read) },
-		func() error { return policy.Allow(network.Publish) })
-	policy.OnChange(pool.Disconnect)
-	c.social = social.New(c.data, pool)
-	c.backup = &backup.Backup{Data: c.data, Social: c.social}
+	c.Services = services
 	return nil
 }
 

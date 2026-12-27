@@ -49,32 +49,32 @@ func (c *Core) streamReply(f func(context.Context, replyInput, func(ai.Event)) e
 func (c *Core) aiOperations() map[string]operation {
 	return map[string]operation{
 		"ai.send": c.streamReply(func(ctx context.Context, in replyInput, emit func(ai.Event)) error {
-			return c.ai.Send(ctx, in.ChatID, in.Character, in.Content, emit)
+			return c.AI.Send(ctx, in.ChatID, in.Character, in.Content, emit)
 		}),
 		"ai.continue": c.streamReply(func(ctx context.Context, in replyInput, emit func(ai.Event)) error {
-			return c.ai.Continue(ctx, in.ChatID, in.Character, emit)
+			return c.AI.Continue(ctx, in.ChatID, in.Character, emit)
 		}),
 		"ai.regenerate": c.streamReply(func(ctx context.Context, in replyInput, emit func(ai.Event)) error {
-			return c.ai.Regenerate(ctx, in.ChatID, in.MessageID, in.Character, emit)
+			return c.AI.Regenerate(ctx, in.ChatID, in.MessageID, in.Character, emit)
 		}),
 		"ai.resend": c.streamReply(func(ctx context.Context, in replyInput, emit func(ai.Event)) error {
-			return c.ai.Resend(ctx, in.ChatID, in.MessageID, in.Content, in.Character, emit)
+			return c.AI.Resend(ctx, in.ChatID, in.MessageID, in.Content, in.Character, emit)
 		}),
 		"ai.extend": c.streamReply(func(ctx context.Context, in replyInput, emit func(ai.Event)) error {
-			return c.ai.Extend(ctx, in.ChatID, in.MessageID, in.Character, emit)
+			return c.AI.Extend(ctx, in.ChatID, in.MessageID, in.Character, emit)
 		}),
 		"ai.draft": withAI(c, func(ctx context.Context, in replyInput) (string, error) {
-			return c.ai.Draft(ctx, in.ChatID, in.Character)
+			return c.AI.Draft(ctx, in.ChatID, in.Character)
 		}),
 		"ai.field": withAI(c, func(ctx context.Context, in fieldInput) (string, error) {
-			return c.ai.Field(ctx, in.Field, in.Card, in.Instructions)
+			return c.AI.Field(ctx, in.Field, in.Card, in.Instructions)
 		}),
 		"ai.chatTokens": withStore(c, func(in replyInput) (int, error) {
-			chat, err := c.data.Chat(in.ChatID)
+			chat, err := c.Data.Chat(in.ChatID)
 			if err != nil {
 				return 0, err
 			}
-			return c.ai.ChatTokens(chat, in.Character), nil
+			return c.AI.ChatTokens(chat, in.Character), nil
 		}),
 		"tokens.count": wrap(func(texts []string) ([]int, error) {
 			counts := make([]int, len(texts))

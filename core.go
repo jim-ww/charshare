@@ -3,29 +3,13 @@ package main
 import (
 	"sync"
 
-	"charshare/core/ai"
 	"charshare/core/api"
 	"charshare/core/network"
-	"charshare/core/nostr"
-	"charshare/core/store"
-	"charshare/core/vault"
+	"charshare/native"
 )
 
 func newCore() *api.Core {
-	policy := network.NewPolicy(network.Settings{Mode: network.Full})
-	return api.New(api.Platform{
-		OpenStore: func() (store.Store, error) {
-			dir, err := store.DefaultDir()
-			if err != nil {
-				return nil, err
-			}
-			return store.OpenFile(dir)
-		},
-		KDF:       vault.NativeKDF,
-		FetchAI:   ai.HTTPFetch(policy.Client(network.AI)),
-		DialRelay: nostr.NativeDial(policy.Client(network.Read)),
-		Network:   policy,
-	})
+	return api.New(native.Platform(network.NewPolicy(network.Settings{Mode: network.Full})))
 }
 
 // coreEvent tells the frontend that a CoreCall, whose ID it carries, has

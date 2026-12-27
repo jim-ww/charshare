@@ -38,11 +38,13 @@ export function CoreEvents(id: string): $CancellablePromise<string[]> {
 }
 
 /**
- * IsProxyImportServerRunning reports whether the local import server is
- * currently listening.
+ * ProxyImportRequests returns the JSON of the requests that have come since
+ * the last time.
  */
-export function IsProxyImportServerRunning(): $CancellablePromise<boolean> {
-    return $Call.ByID(4024094468);
+export function ProxyImportRequests(): $CancellablePromise<string[]> {
+    return $Call.ByID(2092381036).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -56,47 +58,29 @@ export function SaveFile(filename: string, base64Data: string): $CancellableProm
     return $Call.ByID(1396636678, filename, base64Data);
 }
 
-/**
- * SecretServiceDelete removes any stored passphrase (e.g. when the user
- * disables encryption or turns off "remember on this device"). Returns an
- * error message on failure, or "" on success — including when nothing was
- * stored to begin with.
- */
 export function SecretServiceDelete(): $CancellablePromise<string> {
     return $Call.ByID(682201587);
 }
 
 /**
- * SecretServiceGet retrieves a previously-stored passphrase. Returns ("",
- * "") if nothing has been stored yet — that's an expected, non-error case
- * (e.g. first launch, or the user never opted into remembering it) — and
- * ("", errorMessage) for any other failure.
+ * SecretServiceGet returns two empty strings if nothing is saved.
  */
 export function SecretServiceGet(): $CancellablePromise<[string, string]> {
     return $Call.ByID(923299412);
 }
 
-/**
- * SecretServiceSet stores the passphrase in the OS credential store,
- * overwriting any previously-stored value. Returns an error message on
- * failure, or "" on success.
- */
 export function SecretServiceSet(passphrase: string): $CancellablePromise<string> {
     return $Call.ByID(1374461064, passphrase);
 }
 
 /**
- * StartProxyImportServer starts a local HTTP server that a chat site's
- * custom-endpoint chat requests can be pointed at, to import a character's
- * persona/scenario/greeting straight from an authenticated browser chat.
+ * StartProxyImportServer starts a local server to import from chat sites.
+ * Returns an error message, or "" on success, as the next function.
  */
 export function StartProxyImportServer(): $CancellablePromise<string> {
     return $Call.ByID(3704819043);
 }
 
-/**
- * StopProxyImportServer stops the local import server, if running.
- */
 export function StopProxyImportServer(): $CancellablePromise<string> {
     return $Call.ByID(265986365);
 }

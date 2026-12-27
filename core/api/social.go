@@ -17,7 +17,7 @@ func withSocial[In, Out any](c *Core, f func(context.Context, *social.Client, In
 			var none Out
 			return none, err
 		}
-		return f(ctx, c.social, in)
+		return f(ctx, c.Social, in)
 	})
 }
 
@@ -28,7 +28,7 @@ func streamSocial[In, Event, Out any](c *Core, f func(context.Context, *social.C
 			var none Out
 			return none, err
 		}
-		return f(ctx, c.social, in, func(event Event) {
+		return f(ctx, c.Social, in, func(event Event) {
 			if out, err := jsonx.Marshal(event); err == nil {
 				emit(out)
 			}
@@ -95,7 +95,7 @@ func (c *Core) characterOperations() map[string]operation {
 	return map[string]operation{
 		// Those without a character are published ones that weren't found yet.
 		"characters.list": withStore(c, func(_ nothing) ([]*ownCharacter, error) {
-			all, err := c.data.OwnCharacters()
+			all, err := c.Data.OwnCharacters()
 			if err != nil {
 				return nil, err
 			}
@@ -141,11 +141,11 @@ func (c *Core) characterOperations() map[string]operation {
 			return nothing{}, s.FollowCharacter(ctx, id, emit)
 		}),
 
-		"saved.list": withStore(c, func(_ nothing) ([]*data.SavedCharacter, error) { return c.data.SavedCharacters() }),
+		"saved.list": withStore(c, func(_ nothing) ([]*data.SavedCharacter, error) { return c.Data.SavedCharacters() }),
 		"saved.save": withStore(c, func(in saveCopyInput) (*data.SavedCharacter, error) {
-			return c.data.SaveCharacter(in.Character, in.Auto)
+			return c.Data.SaveCharacter(in.Character, in.Auto)
 		}),
-		"saved.remove": withStore(c, func(id string) (nothing, error) { return nothing{}, c.data.RemoveSavedCharacter(id) }),
+		"saved.remove": withStore(c, func(id string) (nothing, error) { return nothing{}, c.Data.RemoveSavedCharacter(id) }),
 
 		"comments.list": withSocial(c, func(ctx context.Context, s *social.Client, characterID string) ([]*social.Comment, error) {
 			return s.Comments(ctx, characterID)
@@ -168,10 +168,10 @@ func (c *Core) characterOperations() map[string]operation {
 		}),
 
 		"backup.export": withStore(c, func(categories []backup.Category) (backup.File, error) {
-			return c.backup.Export(categories)
+			return c.Backup.Export(categories)
 		}),
 		"backup.import": withSocial(c, func(ctx context.Context, _ *social.Client, in importBackupInput) ([]backup.Summary, error) {
-			return c.backup.Import(ctx, in.File, in.Replace)
+			return c.Backup.Import(ctx, in.File, in.Replace)
 		}),
 
 		// Returns the first page, reporting its characters as they arrive.
@@ -189,7 +189,7 @@ func (c *Core) characterOperations() map[string]operation {
 
 func (c *Core) socialOperations() map[string]operation {
 	return map[string]operation{
-		"account.load": withStore(c, func(_ nothing) (data.Account, error) { return c.data.Identity() }),
+		"account.load": withStore(c, func(_ nothing) (data.Account, error) { return c.Data.Identity() }),
 		"account.register": withSocial(c, func(ctx context.Context, s *social.Client, in identity.ProfileFields) (data.Account, error) {
 			return s.Register(ctx, in)
 		}),
@@ -197,8 +197,8 @@ func (c *Core) socialOperations() map[string]operation {
 			return s.UpdateProfile(ctx, in)
 		}),
 		// Takes a backup file or a bare nsec.
-		"account.import": withStore(c, func(in string) (data.Account, error) { return c.data.ImportAccount(in) }),
-		"account.logOut": withStore(c, func(_ nothing) (data.Account, error) { return c.data.LogOut() }),
+		"account.import": withStore(c, func(in string) (data.Account, error) { return c.Data.ImportAccount(in) }),
+		"account.logOut": withStore(c, func(_ nothing) (data.Account, error) { return c.Data.LogOut() }),
 		// Runs until canceled, reporting social.ProfileUpdate.
 		"account.follow": streamSocial(c, func(ctx context.Context, s *social.Client, _ nothing, emit func(social.ProfileUpdate)) (nothing, error) {
 			return nothing{}, s.FollowProfile(ctx, emit)

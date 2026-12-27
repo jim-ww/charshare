@@ -35,7 +35,7 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 		OnShutdown: func() {
-			app.proxyImport.Stop()
+			app.proxyImport.server.Stop()
 			app.mediaProxy.Stop()
 		},
 	})

@@ -15,7 +15,7 @@ type App struct {
 	app         *application.App
 	core        *api.Core
 	coreEvents  coreEvents
-	proxyImport proxyImportServer
+	proxyImport proxyImport
 	mediaProxy  mediaProxyServer
 }
 
