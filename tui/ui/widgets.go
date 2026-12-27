@@ -365,6 +365,18 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 		move, u.in.wheel = u.in.wheel, 0
 	}
 	free := !u.Typing() || hasFocus
+	if key := u.in.key; hasFocus && key != nil && key.Modifiers() == 0 && u.inGroup == "" {
+		// The keyboard goes along to the start or end.
+		to := u.focus
+		switch key.Key() {
+		case tcell.KeyHome:
+			to = u.focusOrder[first]
+		case tcell.KeyEnd:
+			to = u.focusOrder[len(u.focusOrder)-1]
+		}
+		u.again = u.again || to != u.focus
+		u.focus = to
+	}
 	if hasFocus || id == u.mainScroll || u.mainScroll == "" && free {
 		switch {
 		case bottom == 0:

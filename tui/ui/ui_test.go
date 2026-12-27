@@ -332,6 +332,16 @@ func TestScroll(t *testing.T) {
 	visible(0, 9)
 	f.press(tcell.KeyBacktab) // to the last
 	visible(20, 29)
+	f.press(tcell.KeyHome)
+	visible(0, 9)
+	if !f.Focused("0") {
+		t.Errorf("Home leads to %q", f.focus)
+	}
+	f.press(tcell.KeyEnd)
+	visible(20, 29)
+	if !f.Focused("29") {
+		t.Errorf("End leads to %q", f.focus)
+	}
 	f.click(19, 0)
 	visible(0, 9)
 	follow = true
