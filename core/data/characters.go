@@ -202,8 +202,9 @@ func (d *Data) SavedCharacters() ([]*SavedCharacter, error) {
 func (d *Data) SaveCharacter(character *Character, auto bool) (*SavedCharacter, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	character.Normalize()
-	saved := &SavedCharacter{Character: character, Auto: auto}
+	normalized := *character // the caller's one may be in use
+	normalized.Normalize()
+	saved := &SavedCharacter{Character: &normalized, Auto: auto}
 	items, err := d.load(savedCharactersKey)
 	if err != nil {
 		return nil, err
