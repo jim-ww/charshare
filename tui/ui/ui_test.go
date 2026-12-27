@@ -406,3 +406,48 @@ func TestThemes(t *testing.T) {
 		t.Error("no theme")
 	}
 }
+
+func TestArrowKeys(t *testing.T) {
+	var value float64
+	f := newFixture(t, 40, 10, func(u *UI) {
+		u.Button("a", Rect{0, 0, 5, 1}, "a", Plain)
+		u.Button("b", Rect{10, 0, 5, 1}, "b", Plain)
+		u.Button("wide", Rect{0, 2, 40, 1}, "wide", Plain)
+		u.Button("c", Rect{0, 4, 5, 1}, "c", Plain)
+		u.Button("d", Rect{12, 4, 5, 1}, "d", Plain)
+		u.Slider("slider", Rect{0, 6, 11, 1}, &value, 0, 10, 1)
+	})
+	for i, step := range []struct {
+		key  tcell.Key
+		want string
+	}{
+		{tcell.KeyDown, "a"}, {tcell.KeyRight, "b"}, {tcell.KeyRight, "b"}, {tcell.KeyDown, "wide"}, {tcell.KeyDown, "d"},
+		{tcell.KeyLeft, "c"}, {tcell.KeyDown, "slider"}, {tcell.KeyRight, "slider"}, {tcell.KeyUp, "c"}, {tcell.KeyUp, "wide"}, {tcell.KeyUp, "b"},
+	} {
+		if f.press(step.key); f.focus != step.want {
+			t.Fatalf("step %d: on %q, want %q", i, f.focus, step.want)
+		}
+	}
+	if value != 1 {
+		t.Errorf("got %v", value)
+	}
+	f.click(7, 6)
+	if value != 7 {
+		t.Errorf("got %v", value)
+	}
+}
+
+func TestCollapse(t *testing.T) {
+	f := newFixture(t, 30, 6, func(u *UI) {
+		c := u.Column(u.Screen())
+		c.Collapse("more", "More", false, func(c *Column) { c.Label("inside") })
+		c.Label("after")
+	})
+	if f.line(1) != "after" {
+		t.Errorf("got\n%s", f.text())
+	}
+	f.click(3, 0)
+	if f.line(1) != "  inside" || f.line(2) != "after" {
+		t.Errorf("got\n%s", f.text())
+	}
+}

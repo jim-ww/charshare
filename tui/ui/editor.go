@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"maps"
 	"strings"
 	"unicode"
 
@@ -186,6 +187,31 @@ func position(text string, r row, x int) int {
 		at += len(c.text)
 	}
 	return at
+}
+
+// Cursor returns where in the text the cursor of a field is, or -1 if text is
+// selected or the field doesn't have the keyboard.
+func (u *UI) Cursor(id string) int {
+	e := u.editors[id]
+	if e == nil || u.focus != id || e.cursor != e.anchor {
+		return -1
+	}
+	return e.cursor
+}
+
+// Forget drops the state of widgets whose ID starts with a prefix, for when
+// they are about something else from now on.
+func (u *UI) Forget(prefix string) {
+	maps.DeleteFunc(u.editors, func(id string, _ *editor) bool { return strings.HasPrefix(id, prefix) })
+	maps.DeleteFunc(u.scrolls, func(id string, _ *scroll) bool { return strings.HasPrefix(id, prefix) })
+	maps.DeleteFunc(u.open, func(id string, _ bool) bool { return strings.HasPrefix(id, prefix) })
+}
+
+// CursorToEnd is for after changing the text of a field.
+func (u *UI) CursorToEnd(id string) {
+	if e := u.editors[id]; e != nil {
+		e.move(1<<30, false)
+	}
 }
 
 // Edit is a text field. It returns whether the text changed, and whether the
@@ -426,6 +452,8 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 		e.replace(value, from, to, "", f)
 	case tcell.KeyLeft:
 		switch {
+		case mod&tcell.ModAlt != 0:
+			return false
 		case word:
 			e.move(previousWord(text, e.cursor), shift)
 		case from != to && !shift:
@@ -435,6 +463,8 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 		}
 	case tcell.KeyRight:
 		switch {
+		case mod&tcell.ModAlt != 0:
+			return false
 		case word:
 			e.move(nextWord(text, e.cursor), shift)
 		case from != to && !shift:
@@ -459,7 +489,9 @@ func (u *UI) editKeys(e *editor, value *string, lines []row, f Field) (submitted
 		}
 		e.move(target, shift)
 	case tcell.KeyUp, tcell.KeyDown:
-		if !f.Multiline || mod&^tcell.ModShift != 0 {
+		// At the edge they go on to the next widget.
+		atEdge := key == tcell.KeyUp && e.cursor == 0 || key == tcell.KeyDown && e.cursor == len(text)
+		if !f.Multiline || mod&^tcell.ModShift != 0 || atEdge && from == to {
 			return false
 		}
 		if key == tcell.KeyUp {

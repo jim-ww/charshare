@@ -86,6 +86,14 @@ func (u *UI) CellRatio() float64 {
 	return 2
 }
 
+// Backdrop covers an area with a picture that text can be written on.
+func (u *UI) Backdrop(r Rect, p *Picture) {
+	sixels := u.SixelCell
+	u.SixelCell.W = 0
+	u.Image(r, p, true, u.Theme.Base100)
+	u.SixelCell = sixels
+}
+
 // Image shows a picture, or an empty area until it's ready.
 func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 	visible := r.Intersect(u.clip)

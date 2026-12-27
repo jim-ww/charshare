@@ -73,11 +73,13 @@ type UI struct {
 
 	focus       string
 	focusOrder  []string // of the topmost layer with a popup that blocks others
+	focusRects  []Rect
 	focusLayer  int
 	focusBefore []string // for each open modal popup, what to go back to
 	focusMoved  bool     // so that scroll areas show it
 	focusRect   Rect
-	again       bool // something only shows in another frame
+	again       bool   // something only shows in another frame
+	tip         string // of the widget with the keyboard
 
 	scrolls              map[string]*scroll
 	editors              map[string]*editor
@@ -107,6 +109,14 @@ func (u *UI) Quit() { u.quit = true }
 
 // frames counts the steps of animations.
 func (u *UI) frames() int { return int(time.Now().UnixMilli() / 120) }
+
+// Discard ignores all functions given to Do from now on. It's for after Run.
+func (u *UI) Discard() {
+	go func() {
+		for range u.jobs {
+		}
+	}()
+}
 
 // Run draws frames as things happen, until Quit.
 func (u *UI) Run(draw func()) {
@@ -225,7 +235,7 @@ func (u *UI) frame(draw func()) {
 	u.popups, u.layer, u.again = nil, 0, false
 	u.images.wanted, u.images.animating = nil, false
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
-	u.focusOrder, u.focusLayer = nil, 0
+	u.focusOrder, u.focusRects, u.focusLayer, u.tip = nil, nil, 0, ""
 	for _, a := range u.before {
 		if a.modal {
 			u.focusLayer = a.layer
@@ -275,6 +285,7 @@ func (u *UI) moveFocus() {
 	case key.Key() == tcell.KeyTab && key.Modifiers() == 0:
 		step = 1
 	default:
+		u.moveFocusTowards(key)
 		return
 	}
 	u.in.key = nil
@@ -285,12 +296,91 @@ func (u *UI) moveFocus() {
 	u.Focus(u.focusOrder[(i+step+len(u.focusOrder))%len(u.focusOrder)])
 }
 
+// moveFocusTowards goes to the nearest widget in the direction of an arrow key.
+func (u *UI) moveFocusTowards(key *tcell.EventKey) {
+	if key.Modifiers() != 0 {
+		return
+	}
+	var dx, dy int
+	switch key.Key() {
+	case tcell.KeyLeft:
+		dx = -1
+	case tcell.KeyRight:
+		dx = 1
+	case tcell.KeyUp:
+		dy = -1
+	case tcell.KeyDown:
+		dy = 1
+	default:
+		return
+	}
+	u.in.key = nil
+	at := slices.Index(u.focusOrder, u.focus)
+	if at < 0 {
+		u.Focus(u.focusOrder[0])
+		return
+	}
+	// The distance between two ranges, or how far apart their middles are if
+	// they overlap, which only matters between equals.
+	apart := func(a, aSize, b, bSize int) int {
+		if gap := max(b-a-aSize, a-b-bSize) + 1; gap > 0 {
+			return gap * 100
+		}
+		return min(max(b+bSize/2-a-aSize/2, a+aSize/2-b-bSize/2), 99)
+	}
+	from, best, bestAt := u.focusRects[at], 1<<30, -1
+	for i, r := range u.focusRects {
+		var ahead, aside int
+		switch {
+		case i == at:
+			continue
+		case dx > 0:
+			ahead, aside = r.X-from.X-from.W+1, apart(from.Y, from.H, r.Y, r.H)
+		case dx < 0:
+			ahead, aside = from.X-r.X-r.W+1, apart(from.Y, from.H, r.Y, r.H)
+		case dy > 0:
+			ahead, aside = r.Y-from.Y-from.H+1, apart(from.X, from.W, r.X, r.W)
+		default:
+			ahead, aside = from.Y-r.Y-r.H+1, apart(from.X, from.W, r.X, r.W)
+		}
+		// Going sideways stays in the row.
+		if ahead <= 0 || dx != 0 && aside >= 100 {
+			continue
+		}
+		if distance := ahead*300 + aside; distance < best {
+			best, bestAt = distance, i
+		}
+	}
+	if bestAt >= 0 {
+		u.Focus(u.focusOrder[bestAt])
+	}
+}
+
 func (u *UI) Screen() Rect { return Rect{0, 0, u.width, u.height} }
 
 // Focus moves the keyboard to a widget.
 func (u *UI) Focus(id string) { u.focus, u.focusMoved = id, true }
 
 func (u *UI) Focused(id string) bool { return u.focus == id }
+
+// Blur takes the keyboard from all widgets.
+func (u *UI) Blur() { u.focus = "" }
+
+// Explain sets what Tip returns while a widget has the keyboard.
+func (u *UI) Explain(id, text string) {
+	if u.focus == id && u.active() {
+		u.tip = text
+	}
+}
+
+// Tip explains the widget that has the keyboard, once all are drawn.
+func (u *UI) Tip() string { return u.tip }
+
+// Visible reports whether any part of an area, extended by a number of rows
+// above and below, can be seen.
+func (u *UI) Visible(r Rect, rows int) bool {
+	return r.Y+r.H+rows > u.clip.Y && r.Y-rows < u.clip.Y+u.clip.H
+}
 
 // Typing reports whether a text field has the keyboard.
 func (u *UI) Typing() bool {
@@ -348,7 +438,7 @@ func (u *UI) focusable(id string, r Rect) bool {
 	if !u.active() {
 		return false
 	}
-	u.focusOrder = append(u.focusOrder, id)
+	u.focusOrder, u.focusRects = append(u.focusOrder, id), append(u.focusRects, r)
 	if u.in.clicked && u.reachable(r) {
 		u.focus = id
 	}
@@ -394,6 +484,25 @@ func (u *UI) Print(x, y int, text string, s Style) int {
 func (u *UI) Fill(r Rect, c Color) {
 	r = r.Intersect(u.clip)
 	u.screen.FillArea(r.X, r.Y, r.W, r.H, ' ', tcell.StyleDefault.Background(c.tcell()).Foreground(u.Theme.BaseContent.tcell()))
+}
+
+// Tint blends a color over what is in an area, from 0 to 1.
+func (u *UI) Tint(r Rect, c Color, part float64) {
+	if part >= 1 {
+		u.Fill(r, c)
+		return
+	}
+	r = r.Intersect(u.clip)
+	mix := func(old tcell.Color) tcell.Color {
+		red, green, blue := old.RGB()
+		return Color{uint8(red), uint8(green), uint8(blue)}.Mix(c, part).tcell()
+	}
+	for y := r.Y; y < r.Y+r.H; y++ {
+		for x := r.X; x < r.X+r.W; x++ {
+			text, style, _ := u.screen.Get(x, y)
+			u.screen.Put(x, y, text, style.Foreground(mix(style.GetForeground())).Background(mix(style.GetBackground())))
+		}
+	}
 }
 
 // Box fills an area and draws a border in it.

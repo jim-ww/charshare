@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -20,6 +21,12 @@ func (c *Column) Row(height int) Rect {
 	r := Rect{c.X, c.Y, c.W, height}
 	c.Y += height
 	return r
+}
+
+// Line separates what is above from what is below.
+func (c *Column) Line() {
+	c.Print(c.X, c.Y, strings.Repeat("─", max(c.W, 0)), Style{Color: c.Theme.Base300})
+	c.Y++
 }
 
 func (c *Column) Gap(height int) { c.Y += height }
@@ -106,6 +113,9 @@ func (u *UI) pressed(id string, r Rect) (focused, pressed bool) {
 	return focused, focused && (u.Key(tcell.KeyEnter, 0) || u.Rune(" ", 0))
 }
 
+// Pressable makes an area work like a button. The caller draws it.
+func (u *UI) Pressable(id string, r Rect) (focused, pressed bool) { return u.pressed(id, r) }
+
 // Button returns whether it was pressed.
 func (u *UI) Button(id string, r Rect, label string, look Look) bool {
 	t := u.Theme
@@ -158,6 +168,91 @@ func (c *Column) Checkbox(id, label string, value *bool) bool {
 	return pressed
 }
 
+// Radio returns whether it was picked.
+func (c *Column) Radio(id, label string, selected bool) bool {
+	focused, pressed := c.pressed(id, Rect{c.X, c.Y, c.W, len(c.wrap(label, Style{Color: c.Theme.BaseContent}, c.W-4))})
+	box, mark := "( )", Style{Color: c.Theme.BaseContent}
+	if selected {
+		box, mark = "(●)", Style{Color: c.Theme.Primary, Bold: true}
+	}
+	if focused {
+		mark = Style{Color: c.Theme.Base100, Background: &c.Theme.Primary}
+	}
+	c.marked(box, label, mark, Style{Color: c.Theme.BaseContent})
+	return pressed && !selected
+}
+
+// Collapse is a heading that shows or hides what is drawn below it. It starts
+// closed, or open with start.
+func (c *Column) Collapse(id, label string, start bool, draw func(*Column)) {
+	open, known := c.open[id]
+	if !known {
+		open = start
+	}
+	r := c.Row(1)
+	focused, pressed := c.pressed(id, r)
+	if pressed {
+		open = !open
+		c.open[id] = open
+	}
+	arrow := "▸ "
+	if open {
+		arrow = "▾ "
+	}
+	s := Style{Color: c.Theme.BaseContent, Bold: true}
+	c.Fill(r, c.Theme.Base200)
+	if focused {
+		s.Color = c.Theme.PrimaryContent
+		c.Fill(r, c.Theme.Primary)
+	}
+	c.Print(r.X+1, r.Y, arrow+Truncate(OneLine(label), r.W-4), s)
+	if open {
+		inside := &Column{c.UI, c.X + 2, c.Y, max(c.W-3, 1)}
+		draw(inside)
+		c.Y = inside.Y
+	}
+}
+
+// Slider returns whether the value was changed.
+func (u *UI) Slider(id string, r Rect, value *float64, from, to, step float64) bool {
+	before := *value
+	focused := u.focusable(id, r)
+	if u.Clicked(r) {
+		u.dragging = id
+	}
+	if u.dragging == id && u.active() {
+		part := float64(u.mouseX-r.X) / float64(max(r.W-1, 1))
+		*value = from + math.Round(part*(to-from)/step)*step
+	}
+	if focused {
+		switch {
+		case u.Key(tcell.KeyLeft, 0):
+			*value -= step
+		case u.Key(tcell.KeyRight, 0):
+			*value += step
+		case u.Key(tcell.KeyHome, 0):
+			*value = from
+		case u.Key(tcell.KeyEnd, 0):
+			*value = to
+		}
+	}
+	*value = min(max(*value, from), to)
+	knob := r.X + int(math.Round((*value-from)/(to-from)*float64(r.W-1)))
+	for x := r.X; x < r.X+r.W; x++ {
+		color := u.Theme.Border()
+		if x < knob {
+			color = u.Theme.Primary
+		}
+		u.Print(x, r.Y, "━", Style{Color: color})
+	}
+	s := Style{Color: u.Theme.Primary, Bold: true}
+	if focused {
+		s.Color = u.Theme.BaseContent
+	}
+	u.Print(knob, r.Y, "●", s)
+	return *value != before
+}
+
 func (c *Column) DisabledCheckbox(label string, value bool) {
 	s := Style{Color: c.Theme.Border()}
 	c.checkbox(label, value, s, s)
@@ -168,6 +263,10 @@ func (c *Column) checkbox(label string, value bool, mark, text Style) {
 	if value {
 		box = "[✓]"
 	}
+	c.marked(box, label, mark, text)
+}
+
+func (c *Column) marked(box, label string, mark, text Style) {
 	c.Print(c.X, c.Y, box, mark)
 	for _, line := range c.wrap(label, text, c.W-4) {
 		c.PrintLine(c.X+4, c.Y, line)
