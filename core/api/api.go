@@ -72,6 +72,7 @@ func New(platform Platform) *Core {
 	maps.Copy(c.operations, c.dataOperations())
 	maps.Copy(c.operations, c.aiOperations())
 	maps.Copy(c.operations, c.socialOperations())
+	maps.Copy(c.operations, c.characterOperations())
 	return c
 }
 

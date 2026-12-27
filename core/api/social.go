@@ -20,6 +20,172 @@ func withSocial[In, Out any](c *Core, f func(context.Context, *social.Client, In
 	})
 }
 
+// streamSocial is for operations that also report progress.
+func streamSocial[In, Event, Out any](c *Core, f func(context.Context, *social.Client, In, func(Event)) (Out, error)) operation {
+	return wrapCall(func(ctx context.Context, in In, emit func([]byte)) (Out, error) {
+		if err := c.open(); err != nil {
+			var none Out
+			return none, err
+		}
+		return f(ctx, c.social, in, func(event Event) {
+			if out, err := jsonx.Marshal(event); err == nil {
+				emit(out)
+			}
+		})
+	})
+}
+
+type saveCharacterInput struct {
+	Character social.CharacterDraft `json:"character"`
+	LocalOnly bool                  `json:"localOnly"`
+}
+
+type deleteCharacterInput struct {
+	ID          string `json:"id"`
+	RemoveLocal bool   `json:"removeLocal"`
+}
+
+type keepPublishedInput struct {
+	ID   string `json:"id"`
+	Keep bool   `json:"keep"`
+}
+
+type importCharacterInput struct {
+	Character     *data.Character `json:"character"`
+	KeepPublished bool            `json:"keepPublished"`
+	Replace       bool            `json:"replace"`
+}
+
+type saveCopyInput struct {
+	Character *data.Character `json:"character"`
+	Auto      bool            `json:"auto"`
+}
+
+type postCommentInput struct {
+	CharacterID string   `json:"characterId"`
+	ReplyTo     data.Ref `json:"replyTo"`
+	Content     string   `json:"content"`
+}
+
+type browseInput struct {
+	OldestFirst bool `json:"oldestFirst"`
+}
+
+type searchInput struct {
+	Query string   `json:"query"`
+	Tags  []string `json:"tags"`
+}
+
+// ownCharacter leaves out what the UI doesn't need.
+type ownCharacter struct {
+	ID            string          `json:"id"`
+	Published     bool            `json:"published"`
+	KeepPublished bool            `json:"keepPublished"`
+	Character     *data.Character `json:"character"`
+}
+
+func showOwn(own *data.OwnCharacter, err error) (*ownCharacter, error) {
+	if own == nil || err != nil {
+		return nil, err
+	}
+	return &ownCharacter{own.ID, own.Published, own.KeepPublished != nil && *own.KeepPublished, own.Character}, nil
+}
+
+func (c *Core) characterOperations() map[string]operation {
+	return map[string]operation{
+		// Those without a character are published ones that weren't found yet.
+		"characters.list": withStore(c, func(_ nothing) ([]*ownCharacter, error) {
+			all, err := c.data.OwnCharacters()
+			if err != nil {
+				return nil, err
+			}
+			out := []*ownCharacter{}
+			for _, own := range all {
+				shown, _ := showOwn(own, nil)
+				out = append(out, shown)
+			}
+			return out, nil
+		}),
+		// Reports each character that changed.
+		"characters.sync": streamSocial(c, func(ctx context.Context, s *social.Client, _ nothing, emit func(*ownCharacter)) (nothing, error) {
+			return nothing{}, s.SyncCharacters(ctx, func(own *data.OwnCharacter) {
+				shown, _ := showOwn(own, nil)
+				emit(shown)
+			})
+		}),
+		"characters.save": withSocial(c, func(ctx context.Context, s *social.Client, in saveCharacterInput) (*ownCharacter, error) {
+			return showOwn(s.SaveCharacter(ctx, in.Character, in.LocalOnly))
+		}),
+		"characters.publish": withSocial(c, func(ctx context.Context, s *social.Client, id string) (*ownCharacter, error) {
+			return showOwn(s.PublishCharacter(ctx, id))
+		}),
+		// null once nothing is left here.
+		"characters.delete": withSocial(c, func(ctx context.Context, s *social.Client, in deleteCharacterInput) (*ownCharacter, error) {
+			return showOwn(s.DeleteCharacter(ctx, in.ID, in.RemoveLocal))
+		}),
+		"characters.restore": withSocial(c, func(ctx context.Context, s *social.Client, id string) (*ownCharacter, error) {
+			return showOwn(s.RestoreCharacter(ctx, id))
+		}),
+		"characters.fork": withSocial(c, func(_ context.Context, s *social.Client, source *data.Character) (*ownCharacter, error) {
+			return showOwn(s.ForkCharacter(source))
+		}),
+		"characters.keepPublished": withSocial(c, func(_ context.Context, s *social.Client, in keepPublishedInput) (*ownCharacter, error) {
+			return showOwn(s.KeepPublished(in.ID, in.Keep))
+		}),
+		"characters.import": withSocial(c, func(ctx context.Context, s *social.Client, in importCharacterInput) (data.Restored, error) {
+			return s.ImportCharacter(ctx, in.Character, in.KeepPublished, in.Replace)
+		}),
+		// What relays have, or null.
+		"characters.get": withSocial(c, func(ctx context.Context, s *social.Client, id string) (*data.Character, error) {
+			return s.Character(ctx, id)
+		}),
+		// Runs until canceled, reporting social.CharacterUpdate.
+		"characters.follow": streamSocial(c, func(ctx context.Context, s *social.Client, id string, emit func(social.CharacterUpdate)) (nothing, error) {
+			return nothing{}, s.FollowCharacter(ctx, id, emit)
+		}),
+
+		"saved.list": withStore(c, func(_ nothing) ([]*data.SavedCharacter, error) { return c.data.SavedCharacters() }),
+		"saved.save": withStore(c, func(in saveCopyInput) (*data.SavedCharacter, error) {
+			return c.data.SaveCharacter(in.Character, in.Auto)
+		}),
+		"saved.remove": withStore(c, func(id string) (nothing, error) { return nothing{}, c.data.RemoveSavedCharacter(id) }),
+		"saved.import": withSocial(c, func(_ context.Context, s *social.Client, character *data.Character) (data.Restored, error) {
+			return s.ImportSavedCharacter(character)
+		}),
+
+		"comments.list": withSocial(c, func(ctx context.Context, s *social.Client, characterID string) ([]*social.Comment, error) {
+			return s.Comments(ctx, characterID)
+		}),
+		// The user's, on all characters.
+		"comments.own": withSocial(c, func(ctx context.Context, s *social.Client, _ nothing) ([]*social.Comment, error) {
+			return s.OwnComments(ctx)
+		}),
+		"comments.post": withSocial(c, func(ctx context.Context, s *social.Client, in postCommentInput) (nothing, error) {
+			return nothing{}, s.PostComment(ctx, in.CharacterID, string(in.ReplyTo), in.Content)
+		}),
+		"comments.delete": withSocial(c, func(ctx context.Context, s *social.Client, id string) (nothing, error) {
+			return nothing{}, s.DeleteComment(ctx, id)
+		}),
+		"likes.get": withSocial(c, func(ctx context.Context, s *social.Client, target social.LikeTarget) (social.Likes, error) {
+			return s.Likes(ctx, target)
+		}),
+		"likes.toggle": withSocial(c, func(ctx context.Context, s *social.Client, target social.LikeTarget) (social.Likes, error) {
+			return s.ToggleLike(ctx, target)
+		}),
+
+		// Returns the first page, reporting its characters as they arrive.
+		"browse.start": streamSocial(c, func(ctx context.Context, s *social.Client, in browseInput, emit func(*data.Character)) (social.Page, error) {
+			return s.Browse(ctx, in.OldestFirst, emit)
+		}),
+		"browse.more": withSocial(c, func(ctx context.Context, s *social.Client, _ nothing) (social.Page, error) {
+			return s.BrowseMore(ctx)
+		}),
+		"browse.search": withSocial(c, func(ctx context.Context, s *social.Client, in searchInput) ([]*data.Character, error) {
+			return s.Search(ctx, in.Query, in.Tags)
+		}),
+	}
+}
+
 func (c *Core) socialOperations() map[string]operation {
 	return map[string]operation{
 		"account.load": withStore(c, func(_ nothing) (data.Account, error) { return c.data.Identity() }),
@@ -34,15 +200,8 @@ func (c *Core) socialOperations() map[string]operation {
 		"account.import": withStore(c, func(in string) (data.Account, error) { return c.data.ImportAccount(in) }),
 		"account.logOut": withStore(c, func(_ nothing) (data.Account, error) { return c.data.LogOut() }),
 		// Runs until canceled, reporting social.ProfileUpdate.
-		"account.follow": wrapCall(func(ctx context.Context, _ nothing, emit func([]byte)) (nothing, error) {
-			if err := c.open(); err != nil {
-				return nothing{}, err
-			}
-			return nothing{}, c.social.FollowProfile(ctx, func(update social.ProfileUpdate) {
-				if out, err := jsonx.Marshal(update); err == nil {
-					emit(out)
-				}
-			})
+		"account.follow": streamSocial(c, func(ctx context.Context, s *social.Client, _ nothing, emit func(social.ProfileUpdate)) (nothing, error) {
+			return nothing{}, s.FollowProfile(ctx, emit)
 		}),
 		// null if there is no profile.
 		"profile.get": withSocial(c, func(ctx context.Context, s *social.Client, pubkey string) (*data.Profile, error) {
