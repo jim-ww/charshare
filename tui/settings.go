@@ -1,0 +1,634 @@
+package tui
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"charshare/core/data"
+	"charshare/core/jsonx"
+	"charshare/core/social"
+	"charshare/tui/ui"
+)
+
+// settings is the box with all settings.
+type settings struct {
+	app *App
+	tab string
+
+	account  accountForm
+	personas personaForm
+	numbers  map[string]string // as typed
+	words    string            // as typed, separated by commas
+	picker   tagPicker
+	authors  string
+
+	relays         string
+	ownRelays      string
+	ownRelaysState ownRelaysState
+	ownRelaysError string
+	savedAt        map[string]time.Time // for a short note next to a button
+
+	comments        []*social.Comment
+	loadingComments bool
+
+	data dataForm
+}
+
+type ownRelaysState int
+
+const (
+	ownRelaysUnknown ownRelaysState = iota
+	ownRelaysLoading
+	ownRelaysReady
+	ownRelaysSaving
+)
+
+var settingsTabs = []string{"account", "personas", "general", "network", "ai", "content", "comments", "data"}
+
+// openSettings shows a tab, or the one shown last for "".
+func (a *App) openSettings(tab string) {
+	if a.menu == nil {
+		a.menu = &settings{app: a, tab: "account", numbers: map[string]string{}, savedAt: map[string]time.Time{}, data: dataForm{everything: true}}
+		if a.settingsTab != "" {
+			a.menu.tab = a.settingsTab
+		}
+		a.Forget("settings/")
+		a.menu.authors = strings.Join(a.preferences.BlockedAuthors, ", ")
+		a.menu.relays = strings.Join(a.preferences.Relays, "\n")
+	}
+	if tab != "" {
+		a.menu.show(tab)
+	} else {
+		a.menu.show(a.menu.tab)
+	}
+}
+
+func (s *settings) show(tab string) {
+	if s.tab != tab {
+		s.app.ScrollToStart("settings/" + tab)
+	}
+	s.tab, s.app.settingsTab = tab, tab
+	s.load()
+}
+
+// load gets what the tab shows, also after the data has changed.
+func (s *settings) load() {
+	switch s.tab {
+	case "network":
+		s.loadOwnRelays()
+	case "comments":
+		s.loadComments()
+	case "data":
+		s.data.load(s.app)
+	}
+}
+
+func (s *settings) draw() {
+	a := s.app
+	screen := a.Screen()
+	width, height := min(104, screen.W), min(40, screen.H)
+	if a.Modal("settings", width, height, func(c *ui.Column) {
+		draw := map[string]func(*ui.Column){
+			"account": s.drawAccount, "personas": s.drawPersonas, "general": s.drawGeneral, "network": s.drawNetwork,
+			"ai": s.drawAI, "content": s.drawContent, "comments": s.drawComments, "data": s.drawData,
+		}[s.tab]
+		top := c.Y
+		view := ui.Rect{X: c.X, Y: top, W: c.W, H: height - 2}
+		if width >= 70 {
+			c.Heading(m("settings_heading"))
+			c.Gap(1)
+			for _, tab := range settingsTabs {
+				if a.row("settings/tab/"+tab, ui.Rect{X: c.X, Y: c.Y, W: 16, H: 1}, tab == s.tab) {
+					s.show(tab)
+				}
+				a.Print(c.X+2, c.Y, m("settings_tab_"+tab), ui.Style{Color: a.Theme.BaseContent, Bold: tab == s.tab})
+				c.Gap(1)
+			}
+			c.Gap(1)
+			if a.Button("settings/close", ui.Rect{X: c.X, Y: c.Y, W: ui.ButtonWidth(m("user_profile_close")), H: 1}, m("user_profile_close"), ui.Plain) {
+				a.menu = nil
+			}
+			for y := range view.H {
+				a.Print(c.X+17, top+y, "│", ui.Style{Color: a.Theme.Border()})
+			}
+			view.X, view.W = c.X+19, c.W-19
+		} else {
+			flow := c.Flow()
+			flow.Space = 0
+			for _, tab := range settingsTabs {
+				look := ui.Ghost
+				if tab == s.tab {
+					look = ui.Selected
+				}
+				if flow.Button("settings/tab/"+tab, m("settings_tab_"+tab), look) {
+					s.show(tab)
+				}
+			}
+			if flow.Button("settings/close", "✕", ui.Plain) {
+				a.menu = nil
+			}
+			flow.End()
+			c.Line()
+			view.Y, view.H = c.Y, max(view.H-(c.Y-top), 1)
+		}
+		a.Scroll("settings/"+s.tab, view, false, draw)
+		c.Y = top + height - 2
+	}) {
+		a.menu = nil
+	}
+}
+
+func (s *settings) button(c *ui.Column, id, label string, look ui.Look) bool {
+	flow := c.Flow()
+	pressed := flow.Button("settings/"+id, label, look)
+	flow.End()
+	return pressed
+}
+
+// saveButton shows for a moment that it worked.
+func (s *settings) saveButton(c *ui.Column, id, label string, look ui.Look) bool {
+	flow := c.Flow()
+	pressed := flow.Button("settings/"+id, label, look)
+	if at := s.savedAt[id]; time.Since(at) < 2*time.Second {
+		text := m("network_tab_saved")
+		place := flow.Next(ui.Width(text), 1)
+		c.Print(place.X, place.Y, text, ui.Style{Color: c.Theme.Success})
+		c.Animate()
+	}
+	flow.End()
+	return pressed
+}
+
+func (s *settings) area(c *ui.Column, id string, value *string, placeholder string, rows int) (changed bool) {
+	changed, _ = s.app.Edit("settings/"+id, c.Row(min(max(ui.FieldHeight(*value, c.W), rows), 12)), value, ui.Field{Placeholder: placeholder, Multiline: true})
+	return changed
+}
+
+func enabled(look ui.Look, on bool) ui.Look {
+	if on {
+		return look
+	}
+	return ui.Disabled
+}
+
+// Personas.
+
+type personaForm struct {
+	editing                           string // ID
+	name, description                 string
+	creatingName, creatingDescription string
+	failure                           string
+}
+
+func (s *settings) drawPersonas(c *ui.Column) {
+	a, f := s.app, &s.personas
+	c.Heading(m("personas_tab_heading"))
+	c.Faint(m("personas_tab_body"))
+	c.Gap(1)
+	c.Error(f.failure)
+	done := func(then func()) func(error) {
+		return func(err error) {
+			if err != nil {
+				f.failure = problem(err)
+				return
+			}
+			then()
+		}
+	}
+	for _, p := range a.personas {
+		id := "settings/persona/" + p.ID
+		if f.editing == p.ID {
+			a.Edit(id+"/name", c.Row(1), &f.name, ui.Field{Placeholder: m("personas_tab_name_placeholder")})
+			c.Gap(1)
+			s.area(c, "persona/"+p.ID+"/description", &f.description, m("personas_tab_description_placeholder"), 3)
+			flow := c.Flow()
+			if flow.Button(id+"/save", m("personas_tab_save"), ui.Primary) {
+				name, description := strings.TrimSpace(f.name), f.description
+				if f.failure = ""; name == "" {
+					f.failure = m("personas_tab_name_blank_error")
+				} else {
+					a.changePersonas(func() error {
+						_, err := a.Data.UpdatePersona(p.ID, name, description)
+						return err
+					}, done(func() { f.editing = "" }))
+				}
+			}
+			if flow.Button(id+"/cancel", m("personas_tab_cancel"), ui.Plain) {
+				f.editing = ""
+			}
+			flow.End()
+			c.Gap(1)
+			continue
+		}
+		c.Text(a.personaName(p), ui.Style{Color: a.Theme.BaseContent, Bold: true})
+		if p.Description != "" {
+			c.Faint(p.Description)
+		}
+		flow := c.Flow()
+		if flow.Button(id+"/edit", m("personas_tab_edit"), ui.Plain) {
+			f.failure, f.editing, f.name, f.description = "", p.ID, a.personaName(p), p.Description
+			a.Forget(id + "/")
+			a.Focus(id + "/name")
+		}
+		if flow.Button(id+"/export", m("personas_tab_export"), ui.Plain) {
+			a.saveFile(safeName(a.personaName(p), "persona")+".json", func() ([]byte, error) {
+				text, err := a.Data.ExportPersona(p.ID)
+				return []byte(text), err
+			}, nil)
+		}
+		if flow.Button(id+"/delete", m("personas_tab_delete"), enabled(ui.Danger, len(a.personas) > 1)) {
+			f.failure = ""
+			a.changePersonas(func() error { return a.Data.DeletePersona(p.ID) }, done(func() {}))
+		}
+		flow.End()
+		c.Gap(1)
+	}
+	c.Line()
+	c.Gap(1)
+	c.Heading(m("personas_tab_new_heading"))
+	a.Edit("settings/persona-name", c.Row(1), &f.creatingName, ui.Field{Placeholder: m("personas_tab_name_placeholder")})
+	c.Gap(1)
+	s.area(c, "persona-description", &f.creatingDescription, m("personas_tab_description_placeholder"), 3)
+	c.Gap(1)
+	name, description := strings.TrimSpace(f.creatingName), strings.TrimSpace(f.creatingDescription)
+	create := func(name, description string, then func()) {
+		f.failure = ""
+		a.changePersonas(func() error {
+			_, err := a.Data.CreatePersona(name, description)
+			return err
+		}, done(then))
+	}
+	if s.button(c, "persona-create", m("personas_tab_create"), enabled(ui.Primary, name != "")) {
+		create(name, description, func() { f.creatingName, f.creatingDescription = "", "" })
+	}
+	c.Gap(1)
+	c.Heading(m("personas_tab_import_heading"))
+	if s.button(c, "persona-import", m("tui_choose_file"), ui.Plain) {
+		a.openFile(m("personas_tab_import_heading"), "", []string{".json"}, func(_ string, content []byte) {
+			draft, err := data.ParsePersona(string(content))
+			if err != nil {
+				f.failure = problem(err)
+				return
+			}
+			create(draft.Name, draft.Description, func() {})
+		})
+	}
+}
+
+// General.
+
+func (s *settings) drawGeneral(c *ui.Column) {
+	a, p := s.app, s.app.preferences
+	names := ui.ThemeNames()
+	labels, selected := make([]string, len(names)), 0
+	for i, name := range names {
+		labels[i] = string(unicode.ToUpper(rune(name[0]))) + name[1:]
+		if name == p.Theme {
+			selected = i
+		}
+	}
+	c.Label(m("general_tab_theme_label"))
+	flow := c.Flow()
+	swatch := flow.Next(4, 1)
+	for i, color := range []ui.Color{a.Theme.Primary, a.Theme.Secondary, a.Theme.Accent, a.Theme.Neutral} {
+		a.Print(swatch.X+i, swatch.Y, "█", ui.Style{Color: color})
+	}
+	a.Select("settings/theme", flow.Next(ui.SelectWidth(labels), 1), labels, selected, func(i int) { a.set("theme", names[i]) })
+	if flow.Button("settings/theme/previous", "‹", ui.Plain) {
+		a.set("theme", names[(selected+len(names)-1)%len(names)])
+	}
+	a.Explain("settings/theme/previous", m("general_tab_previous_theme"))
+	if flow.Button("settings/theme/next", "›", ui.Plain) {
+		a.set("theme", names[(selected+1)%len(names)])
+	}
+	a.Explain("settings/theme/next", m("general_tab_next_theme"))
+	flow.End()
+	c.Gap(1)
+
+	c.Label(m("general_tab_default_background_label"))
+	background := p.DefaultBackground
+	if changed, _ := a.Edit("settings/background", c.Row(1), &background, ui.Field{Placeholder: m("general_tab_background_placeholder")}); changed {
+		a.set("defaultBackground", background)
+	}
+	c.Faint(m("general_tab_default_background_hint"))
+	c.Gap(1)
+
+	opacity := p.ChatOpacity
+	c.Label(m("general_tab_opacity_label", "percent", number(opacity)))
+	if r := c.Row(1); a.Slider("settings/opacity", ui.Rect{X: r.X, Y: r.Y, W: min(r.W, 46), H: 1}, &opacity, 10, 100, 5) {
+		a.set("chatOpacity", opacity)
+	}
+	c.Faint(m("general_tab_opacity_hint"))
+	c.Gap(1)
+	nsfw, still := p.ShowNSFW, p.DisableSlideshows
+	if c.Checkbox("settings/nsfw", m("general_tab_show_nsfw_label"), &nsfw) {
+		a.set("showNsfw", nsfw)
+	}
+	if c.Checkbox("settings/slideshows", m("general_tab_disable_slideshows_label"), &still) {
+		a.set("disableSlideshows", still)
+	}
+}
+
+// Network.
+
+func (s *settings) loadOwnRelays() {
+	a := s.app
+	if !a.registered() || s.ownRelaysState != ownRelaysUnknown {
+		return
+	}
+	s.ownRelaysState, s.ownRelaysError = ownRelaysLoading, ""
+	fetched(a, a.Social.OwnRelays, func(relays []string, err error) {
+		if err != nil {
+			s.ownRelaysState, s.ownRelaysError = ownRelaysUnknown, problem(err)
+			return
+		}
+		s.ownRelaysState, s.ownRelays = ownRelaysReady, strings.Join(relays, "\n")
+		a.Forget("settings/own-relays")
+	})
+}
+
+func (s *settings) drawNetwork(c *ui.Column) {
+	a := s.app
+	c.Heading(m("tui_network_heading"))
+	c.Gap(1)
+	mode := a.network.Mode
+	a.drawNetworkChoice(c)
+	if a.network.Mode != mode && s.ownRelaysError != "" {
+		s.loadOwnRelays()
+	}
+	c.Gap(1)
+	c.Line()
+	c.Gap(1)
+
+	c.Label(m("network_tab_relays_label"))
+	s.area(c, "relays", &s.relays, "", 5)
+	c.Faint(m("tui_relays_hint"))
+	c.Gap(1)
+	if s.saveButton(c, "relays-save", m("network_tab_save"), ui.Primary) {
+		a.set("nostrRelays", trimmed(strings.Split(s.relays, "\n")))
+		s.savedAt["relays-save"] = time.Now()
+		// Once it's saved.
+		stored(a, func() (struct{}, error) { return struct{}{}, nil }, func(struct{}, error) {
+			a.showAccount(*a.account)
+			a.refresh()
+		})
+	}
+	c.Gap(1)
+	c.Line()
+	c.Gap(1)
+
+	c.Label(m("network_tab_own_relays_label"))
+	switch {
+	case !a.registered():
+		c.Faint(m("network_tab_own_relays_signin_required"))
+	case s.ownRelaysState == ownRelaysLoading:
+		c.Faint(m("char_list_loading"))
+	case s.ownRelaysState == ownRelaysUnknown:
+		c.Error(s.ownRelaysError)
+		if s.button(c, "own-relays-retry", m("core_retry"), ui.Plain) {
+			s.loadOwnRelays()
+		}
+	default:
+		s.area(c, "own-relays", &s.ownRelays, "", 5)
+		c.Faint(m("network_tab_own_relays_hint"))
+		c.Error(s.ownRelaysError)
+		c.Gap(1)
+		if s.saveButton(c, "own-relays-save", m("network_tab_save"), enabled(ui.Primary, s.ownRelaysState == ownRelaysReady)) {
+			s.ownRelaysState, s.ownRelaysError = ownRelaysSaving, ""
+			relays := strings.Split(s.ownRelays, "\n")
+			fetched(a, func(ctx context.Context) (struct{}, error) { return struct{}{}, a.Social.PublishRelays(ctx, relays) }, func(_ struct{}, err error) {
+				if s.ownRelaysState = ownRelaysReady; err != nil {
+					s.ownRelaysError = problem(err)
+					return
+				}
+				s.savedAt["own-relays-save"] = time.Now()
+			})
+		}
+	}
+}
+
+// AI.
+
+func number(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
+
+func parseNumber(text string) (float64, bool) {
+	if text = strings.TrimSpace(text); text == "" {
+		return 0, true
+	}
+	n, err := strconv.ParseFloat(text, 64)
+	return n, err == nil && n-n == 0 // not infinite or NaN
+}
+
+// changeProvider is for changes that affect many settings.
+func (s *settings) changeProvider(change func() (*data.Preferences, error)) {
+	s.app.changePreferences(nil, func(jsonx.Map[jsontext.Value]) (*data.Preferences, error) { return change() })
+	s.app.Forget("settings/ai/")
+}
+
+func (s *settings) drawAI(c *ui.Column) {
+	a := s.app
+	p := a.preferences.Provider
+	providers := []data.Provider{data.Ollama, data.HuggingFace, data.OpenRouter, data.OpenAICompatible}
+	names := make([]string, len(providers))
+	for i, provider := range providers {
+		names[i] = m("ai_tab_provider_" + string(provider))
+	}
+	selected := slices.Index(providers, p.Provider)
+	c.Label(m("ai_tab_provider_label"))
+	r := c.Row(1)
+	r.W = min(r.W, ui.SelectWidth(names))
+	a.Select("settings/provider", r, names, selected, func(i int) {
+		s.changeProvider(func() (*data.Preferences, error) { return a.Data.SwitchProvider(providers[i]) })
+	})
+	c.Gap(1)
+	if p.Provider != data.Ollama && !p.TOSAgreed {
+		name := string(p.Provider)
+		if selected >= 0 {
+			name = names[selected]
+		}
+		if s.button(c, "tos", m("ai_tab_tos_agree_button", "provider", name), ui.Primary) {
+			a.setProvider("tosAgreed", true)
+		}
+		return
+	}
+	text := func(name, label, hint, placeholder string, value string, password bool) {
+		c.Label(m(label))
+		if changed, _ := a.Edit("settings/ai/"+name, c.Row(1), &value, ui.Field{Placeholder: placeholder, Password: password}); changed {
+			a.setProvider(name, value)
+		}
+		if hint != "" {
+			c.Faint(m(hint))
+		}
+		c.Gap(1)
+	}
+	switch p.Provider {
+	case data.OpenRouter:
+		text("apiKey", "ai_tab_openrouter_key_label", "ai_tab_stored_locally", "", p.APIKey, true)
+	case data.HuggingFace:
+		text("apiKey", "ai_tab_huggingface_key_label", "ai_tab_stored_locally", "", p.APIKey, true)
+	case data.Ollama:
+		text("baseUrl", "ai_tab_ollama_url_label", "ai_tab_ollama_hint", "", p.BaseURL, false)
+		s.drawNumber(c, "keep_alive_minutes", "ai_tab_ollama_keep_alive_label", p.KeepAliveMinutes, true)
+		c.Faint(m("ai_tab_ollama_keep_alive_hint"))
+		c.Gap(1)
+	default:
+		text("baseUrl", "ai_tab_openai_compatible_url_label", "ai_tab_openai_compatible_url_hint", "https://api.example.com/v1", p.BaseURL, false)
+		text("apiKey", "ai_tab_openai_compatible_key_label", "ai_tab_openai_compatible_key_hint", "", p.APIKey, true)
+	}
+	text("model", "ai_tab_model_label", "", "", p.Model, false)
+	quick := p.DisableThinking
+	if c.Checkbox("settings/ai/thinking", m("ai_tab_disable_thinking_label"), &quick) {
+		a.setProvider("disable_thinking", quick)
+	}
+	c.Gap(1)
+	c.Collapse("settings/advanced", m("ai_tab_advanced_heading"), false, func(c *ui.Column) {
+		c.Gap(1)
+		left := &ui.Column{UI: a.UI, X: c.X, Y: c.Y, W: (c.W - 2) / 2}
+		right := &ui.Column{UI: a.UI, X: c.X + left.W + 2, Y: c.Y, W: c.W - left.W - 2}
+		for i, field := range []struct {
+			name, label string
+			value       float64
+		}{
+			{"temperature", "temperature", p.Temperature}, {"max_tokens", "max_tokens", p.MaxTokens},
+			{"context_size", "context_size", p.ContextSize}, {"top_k", "top_k", p.TopK},
+			{"top_p", "top_p", p.TopP}, {"min_p", "min_p", p.MinP},
+			{"repetition_penalty", "repetition_penalty", p.RepetitionPenalty}, {"frequency_penalty", "frequency_penalty", p.FrequencyPenalty},
+			{"request_timeout_seconds", "request_timeout", p.RequestTimeout},
+		} {
+			into := left
+			if i%2 == 1 {
+				into = right
+			} else {
+				left.Y = max(left.Y, right.Y)
+				right.Y = left.Y
+			}
+			s.drawNumber(into, field.name, "ai_tab_"+field.label+"_label", field.value, field.name != "frequency_penalty" || p.Provider != data.Ollama)
+			into.Gap(1)
+		}
+		c.Y = max(left.Y, right.Y)
+		c.Faint(m("ai_tab_request_timeout_hint"))
+		c.Gap(1)
+		c.Label(m("ai_tab_forbidden_words_label"))
+		if !slices.Equal(trimmed(strings.Split(s.words, ",")), trimmed(p.ForbiddenWords)) {
+			s.words = strings.Join(p.ForbiddenWords, ", ")
+		}
+		if changed, _ := a.Edit("settings/ai/words", c.Row(1), &s.words, ui.Field{}); changed {
+			a.setProvider("forbidden_words", trimmed(strings.Split(s.words, ",")))
+		}
+		c.Gap(1)
+		if s.button(c, "reset", m("ai_tab_reset_defaults"), ui.Plain) {
+			s.changeProvider(a.Data.ResetSampling)
+		}
+	})
+}
+
+// drawNumber keeps text that isn't a number while it's being typed.
+func (s *settings) drawNumber(c *ui.Column, name, label string, value float64, usable bool) {
+	a, id := s.app, "settings/ai/"+name
+	c.Label(m(label))
+	if !usable {
+		a.Print(c.X+1, c.Y, number(value), ui.Style{Color: a.Theme.Border()})
+		c.Gap(1)
+		c.Faint(m("ai_tab_frequency_penalty_unsupported"))
+		return
+	}
+	text, known := s.numbers[name]
+	if n, ok := parseNumber(text); !known || ok && n != value || !ok && !a.Focused(id) {
+		text = number(value)
+	}
+	r := c.Row(1)
+	r.W = min(r.W, 24)
+	if changed, _ := a.Edit(id, r, &text, ui.Field{}); changed {
+		if n, ok := parseNumber(text); ok {
+			a.setProvider(name, n)
+		}
+	}
+	s.numbers[name] = text
+}
+
+// Content.
+
+func (s *settings) drawContent(c *ui.Column) {
+	a := s.app
+	blocked := a.preferences.BlockedTags
+	label := m("content_tab_blocked_tags_label")
+	if len(blocked) > 0 {
+		label += m("char_form_count_suffix", "count", itoa(len(blocked)))
+	}
+	c.Collapse("settings/tags", label, false, func(c *ui.Column) {
+		c.Gap(1)
+		s.picker.draw(c, "settings/tag", blocked, func(tag string) { a.set("blockedTags", toggle(blocked, tag)) })
+	})
+	if len(blocked) > 0 {
+		c.Label(strings.Join(blocked, ", "))
+	}
+	c.Faint(m("content_tab_blocked_tags_hint"))
+	c.Gap(1)
+	c.Label(m("content_tab_blocked_authors_label"))
+	s.area(c, "authors", &s.authors, "", 2)
+	c.Faint(m("content_tab_blocked_authors_hint"))
+	c.Gap(1)
+	if s.saveButton(c, "authors-save", m("content_tab_save"), ui.Plain) {
+		a.set("blockedAuthors", trimmed(strings.Split(s.authors, ",")))
+		s.savedAt["authors-save"] = time.Now()
+	}
+}
+
+// Comments.
+
+func (s *settings) loadComments() {
+	a := s.app
+	if !a.registered() || s.loadingComments {
+		return
+	}
+	s.loadingComments = true
+	fetched(a, a.Social.OwnComments, func(comments []*social.Comment, err error) {
+		if s.loadingComments = false; err != nil {
+			a.notifyError(err)
+			return
+		}
+		s.comments = comments
+	})
+}
+
+func (s *settings) drawComments(c *ui.Column) {
+	a := s.app
+	switch {
+	case !a.registered():
+		c.Faint(m("my_comments_signed_in_required"))
+		return
+	case len(s.comments) == 0 && s.loadingComments:
+		c.Faint(m("my_comments_loading"))
+		return
+	case len(s.comments) == 0:
+		c.Faint(m("my_comments_empty"))
+		return
+	}
+	for _, comment := range s.comments {
+		id := "settings/comment/" + comment.ID
+		style := ui.Style{Color: a.Theme.BaseContent, Strike: comment.Deleted}
+		if comment.Deleted {
+			style.Color = a.Theme.Faint()
+		}
+		c.Faint(messageTime(comment.CreatedAt))
+		c.Text(comment.Content, style)
+		if comment.Deleted {
+			c.Text(m("my_comments_delete_requested"), ui.Style{Color: a.Theme.Faint(), Italic: true})
+		}
+		flow := c.Flow()
+		if flow.Button(id+"/character", m("my_comments_view_character"), ui.Plain) {
+			a.menu = nil
+			a.visit(route{page: "character", id: comment.CharacterID})
+		}
+		if !comment.Deleted && flow.Button(id+"/delete", m("my_comments_delete"), ui.Danger) {
+			a.askDeleteComment(comment.ID, s.loadComments)
+		}
+		flow.End()
+		c.Gap(1)
+	}
+}
