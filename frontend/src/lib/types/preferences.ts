@@ -48,7 +48,6 @@ interface CommonProviderConfig {
   min_p: number;
   repetition_penalty: number;
   frequency_penalty: number;
-  forbidden_words: string[];
   disable_thinking: boolean;
   request_timeout_seconds: number; // how long to wait for a response before aborting, 0 = no timeout
   // Whether the user has accepted this provider's terms of service. Gates

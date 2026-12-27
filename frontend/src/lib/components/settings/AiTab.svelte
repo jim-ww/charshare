@@ -256,22 +256,6 @@
 			</div>
 			<span class="text-sm opacity-70">{m.ai_tab_request_timeout_hint()}</span>
 
-			<label class="form-control">
-				<span class="label-text">{m.ai_tab_forbidden_words_label()}</span>
-				<input
-					class="input input-bordered w-full"
-					value={provider.forbidden_words.join(', ')}
-					oninput={(e) =>
-						update(
-							'forbidden_words',
-							e.currentTarget.value
-								.split(',')
-								.map((w) => w.trim())
-								.filter(Boolean)
-						)}
-				/>
-			</label>
-
 			<button
 				class="btn btn-sm self-start"
 				type="button"

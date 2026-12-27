@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -419,9 +418,6 @@ func TestAISettings(t *testing.T) {
 	f.see("0.")
 	f.write("75")
 	f.until(func() bool { return f.preferences.Provider.Temperature == 0.75 })
-	f.fill("settings/ai/words", "one, two")
-	f.until(func() bool { return slices.Equal(f.preferences.Provider.ForbiddenWords, []string{"one", "two"}) })
-	f.see("one, two")
 	f.press("settings/reset")
 	f.until(func() bool { return f.preferences.Provider.Temperature == 1.15 })
 	f.see("1.15")

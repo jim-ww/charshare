@@ -36,16 +36,15 @@ type ProviderConfig struct {
 
 // Sampling holds the settings that "reset to defaults" covers.
 type Sampling struct {
-	Temperature       float64  `json:"temperature"`
-	MaxTokens         float64  `json:"max_tokens"`
-	ContextSize       float64  `json:"context_size"`
-	TopK              float64  `json:"top_k"`
-	TopP              float64  `json:"top_p"`
-	MinP              float64  `json:"min_p"`
-	RepetitionPenalty float64  `json:"repetition_penalty"`
-	FrequencyPenalty  float64  `json:"frequency_penalty"`
-	ForbiddenWords    []string `json:"forbidden_words"`
-	RequestTimeout    float64  `json:"request_timeout_seconds"` // 0 waits forever
+	Temperature       float64 `json:"temperature"`
+	MaxTokens         float64 `json:"max_tokens"`
+	ContextSize       float64 `json:"context_size"`
+	TopK              float64 `json:"top_k"`
+	TopP              float64 `json:"top_p"`
+	MinP              float64 `json:"min_p"`
+	RepetitionPenalty float64 `json:"repetition_penalty"`
+	FrequencyPenalty  float64 `json:"frequency_penalty"`
+	RequestTimeout    float64 `json:"request_timeout_seconds"` // 0 waits forever
 }
 
 func defaultProvider(provider Provider) ProviderConfig {

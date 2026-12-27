@@ -23,7 +23,6 @@ type settings struct {
 	account  accountForm
 	personas personaForm
 	numbers  map[string]string // as typed
-	words    string            // as typed, separated by commas
 	picker   tagPicker
 	authors  string
 
@@ -512,14 +511,6 @@ func (s *settings) drawAI(c *ui.Column) {
 		}
 		c.Y = max(left.Y, right.Y)
 		c.Faint(m("ai_tab_request_timeout_hint"))
-		c.Gap(1)
-		c.Label(m("ai_tab_forbidden_words_label"))
-		if !slices.Equal(trimmed(strings.Split(s.words, ",")), trimmed(p.ForbiddenWords)) {
-			s.words = strings.Join(p.ForbiddenWords, ", ")
-		}
-		if changed, _ := a.Edit("settings/ai/words", c.Row(1), &s.words, ui.Field{}); changed {
-			a.setProvider("forbidden_words", trimmed(strings.Split(s.words, ",")))
-		}
 		c.Gap(1)
 		if s.button(c, "reset", m("ai_tab_reset_defaults"), ui.Plain) {
 			s.changeProvider(a.Data.ResetSampling)
