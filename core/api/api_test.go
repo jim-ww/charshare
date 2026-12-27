@@ -13,13 +13,14 @@ import (
 	"charshare/core/ai"
 	"charshare/core/data"
 	"charshare/core/jsonx"
+	"charshare/core/network"
 	"charshare/core/store"
 	"charshare/core/vault"
 )
 
 func newCore(t *testing.T) *Core {
 	dir := t.TempDir()
-	return New(Platform{OpenStore: func() (store.Store, error) { return store.OpenFile(dir) }, KDF: vault.NativeKDF, FetchAI: ai.HTTPFetch(http.DefaultClient)})
+	return New(Platform{OpenStore: func() (store.Store, error) { return store.OpenFile(dir) }, KDF: vault.NativeKDF, FetchAI: ai.HTTPFetch(http.DefaultClient), Network: network.NewPolicy(network.Settings{})})
 }
 
 func (c *Core) call(name string, input []byte) ([]byte, error) {
@@ -83,7 +84,7 @@ func TestStorage(t *testing.T) {
 func TestStorageOpensOnceItCan(t *testing.T) {
 	failure := errors.New("in use")
 	dir := t.TempDir()
-	c := New(Platform{KDF: vault.NativeKDF, OpenStore: func() (store.Store, error) {
+	c := New(Platform{KDF: vault.NativeKDF, Network: network.NewPolicy(network.Settings{}), OpenStore: func() (store.Store, error) {
 		if failure != nil {
 			return nil, failure
 		}

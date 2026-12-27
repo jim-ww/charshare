@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
-import { core, inEachBrowser, origin } from './setup.mjs';
+import { CHARACTER, core, inEachBrowser, origin, seedPage } from './setup.mjs';
 
-const CHARACTER = {
-	id: 'pk:id', version: 1, name: 'Aria', media: [], description: '', personality: '', scenario: '', tags: [], nsfw: false,
-	language: 'en', system_prompt: '', first_message: '', alternate_greetings: [], example_dialogues: [],
-	comments_enabled: false, slideshow_enabled: false, forked_from: null, author: 'pk', created_at: 1, updated_at: 1,
-	deleted: false, deleted_at: null
-};
 const CHARACTERS = { 'pk:id': { id: 'pk:id', published: false, character: CHARACTER } };
 // Surrounding spaces must survive every dialog.
 const PASSPHRASE = ' pässword 👋 ';
@@ -20,42 +14,7 @@ const chat = (id, name, content = 'Hi') => ({
 });
 
 inEachBrowser((t) => {
-	/** Fills IndexedDB the way versions before the Go core did. */
-	async function seed(documents, passphrase) {
-		await t.page.goto(`${origin}/logo.png`); // same origin, but doesn't start the app
-		await t.page.evaluate(async ({ documents, passphrase }) => {
-			const base64 = (buffer) => btoa(Array.from(new Uint8Array(buffer), (byte) => String.fromCharCode(byte)).join(''));
-			const random = (size) => crypto.getRandomValues(new Uint8Array(size));
-			if (passphrase) {
-				const encoder = new TextEncoder();
-				const [salt, wrapIv] = [random(16), random(12)];
-				const password = await crypto.subtle.importKey('raw', encoder.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-				const wrapper = await crypto.subtle.deriveKey(
-					{ name: 'PBKDF2', salt, iterations: 250_000, hash: 'SHA-256' }, password, { name: 'AES-GCM', length: 256 }, false, ['encrypt']
-				);
-				const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
-				for (const [name, value] of Object.entries(documents)) {
-					const iv = random(12);
-					documents[name] = { iv: base64(iv), data: base64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(JSON.stringify(value)))) };
-				}
-				documents['charshare:encryption-meta'] = {
-					version: 1, salt: base64(salt), iterations: 250_000, wrapIv: base64(wrapIv),
-					wrappedDek: base64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: wrapIv }, wrapper, await crypto.subtle.exportKey('raw', key)))
-				};
-			}
-			const database = await new Promise((resolve, reject) => {
-				const request = indexedDB.open('keyval-store');
-				request.onupgradeneeded = () => request.result.createObjectStore('keyval');
-				request.onsuccess = () => resolve(request.result);
-				request.onerror = () => reject(request.error);
-			});
-			const transaction = database.transaction('keyval', 'readwrite');
-			for (const [name, value] of Object.entries(documents)) transaction.objectStore('keyval').put(value, name);
-			await new Promise((resolve) => (transaction.oncomplete = resolve));
-			database.close();
-		}, { documents, passphrase });
-	}
-
+	const seed = (documents, passphrase) => seedPage(t.page, documents, passphrase);
 	const stored = () => t.page.evaluate(async () => {
 		const database = await new Promise((resolve) => {
 			const request = indexedDB.open('keyval-store');

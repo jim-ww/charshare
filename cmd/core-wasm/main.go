@@ -7,6 +7,7 @@ import (
 	"syscall/js"
 
 	"charshare/core/api"
+	"charshare/core/network"
 	"charshare/core/store"
 )
 
@@ -15,6 +16,8 @@ func main() {
 		OpenStore: func() (store.Store, error) { return browserStore{js.Global().Get("coreStorage")}, nil },
 		KDF:       browserKDF,
 		FetchAI:   browserFetch,
+		DialRelay: browserDial,
+		Network:   network.NewPolicy(network.Settings{Mode: network.Full}),
 	})
 	js.Global().Set("coreCall", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		id, operation, input := args[0].String(), args[1].String(), []byte(args[2].String())

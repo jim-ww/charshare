@@ -14,7 +14,10 @@ import (
 	"charshare/core/data"
 	"charshare/core/identity"
 	"charshare/core/jsonx"
+	"charshare/core/network"
+	"charshare/core/nostr"
 	"charshare/core/share"
+	"charshare/core/social"
 	"charshare/core/store"
 	"charshare/core/vault"
 )
@@ -39,10 +42,11 @@ type Core struct {
 	operations map[string]operation
 	platform   Platform
 
-	mu    sync.Mutex
-	vault *vault.Vault // nil until opened
-	data  *data.Data
-	ai    *ai.AI
+	mu     sync.Mutex
+	vault  *vault.Vault // nil until opened
+	data   *data.Data
+	ai     *ai.AI
+	social *social.Client
 
 	runningMu sync.Mutex
 	running   map[string]context.CancelFunc
@@ -55,6 +59,8 @@ type Platform struct {
 	OpenStore func() (store.Store, error)
 	KDF       vault.KDF
 	FetchAI   ai.Fetch
+	DialRelay nostr.Dial
+	Network   *network.Policy
 }
 
 func New(platform Platform) *Core {
@@ -75,6 +81,7 @@ func New(platform Platform) *Core {
 	maps.Copy(c.operations, c.storageOperations())
 	maps.Copy(c.operations, c.dataOperations())
 	maps.Copy(c.operations, c.aiOperations())
+	maps.Copy(c.operations, c.socialOperations())
 	return c
 }
 
@@ -134,6 +141,12 @@ func (c *Core) open() error {
 	}
 	c.vault, c.data = v, data.New(v)
 	c.ai = &ai.AI{Data: c.data, Fetch: c.platform.FetchAI}
+	policy := c.platform.Network
+	pool := nostr.NewPool(c.platform.DialRelay,
+		func() error { return policy.Allow(network.Read) },
+		func() error { return policy.Allow(network.Publish) })
+	policy.OnChange(pool.Disconnect)
+	c.social = social.New(c.data, pool)
 	return nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"charshare/core/ai"
 	"charshare/core/api"
 	"charshare/core/network"
+	"charshare/core/nostr"
 	"charshare/core/store"
 	"charshare/core/vault"
 )
@@ -18,8 +19,10 @@ func newCore() *api.Core {
 			}
 			return store.OpenFile(dir)
 		},
-		KDF:     vault.NativeKDF,
-		FetchAI: ai.HTTPFetch(policy.Client(network.AI)),
+		KDF:       vault.NativeKDF,
+		FetchAI:   ai.HTTPFetch(policy.Client(network.AI)),
+		DialRelay: nostr.NativeDial(policy.Client(network.Read)),
+		Network:   policy,
 	})
 }
 
