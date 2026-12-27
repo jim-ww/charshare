@@ -8,6 +8,7 @@ require (
 	github.com/coder/websocket v1.8.14
 	github.com/gdamore/tcell/v3 v3.6.0
 	github.com/mattn/go-sixel v0.0.14
+	github.com/soniakeys/quant v1.0.0
 	github.com/wailsapp/wails/v3 v3.0.0-alpha2.117
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/image v0.49.0
@@ -28,7 +29,6 @@ require (
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
-	github.com/soniakeys/quant v1.0.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )

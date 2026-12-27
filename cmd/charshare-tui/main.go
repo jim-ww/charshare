@@ -16,6 +16,7 @@ import (
 	"charshare/core/network"
 	"charshare/native"
 	"charshare/tui"
+	"charshare/tui/ui"
 )
 
 func main() {
@@ -39,7 +40,11 @@ func run(link string, images bool) error {
 			width, height = w, h
 		}
 	}
-	screen, err := tcell.NewScreen()
+	tty, err := tcell.NewDevTty()
+	if err != nil {
+		return err
+	}
+	screen, err := tcell.NewTerminfoScreenFromTty(ui.NewTty(tty))
 	if err != nil {
 		return err
 	}

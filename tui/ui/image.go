@@ -5,46 +5,76 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/mattn/go-sixel"
+	"github.com/soniakeys/quant/median"
 	"golang.org/x/image/draw"
 )
 
 // Picture is an image that can be shown in any size.
 type Picture struct {
 	source image.Image
+	small  image.Image // for small sizes, which is faster
+	colors color.Palette
 	scaled map[scaling]*rendered
+
+	mu       sync.Mutex // for what is below, used by goroutines
+	nearest  []int16    // color for the upper 5 bits of red, green and blue, or -1
+	paletted map[size]*image.Paletted
 }
 
-// maxPixels is enough for a picture that fills the screen.
-const maxPixels = 1600
+// maxPixels is enough for a picture that fills the screen, and smallPixels for
+// one on a card.
+const maxPixels, smallPixels = 1600, 640
 
+// NewPicture takes a moment, so it's best used in the background.
 func NewPicture(source image.Image) *Picture {
-	size := source.Bounds().Size()
-	if longest := max(size.X, size.Y); longest > maxPixels {
-		small := image.NewRGBA(image.Rect(0, 0, max(size.X*maxPixels/longest, 1), max(size.Y*maxPixels/longest, 1)))
-		draw.ApproxBiLinear.Scale(small, small.Bounds(), source, source.Bounds(), draw.Src, nil)
-		source = small
+	p := &Picture{source: shrink(source, maxPixels), nearest: make([]int16, 1<<15), scaled: map[scaling]*rendered{}, paletted: map[size]*image.Paletted{}}
+	p.small = shrink(p.source, smallPixels)
+	// One is left for the background.
+	p.colors = median.Quantizer(255).Quantize(make(color.Palette, 0, 255), shrink(p.small, 160))
+	for i := range p.nearest {
+		p.nearest[i] = -1
 	}
-	return &Picture{source: source, scaled: map[scaling]*rendered{}}
+	return p
+}
+
+func shrink(source image.Image, longest int) image.Image {
+	from := source.Bounds().Size()
+	now := max(from.X, from.Y)
+	if now <= longest {
+		return source
+	}
+	small := image.NewRGBA(image.Rect(0, 0, max(from.X*longest/now, 1), max(from.Y*longest/now, 1)))
+	draw.BiLinear.Scale(small, small.Bounds(), source, source.Bounds(), draw.Src, nil)
+	return small
 }
 
 func (p *Picture) Size() image.Point { return p.source.Bounds().Size() }
 
 type scaling struct {
-	width, height int  // in cells
-	top, rows     int  // the visible part
-	cover         bool // cut off what doesn't fit, instead of leaving space
-	background    Color
-	sixel         bool
+	size
+	top, rows int // the visible part
+	sixel     bool
 }
 
-// rendered is nil inside while it's in the works.
+type size struct {
+	width, height int  // in cells
+	cellW, cellH  int  // in pixels
+	cover         bool // cut off what doesn't fit, instead of leaving space
+	background    Color
+}
+
+// rendered is empty while it's in the works.
 type rendered struct {
+	result chan rendered
+	late   bool        // not worth waiting for anymore
 	pixels *image.RGBA // two for each cell, above each other
 	sixel  string
 }
@@ -57,46 +87,95 @@ type placement struct {
 type imageDrawer struct {
 	wanted    []placement // sixels in this frame
 	shown     []placement // sixels on the screen
+	pending   []*rendered // what this frame would like to have
 	animating bool        // something needs a new frame soon
-	// since is when each picture got to where it is, in this frame and the last.
-	since, sinceBefore map[spot]time.Time
-	workers            chan struct{}
+	workers   chan struct{}
 }
 
-type spot struct {
-	picture       *Picture
-	rect, visible Rect
-}
+// patience is how long a frame waits for its pictures. Drawing it without them
+// first would make them blink.
+const patience = 80 * time.Millisecond
 
-// settleTime is how long a picture stays in place before it's drawn as a
-// sixel. While it moves, characters are much faster.
-const settleTime = 150 * time.Millisecond
-
-// settled reports whether a picture isn't moving.
-func (d *imageDrawer) settled(p spot) bool {
-	since, known := d.sinceBefore[p]
-	if !known {
-		since = time.Now()
+// wait reports whether there is anything new to draw.
+func (d *imageDrawer) wait() (news bool) {
+	if len(d.pending) == 0 {
+		return false
 	}
-	d.since[p] = since
-	return time.Since(since) >= settleTime
+	timeout := time.NewTimer(patience)
+	defer timeout.Stop()
+	for i, out := range d.pending {
+		if out.result == nil { // the same picture twice
+			continue
+		}
+		select {
+		case result := <-out.result:
+			*out, news = result, true
+		case <-timeout.C:
+			for _, out := range d.pending[i:] {
+				out.late = true
+			}
+			return news
+		}
+	}
+	return news
 }
 
-// scale draws the visible part of a picture into pixels of the given size.
-func (p *Picture) scale(s scaling, cellW, cellH int) *image.RGBA {
-	out := image.NewRGBA(image.Rect(0, s.top*cellH, s.width*cellW, (s.top+s.rows)*cellH))
-	draw.Draw(out, out.Bounds(), image.NewUniform(color.RGBA{s.background.R, s.background.G, s.background.B, 255}), image.Point{}, draw.Src)
-	size := p.Size()
-	if size.X == 0 || size.Y == 0 {
+func (d *imageDrawer) need(out *rendered) {
+	if !out.late {
+		d.pending = append(d.pending, out)
+	}
+}
+
+// scale draws a picture in the given size.
+func (p *Picture) scale(s size) *image.RGBA {
+	width, height := s.width*s.cellW, s.height*s.cellH
+	out := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.Draw(out, out.Bounds(), image.NewUniform(s.background.rgba()), image.Point{}, draw.Src)
+	from := p.Size()
+	if from.X == 0 || from.Y == 0 {
 		return out
 	}
-	width, height := s.width*cellW, s.height*cellH
-	w, h := width, size.Y*width/size.X
+	w, h := width, from.Y*width/from.X
 	if h > height != s.cover {
-		w, h = size.X*height/size.Y, height
+		w, h = from.X*height/from.Y, height
 	}
 	x, y := (width-w)/2, (height-h)/2
-	draw.BiLinear.Scale(out, image.Rect(x, y, x+max(w, 1), y+max(h, 1)), p.source, p.source.Bounds(), draw.Over, nil)
+	source := p.source
+	if max(w, h) <= smallPixels {
+		source = p.small
+	}
+	draw.BiLinear.Scale(out, image.Rect(x, y, x+max(w, 1), y+max(h, 1)), source, source.Bounds(), draw.Over, nil)
+	return out
+}
+
+func (c Color) rgba() color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
+
+// prepare does the slow part of a sixel once for each size, which is scaling
+// it.
+func (p *Picture) prepare(s size) *image.Paletted {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if out := p.paletted[s]; out != nil {
+		return out
+	}
+	scaled, background := p.scale(s), s.background.rgba()
+	out := image.NewPaletted(scaled.Bounds(), append(slices.Clip(p.colors), background))
+	for i := range out.Pix {
+		c := color.RGBA{scaled.Pix[i*4], scaled.Pix[i*4+1], scaled.Pix[i*4+2], 255}
+		if c == background || len(p.colors) == 0 {
+			out.Pix[i] = uint8(len(p.colors))
+			continue
+		}
+		at := int(c.R)>>3<<10 | int(c.G)>>3<<5 | int(c.B)>>3
+		if p.nearest[at] < 0 {
+			p.nearest[at] = int16(p.colors.Index(color.RGBA{c.R&^7 | 4, c.G&^7 | 4, c.B&^7 | 4, 255}))
+		}
+		out.Pix[i] = uint8(p.nearest[at])
+	}
+	if len(p.paletted) >= 4 { // from resizing
+		clear(p.paletted)
+	}
+	p.paletted[s] = out
 	return out
 }
 
@@ -119,30 +198,38 @@ func (u *UI) Backdrop(r Rect, p *Picture) {
 // Image shows a picture, or an empty area until it's ready.
 func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 	visible := r.Intersect(u.clip)
-	if visible.Empty() || p == nil {
+	if p == nil || r.Empty() {
 		u.Fill(r, background)
 		return
 	}
-	s := scaling{width: r.W, height: r.H, top: visible.Y - r.Y, rows: visible.H, cover: cover, background: background}
+	s := scaling{size{r.W, r.H, u.SixelCell.W, u.SixelCell.H, cover, background}, visible.Y - r.Y, visible.H, true}
+	if visible.Empty() {
+		// It's close enough to be drawn, so it may be scrolled to next.
+		if s.top, s.rows = 0, r.H; u.SixelCell.W > 0 {
+			u.render(p, s)
+		}
+		return
+	}
 	// Drawing on the last row can make the terminal scroll.
-	possible := u.SixelCell.W > 0 && visible.W == r.W && visible.Y+visible.H < u.height
-	if possible && !u.images.settled(spot{p, r, visible}) {
-		u.Animate()
-	} else if possible && !u.covered(visible) {
-		s.sixel = true
-		if out := u.render(p, s); out.sixel != "" {
-			// The text below has a color that nothing else has. So it only
-			// gets written, and with that erases the image, when it's gone.
-			style := tcell.StyleDefault.Foreground(tcell.NewRGBColor(1, 2, 3)).Background(background.tcell())
-			u.screen.FillArea(visible.X, visible.Y, visible.W, visible.H, ' ', style)
-			u.images.wanted = append(u.images.wanted, placement{visible, out.sixel})
+	if visible.W == r.W && u.SixelCell.W > 0 && !u.covered(visible) && visible.Y+visible.H < u.height {
+		out := u.render(p, s)
+		if out.sixel == "" {
+			u.Fill(r, background)
+			u.images.need(out)
 			return
 		}
+		// The text below has a color that nothing else has. So it only
+		// gets written, and with that erases the image, when it's gone.
+		style := tcell.StyleDefault.Foreground(tcell.NewRGBColor(1, 2, 3)).Background(background.tcell())
+		u.screen.FillArea(visible.X, visible.Y, visible.W, visible.H, ' ', style)
+		u.images.wanted = append(u.images.wanted, placement{visible, out.sixel})
+		return
 	}
-	s.top, s.rows, s.sixel = 0, r.H, false
+	s.cellW, s.cellH, s.top, s.rows, s.sixel = 1, 2, 0, r.H, false
 	out := u.render(p, s)
 	if out.pixels == nil {
 		u.Fill(r, background)
+		u.images.need(out)
 		return
 	}
 	at := func(x, y int) Color {
@@ -159,38 +246,45 @@ func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 
 func (u *UI) render(p *Picture, s scaling) *rendered {
 	if out := p.scaled[s]; out != nil {
+		select {
+		case result := <-out.result:
+			*out = result
+		default:
+		}
 		return out
 	}
 	if len(p.scaled) > 40 { // from scrolling and resizing
 		clear(p.scaled)
 	}
-	out := &rendered{}
+	result := make(chan rendered, 1)
+	out := &rendered{result: result}
 	p.scaled[s] = out
 	if u.images.workers == nil {
-		u.images.workers = make(chan struct{}, 3)
+		u.images.workers = make(chan struct{}, runtime.NumCPU())
 	}
-	cell := u.SixelCell
 	go func() {
 		u.images.workers <- struct{}{}
 		defer func() { <-u.images.workers }()
 		var done rendered
 		if s.sixel {
+			part := p.prepare(s.size).SubImage(image.Rect(0, s.top*s.cellH, s.width*s.cellW, (s.top+s.rows)*s.cellH))
 			var data bytes.Buffer
-			if sixel.NewEncoder(&data).Encode(p.scale(s, cell.W, cell.H)) == nil {
+			if sixel.NewEncoder(&data).Encode(part) == nil {
 				done.sixel = data.String()
 			}
 		} else {
-			done.pixels = p.scale(s, 1, 2)
+			done.pixels = p.scale(s.size)
 		}
-		u.Do(func() { *out = done })
+		result <- done
+		u.Do(func() {}) // draws it, if no frame has waited
 	}()
 	return out
 }
 
-// show draws the sixels that aren't on the screen yet.
-func (d *imageDrawer) show(u *UI) {
+// show returns what draws the sixels that aren't on the screen yet.
+func (d *imageDrawer) show() string {
 	if slices.Equal(d.wanted, d.shown) {
-		return
+		return ""
 	}
 	var out strings.Builder
 	for _, p := range d.wanted {
@@ -199,9 +293,7 @@ func (d *imageDrawer) show(u *UI) {
 		}
 	}
 	d.shown = d.wanted
-	if tty, ok := u.screen.Tty(); ok && out.Len() > 0 {
-		tty.Write([]byte(out.String()))
-	}
+	return out.String()
 }
 
 // Animate asks for another frame soon, even if nothing happens until then.

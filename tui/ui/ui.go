@@ -237,9 +237,11 @@ func (u *UI) Frame(draw func()) {
 			break
 		}
 	}
+	if u.images.wait() {
+		u.frame(draw)
+	}
 	u.pressing = ""
-	u.screen.Show()
-	u.images.show(u)
+	u.showFrame()
 }
 
 func (u *UI) frame(draw func()) {
@@ -248,7 +250,7 @@ func (u *UI) frame(draw func()) {
 	u.before, u.areas = u.areas, nil
 	u.popups, u.layer, u.again = nil, 0, false
 	u.images.wanted, u.images.animating = nil, false
-	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since
+	u.images.pending = nil
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
 	u.focusGroups, u.group, u.groupStart = nil, "", map[string]string{}
 	u.focusOrder, u.focusRects, u.focusLayer, u.tip, u.home, u.mainScroll = nil, nil, 0, "", "", ""
@@ -343,7 +345,7 @@ func (u *UI) nextStop(step int) string {
 	if group == "" {
 		return u.focusOrder[i]
 	}
-	for _, id := range []string{u.groupFocus[group], u.groupStart[group]} {
+	for _, id := range []string{u.groupStart[group], u.groupFocus[group]} {
 		if at := slices.Index(u.focusOrder, id); at >= 0 && u.focusGroups[at] == group {
 			return id
 		}
@@ -351,8 +353,16 @@ func (u *UI) nextStop(step int) string {
 	return u.focusOrder[slices.Index(u.focusGroups, group)]
 }
 
-// StartGroup sets which widget Tab goes to if it hasn't been in a group yet.
+// StartGroup sets where the keyboard enters a group. Otherwise Tab goes to
+// where it was last, and arrow keys to what is closest.
 func (u *UI) StartGroup(group, id string) { u.groupStart[group] = id }
+
+// NextGroup does what Tab does.
+func (u *UI) NextGroup() {
+	if len(u.focusOrder) > 0 {
+		u.Focus(u.nextStop(1))
+	}
+}
 
 // Group makes Tab treat the widgets drawn until the returned function is
 // called as one. Arrow keys move between them.
@@ -434,9 +444,14 @@ func (u *UI) moveFocusTowards(key *tcell.EventKey) {
 			best, bestAt = distance, i
 		}
 	}
-	if bestAt >= 0 {
-		u.Focus(u.focusOrder[bestAt])
+	if bestAt < 0 {
+		return
 	}
+	to := u.focusOrder[bestAt]
+	if group := u.focusGroups[bestAt]; group != u.focusGroups[at] && u.Reachable(u.groupStart[group]) {
+		to = u.groupStart[group]
+	}
+	u.Focus(to)
 }
 
 func (u *UI) Screen() Rect { return Rect{0, 0, u.width, u.height} }

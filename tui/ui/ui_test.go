@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"io"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
+	"github.com/mattn/go-sixel"
 )
 
 type fixture struct {
@@ -367,50 +369,79 @@ func TestImages(t *testing.T) {
 			u.Popup(Rect{2, 1, 3, 2}, false, func() { u.Fill(Rect{2, 1, 3, 2}, Color{0, 255, 0}) })
 		}
 	})
-	wait := func() {
-		(<-f.jobs)()
-		f.Frame(f.draw)
-	}
-	wait()
+	f.Frame(f.draw)
 	for y, want := range map[int]string{0: "#FF0000", 3: "#0000FF"} {
 		text, style, _ := f.screen.Get(4, y)
 		if got := style.GetForeground().CSS(); text != "▀" || got != want {
 			t.Errorf("row %d: got %s in %s", y, text, got)
 		}
 	}
-	f.SixelCell.W, f.SixelCell.H = 8, 16
-	// It's drawn with characters until it has stayed in place for a while.
-	still := func() {
+	sixels := func(want int) {
 		t.Helper()
 		f.Frame(f.draw)
-		if text, _, _ := f.screen.Get(4, y+1); text != "▀" || len(f.images.shown) != 0 || !f.images.animating {
-			t.Errorf("moving: got %q, %d sixels, animating %v", text, len(f.images.shown), f.images.animating)
+		if n := len(f.images.shown); n != want {
+			t.Errorf("%d sixels", n)
 		}
-		time.Sleep(settleTime)
-		f.Frame(f.draw)
 	}
-	still()
-	wait()
-	if n := len(f.images.shown); n != 1 || f.images.animating {
-		t.Fatalf("%d sixels, animating %v", n, f.images.animating)
-	}
-	y = 3
-	still()
-	if n := len(f.images.shown); n != 1 {
-		t.Fatalf("%d sixels after moving", n)
+	f.SixelCell.W, f.SixelCell.H = 8, 16
+	for y = range 8 { // it's never missing while it moves, also when cut off
+		sixels(1)
 	}
 	y = 0
-	still()
 	popup = true
-	f.Frame(f.draw)
-	if text, _, _ := f.screen.Get(7, 0); text != "▀" || len(f.images.shown) != 0 {
-		t.Errorf("sixel over a popup: %q, %d", text, len(f.images.shown))
+	sixels(0)
+	if text, _, _ := f.screen.Get(7, 0); text != "▀" {
+		t.Errorf("got %q next to a popup", text)
 	}
 	popup = false
-	f.Frame(f.draw)
-	if n := len(f.images.shown); n != 1 {
-		t.Errorf("%d sixels", n)
+	sixels(1)
+}
+
+type writes struct {
+	tcell.Tty
+	all []string
+}
+
+func (w *writes) Write(b []byte) (int, error) {
+	w.all = append(w.all, string(b))
+	return len(b), nil
+}
+
+func TestTty(t *testing.T) {
+	w := &writes{}
+	tty := NewTty(w)
+	tty.Write([]byte("a"))
+	tty.hold()
+	tty.Write([]byte("\x1b[?2026htext"))
+	tty.Write([]byte("\x1b[?2026l"))
+	tty.release("image")
+	tty.Write([]byte("b"))
+	if want := []string{"a", "\x1b[?2026htextimage\x1b[?2026l", "b"}; !slices.Equal(w.all, want) {
+		t.Errorf("got %q", w.all)
 	}
+}
+
+func BenchmarkImages(b *testing.B) {
+	source := image.NewRGBA(image.Rect(0, 0, 1024, 1536))
+	for y := range 1536 {
+		for x := range 1024 {
+			source.Set(x, y, color.RGBA{uint8(x / 4), uint8(y / 6), uint8(x * y >> 12), 255})
+		}
+	}
+	s := size{width: 26, height: 13, cellW: 10, cellH: 20, cover: true}
+	b.Run("first", func(b *testing.B) {
+		p := NewPicture(source)
+		for b.Loop() {
+			clear(p.paletted)
+			p.prepare(s)
+		}
+	})
+	b.Run("cut", func(b *testing.B) {
+		p := NewPicture(source)
+		for b.Loop() {
+			sixel.NewEncoder(io.Discard).Encode(p.prepare(s).SubImage(image.Rect(0, 60, 260, 260)))
+		}
+	})
 }
 
 func TestThemes(t *testing.T) {
