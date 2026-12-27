@@ -170,6 +170,12 @@ func decodeHex(s string, size int) ([]byte, bool) {
 	return b, err == nil
 }
 
+// IsPublicKey reports whether s is formatted like a public key.
+func IsPublicKey(s string) bool {
+	_, ok := decodeHex(s, 32)
+	return ok
+}
+
 // Value returns the first value of the first tag with this name.
 func (e Event) Value(name string) (string, bool) {
 	for _, tag := range e.Tags {

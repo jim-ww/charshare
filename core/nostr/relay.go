@@ -59,6 +59,8 @@ type relay struct {
 	failedAt time.Time
 	// limited holds when each message type may be sent again.
 	limited map[string]time.Time
+	// cantCount is whether the relay has ignored or refused a COUNT.
+	cantCount bool
 }
 
 type dialing struct {
@@ -78,6 +80,7 @@ type link struct {
 	nextID int
 	subs   map[string]*subscription
 	acks   map[string][]chan error // by event ID
+	counts map[string]chan int     // by query ID, closed if refused
 }
 
 type subscription struct {
@@ -143,7 +146,7 @@ func (r *relay) open(attempt *dialing) {
 		r.failedAt = time.Now()
 	default:
 		r.failedAt = time.Time{}
-		attempt.link = &link{relay: r, conn: conn, done: make(chan struct{}), subs: map[string]*subscription{}, acks: map[string][]chan error{}}
+		attempt.link = &link{relay: r, conn: conn, done: make(chan struct{}), subs: map[string]*subscription{}, acks: map[string][]chan error{}, counts: map[string]chan int{}}
 		r.link = attempt.link
 		go attempt.link.read()
 	}
@@ -300,6 +303,39 @@ func (l *link) publish(ctx context.Context, e Event) error {
 	}
 }
 
+// count asks how many events match (NIP-45). Relays that don't support it may
+// not answer.
+func (l *link) count(ctx context.Context, filter Filter) (int, error) {
+	if err := l.relay.waitForLimit(ctx, "REQ"); err != nil {
+		return 0, err
+	}
+	answer := make(chan int, 1)
+	l.mu.Lock()
+	l.nextID++
+	id := strconv.Itoa(l.nextID)
+	l.counts[id] = answer
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(l.counts, id)
+	}()
+	if err := l.send("COUNT", id, filter); err != nil {
+		return 0, err
+	}
+	select {
+	case n, ok := <-answer:
+		if !ok {
+			return 0, errCantCount
+		}
+		return n, nil
+	case <-l.done:
+		return 0, errDisconnected
+	case <-ctx.Done():
+		return 0, errCantCount
+	}
+}
+
 func (l *link) read() {
 	defer l.close()
 	for {
@@ -347,6 +383,23 @@ func (l *link) handle(data []byte) {
 		if s := l.subs[text(1)]; s != nil {
 			delete(l.subs, s.id)
 			s.ended <- &ClosedError{Message: text(2)}
+		}
+		if answer := l.counts[text(1)]; answer != nil {
+			delete(l.counts, text(1))
+			close(answer)
+		}
+		l.mu.Unlock()
+	case "COUNT":
+		var result struct {
+			Count *int `json:"count"`
+		}
+		if len(parts) < 3 || jsonx.Unmarshal(parts[2], &result) != nil || result.Count == nil || *result.Count < 0 {
+			return
+		}
+		l.mu.Lock()
+		if answer := l.counts[text(1)]; answer != nil {
+			delete(l.counts, text(1))
+			answer <- *result.Count
 		}
 		l.mu.Unlock()
 	case "OK":

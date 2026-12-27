@@ -14,6 +14,7 @@ import (
 const (
 	queryTimeout   = 10 * time.Second
 	publishTimeout = 10 * time.Second
+	countTimeout   = 4 * time.Second
 	minRetry       = time.Second
 	maxRetry       = time.Minute
 )
@@ -81,11 +82,26 @@ func (p *Pool) lookup(urls []string) []*relay {
 	return out
 }
 
+// Reachable leaves out relays that failed recently, unless that leaves none.
+func (p *Pool) Reachable(urls []string) []string {
+	var all, working []string
+	for _, r := range p.lookup(urls) {
+		all = append(all, r.url)
+		if !r.recentlyFailed() {
+			working = append(working, r.url)
+		}
+	}
+	if len(working) == 0 {
+		return all
+	}
+	return working
+}
+
 // Query passes every stored event matching filter to event, one at a time and
 // without duplicates, as they arrive. event must not wait for other relay
-// traffic. It fails only if no relay answered, so
-// that "nothing found" and "network down" can be told apart. If just some
-// didn't answer, missing says why.
+// traffic. It fails only if no relay answered, so that "nothing found" and
+// "network down" can be told apart. If just some didn't answer, missing says
+// why.
 func (p *Pool) Query(ctx context.Context, urls []string, filter Filter, event func(Event)) (missing []error, err error) {
 	if err := p.allowRead(); err != nil {
 		return nil, err
@@ -125,6 +141,51 @@ func (p *Pool) Query(ctx context.Context, urls []string, filter Filter, event fu
 		return nil, errors.Join(missing...)
 	}
 	return missing, nil
+}
+
+var errCantCount = errors.New("the relay doesn't count events")
+
+// Count returns the highest number of matching events any relay knows of
+// (NIP-45), or false if none of them can tell.
+func (p *Pool) Count(ctx context.Context, urls []string, filter Filter) (int, bool) {
+	if p.allowRead() != nil || filter.Impossible() {
+		return 0, false
+	}
+	// Connecting may take as long as the answer.
+	ctx, cancel := context.WithTimeout(ctx, 2*countTimeout)
+	defer cancel()
+	relays := p.lookup(urls)
+	results := make(chan int, len(relays))
+	for _, r := range relays {
+		go func() {
+			r.mu.Lock()
+			cantCount := r.cantCount
+			r.mu.Unlock()
+			n := -1
+			if !cantCount {
+				err := withLink(ctx, r, false, func(l *link) (err error) {
+					answerCtx, cancel := context.WithTimeout(ctx, countTimeout)
+					defer cancel()
+					n, err = l.count(answerCtx, filter)
+					return err
+				})
+				if err != nil {
+					n = -1
+				}
+				if errors.Is(err, errCantCount) && ctx.Err() == nil {
+					r.mu.Lock()
+					r.cantCount = true
+					r.mu.Unlock()
+				}
+			}
+			results <- n
+		}()
+	}
+	highest := -1
+	for range relays {
+		highest = max(highest, <-results)
+	}
+	return max(highest, 0), highest >= 0
 }
 
 // withLink runs f on the relay's connection. If that turns out to have died

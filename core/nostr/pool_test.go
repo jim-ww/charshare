@@ -429,3 +429,32 @@ func TestNormalizeURL(t *testing.T) {
 		}
 	}
 }
+
+func TestCount(t *testing.T) {
+	answers := map[string][]any{
+		"counts": {"COUNT", "1", map[string]any{"count": 5, "approximate": true}}, "refuses": {"CLOSED", "1", "error: no"},
+		"ignores": {"NOTICE", "what?"}, "lies": {"COUNT", "1", map[string]any{"count": -5}}, "other": {"COUNT", "9", map[string]any{"count": 50}},
+	}
+	for name, answer := range answers {
+		synctest.Test(t, func(t *testing.T) {
+			relay := &fakeRelay{reply: func(c *fakeConn, message []any) { c.send(answer...) }}
+			allow := func() error { return nil }
+			p := NewPool(relay.dial, allow, allow)
+			defer p.Disconnect()
+			notes := Filter{Kinds: []uint16{1}}
+			start := time.Now()
+			n, ok := p.Count(t.Context(), []string{relayURL}, notes)
+			if ok != (name == "counts") || ok && n != 5 {
+				t.Errorf("%s: got %d, %v", name, n, ok)
+			}
+			if time.Since(start) > countTimeout {
+				t.Errorf("%s: took %v", name, time.Since(start))
+			}
+			before := relay.log()
+			p.Count(t.Context(), []string{relayURL}, notes)
+			if asked := relay.log() != before; asked != ok {
+				t.Errorf("%s: asked again: %v", name, asked)
+			}
+		})
+	}
+}

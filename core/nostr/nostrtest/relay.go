@@ -43,6 +43,9 @@ type Relay struct {
 	conns    []*conn
 	down     bool
 	refuse   string
+
+	// CantCount makes the relay ignore COUNT messages.
+	CantCount bool
 }
 
 // SetDown closes all connections and refuses new ones.
@@ -216,6 +219,10 @@ func (s *Session) Handle(data []byte) {
 		jsonx.Unmarshal(parts[1], &id)
 		found := r.find(filters)
 		if kind == "COUNT" {
+			if r.CantCount {
+				s.send("NOTICE", "unknown message COUNT")
+				return
+			}
 			s.send("COUNT", id, map[string]int{"count": len(found)})
 			return
 		}
