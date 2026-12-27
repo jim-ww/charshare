@@ -142,6 +142,7 @@ type viewSettings struct {
 	Start string `json:"start"` // "characters", "chats", or "" for where the user left
 	Page  string `json:"page"`  // shown last
 	Chat  string `json:"chat"`
+	Cards bool   `json:"cards"` // instead of a list of characters
 }
 
 func (a *App) changeView(change func(*viewSettings)) {

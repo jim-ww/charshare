@@ -318,6 +318,14 @@ func (u *UI) ScrolledToEnd(id string) bool {
 	return s != nil && s.offset >= s.height-s.view
 }
 
+// ScrollHeight is how high the content of an area was in the last frame, or 0.
+func (u *UI) ScrollHeight(id string) int {
+	if s := u.scrolls[id]; s != nil {
+		return s.height
+	}
+	return 0
+}
+
 // Scroll draws a column that may be higher than the area. With follow, it
 // starts at the end and stays there as the content grows.
 func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {

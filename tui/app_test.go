@@ -361,11 +361,7 @@ func TestBackup(t *testing.T) {
 		f.see(m("import_conflict_title"))
 		f.press(test.button)
 		f.until(func() bool { return !f.menu.data.importing && f.phase == ready })
-		f.do(func() {
-			if got := f.chats[f.chatOrder[0]].Name; got != test.name || len(f.chats) != 1 {
-				t.Errorf("%s: the chat is %q", test.button, got)
-			}
-		})
+		f.until(func() bool { return len(f.chats) == 1 && f.chats[f.chatOrder[0]].Name == test.name })
 	}
 }
 
@@ -590,4 +586,50 @@ func TestKeys(t *testing.T) {
 	f.send(tcell.KeyEscape, 0)
 	f.write("q")
 	<-f.ended
+}
+
+func TestCharacterList(t *testing.T) {
+	ids := map[string]string{}
+	prepare(t, network.Offline, func(s *api.Services) {
+		for _, name := range []string{"Aria", "Bob"} {
+			ids[name] = addCharacter(t, s, name).ID
+		}
+	})
+	f := start(t, nil)
+	selected := func(name string) {
+		t.Helper()
+		f.until(func() bool {
+			c := f.browser.current(f.browser.results())
+			return c != nil && c.ID == ids[name] && f.route().page == "characters"
+		})
+	}
+	first := "Aria"
+	f.do(func() { first = f.browser.results()[0].Name })
+	second := map[string]string{"Aria": "Bob", "Bob": "Aria"}[first]
+	selected(first)
+	f.write("jj")
+	selected(second)
+	f.write("k")
+	selected(first)
+	f.clickNth(second, 0) // selects
+	selected(second)
+	f.write("x")
+	f.until(func() bool { return len(f.browser.results()) == 1 })
+	selected(first)
+	f.click("[ ] " + m("char_list_show_hidden"))
+	f.until(func() bool { return len(f.browser.results()) == 2 })
+	f.write("v")
+	f.see("[✓] " + m("tui_view_cards"))
+	f.write("v")
+	f.write("t")
+	f.press("characters/tags/tag/fluff")
+	f.see(m("tui_characters_offline"))
+	f.write("t")
+	f.click("fluff ✕")
+	f.until(func() bool { return len(f.browser.results()) == 2 })
+	f.do(func() { f.browser.selected = ids[second] })
+	f.clickLast(second) // opens
+	f.until(func() bool { return f.route() == route{page: "character", id: ids[second]} })
+	f.send(tcell.KeyEscape, 0)
+	selected(second)
 }
