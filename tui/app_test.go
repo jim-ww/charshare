@@ -669,13 +669,14 @@ func TestVimSetting(t *testing.T) {
 	prepare(t, network.Offline, nil)
 	f := start(t, nil)
 	f.do(func() {
-		if !f.Vim {
+		if !f.Vim || f.MovingBlocks {
 			t.Error("wrong defaults")
 		}
 		f.openSettings("general")
 	})
 	f.press("settings/vim")
-	f.until(func() bool { return !f.Vim })
+	f.press("settings/blocks")
+	f.until(func() bool { return !f.Vim && f.MovingBlocks })
 	f.send(tcell.KeyEscape, 0)
 	f.write("n")
 	f.until(func() bool { return f.Focused("form/name") })

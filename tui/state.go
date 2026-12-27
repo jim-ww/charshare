@@ -143,7 +143,8 @@ type viewSettings struct {
 	Page  string `json:"page"`  // shown last
 	Chat  string `json:"chat"`
 
-	PlainKeys bool `json:"plainKeys"` // no vim keys in text fields
+	PlainKeys    bool `json:"plainKeys"` // no vim keys in text fields
+	MovingBlocks bool `json:"movingBlocks"`
 }
 
 func (a *App) changeView(change func(*viewSettings)) {
@@ -157,7 +158,7 @@ func (a *App) changeView(change func(*viewSettings)) {
 
 func (a *App) useView(v viewSettings) {
 	a.view = v
-	a.Vim = !v.PlainKeys
+	a.Vim, a.MovingBlocks = !v.PlainKeys, v.MovingBlocks
 }
 
 func (a *App) startRoute() route {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
@@ -394,6 +395,18 @@ func TestImages(t *testing.T) {
 		t.Errorf("got %q next to a popup", text)
 	}
 	popup = false
+	sixels(1)
+
+	f.MovingBlocks = true
+	f.Frame(f.draw)
+	time.Sleep(settleTime)
+	sixels(1)
+	y = 1
+	sixels(0)
+	if text, _, _ := f.screen.Get(4, 1); text != "▀" {
+		t.Errorf("got %q while moving", text)
+	}
+	time.Sleep(settleTime)
 	sixels(1)
 }
 

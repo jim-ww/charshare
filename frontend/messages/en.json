@@ -767,6 +767,7 @@
 	"tui_help_tabs": "Switch between characters and chats",
 	"tui_help_vim": "In text fields, Escape leads to vim's normal mode and v to visual mode, with motions, operators, counts and text objects as you know them. Escape again leaves the field. There is no . or : command. You can turn this off in the general settings.",
 	"tui_vim_label": "Vim keys in text fields",
+	"tui_blocks_label": "Draw images with blocks while they move",
 	"tui_mode_normal": "NORMAL",
 	"tui_mode_visual": "VISUAL",
 	"tui_key_normal_mode": "Normal mode",

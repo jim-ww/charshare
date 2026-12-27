@@ -57,6 +57,8 @@ type UI struct {
 
 	// Vim adds normal and visual mode to text fields.
 	Vim bool
+	// MovingBlocks draws images with characters while they move.
+	MovingBlocks bool
 
 	screen tcell.Screen
 	width  int
@@ -260,6 +262,7 @@ func (u *UI) frame(draw func()) {
 	u.popups, u.layer, u.again = nil, 0, false
 	u.images.wanted, u.images.animating = nil, false
 	u.images.pending = nil
+	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
 	u.focusGroups, u.group, u.groupStart = nil, "", map[string]string{}
 	u.focusOrder, u.focusRects, u.focusLayer, u.tip, u.home, u.mainScroll = nil, nil, 0, "", "", ""

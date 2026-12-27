@@ -90,6 +90,25 @@ type imageDrawer struct {
 	pending   []*rendered // what this frame would like to have
 	animating bool        // something needs a new frame soon
 	workers   chan struct{}
+	// since is when each picture got to where it is, in this frame and the last.
+	since, sinceBefore map[spot]time.Time
+}
+
+type spot struct {
+	picture       *Picture
+	rect, visible Rect
+}
+
+// settleTime is how long a picture is in place before it no longer moves.
+const settleTime = 150 * time.Millisecond
+
+func (d *imageDrawer) settled(p spot) bool {
+	since, known := d.sinceBefore[p]
+	if !known {
+		since = time.Now()
+	}
+	d.since[p] = since
+	return time.Since(since) >= settleTime
 }
 
 // patience is how long a frame waits for its pictures. Drawing it without them
@@ -211,7 +230,10 @@ func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 		return
 	}
 	// Drawing on the last row can make the terminal scroll.
-	if visible.W == r.W && u.SixelCell.W > 0 && !u.covered(visible) && visible.Y+visible.H < u.height {
+	possible := visible.W == r.W && u.SixelCell.W > 0 && visible.Y+visible.H < u.height
+	if possible && u.MovingBlocks && !u.images.settled(spot{p, r, visible}) {
+		u.Animate()
+	} else if possible && !u.covered(visible) {
 		out := u.render(p, s)
 		if out.sixel == "" {
 			u.Fill(r, background)

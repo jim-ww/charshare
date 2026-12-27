@@ -327,9 +327,12 @@ func (s *settings) drawGeneral(c *ui.Column) {
 		a.changeView(func(v *viewSettings) { v.Start = starts[i] })
 	})
 	c.Gap(2)
-	vim := !a.view.PlainKeys
+	vim, blocks := !a.view.PlainKeys, a.view.MovingBlocks
 	if c.Checkbox("settings/vim", m("tui_vim_label"), &vim) {
 		a.changeView(func(v *viewSettings) { v.PlainKeys = !vim })
+	}
+	if c.Checkbox("settings/blocks", m("tui_blocks_label"), &blocks) {
+		a.changeView(func(v *viewSettings) { v.MovingBlocks = blocks })
 	}
 	c.Gap(1)
 
