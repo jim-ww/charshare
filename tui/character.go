@@ -115,6 +115,10 @@ func (p *characterPage) change(name string, do func(context.Context) (*data.OwnC
 
 func (p *characterPage) draw(r ui.Rect) {
 	a := p.app
+	a.Home("character/start")
+	if len(a.chatsWith(p.id)) > 0 {
+		a.Home("character/continue")
+	}
 	a.Scroll("character/scroll", r, false, func(c *ui.Column) {
 		w := min(c.W-2, 150)
 		c.X, c.W = c.X+(c.W-w)/2, w
@@ -259,6 +263,8 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 		c.Label(character.Description)
 		if tokens.Description > 0 {
 			c.Faint(m("char_detail_total_tokens_badge", "count", itoa(tokens.Description)))
+		} else {
+			c.Gap(1) // so that nothing moves once they are counted
 		}
 	}
 	c.Gap(1)
@@ -293,6 +299,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 
+	defer a.Group("character/actions")()
 	flow := c.Flow()
 	importChat := m("char_detail_import_chat") + " ▾"
 	a.Menu("character/import", flow.Next(ui.ButtonWidth(importChat), 1), importChat, ui.Plain, []ui.Item{
