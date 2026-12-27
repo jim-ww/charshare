@@ -21,4 +21,13 @@ func TestParseCharacter(t *testing.T) {
 			t.Errorf("%q: got %+v", junk, got)
 		}
 	}
+	for file, want := range map[string]string{
+		"\xff\xd8\xff\xe0 a photo": "This file is neither JSON nor a PNG character card.",
+		`{"name":`:                 "Not valid JSON.",
+		"\x89PNG\r\n\x1a\n":        "No embedded character card found in this PNG.",
+	} {
+		if _, err := ParseCharacter([]byte(file)); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %s", file, err, want)
+		}
+	}
 }

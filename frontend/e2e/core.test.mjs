@@ -139,7 +139,7 @@ inEachBrowser((t) => {
 		};
 		await t.page.getByRole('button', { name: 'Import character' }).first().click();
 		await importFile(Buffer.from('nope'));
-		await t.page.getByText('No embedded character card found in this PNG.').waitFor({ timeout: 20_000 });
+		await t.page.getByText('This file is neither JSON nor a PNG character card.').waitFor({ timeout: 20_000 });
 	});
 
 	it('logs in with a key and downloads a matching backup', async () => {

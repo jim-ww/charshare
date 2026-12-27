@@ -18,6 +18,9 @@ func ParseCharacter(file []byte) (data.CharacterFields, error) {
 	}
 	var fields map[string]jsontext.Value
 	if err := jsonx.Unmarshal(file, &fields); err != nil {
+		if text := bytes.TrimSpace(file); !bytes.HasPrefix(text, []byte("{")) && !bytes.HasPrefix(text, []byte("[")) {
+			return data.CharacterFields{}, errors.New("This file is neither JSON nor a PNG character card.")
+		}
 		return data.CharacterFields{}, errors.New("Not valid JSON.")
 	}
 	for _, name := range []string{"spec", "data", "first_mes", "mes_example", "char_name", "char_persona"} {
