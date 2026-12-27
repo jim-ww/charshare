@@ -3,17 +3,11 @@ package social
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
 	"charshare/core/data"
-	"charshare/core/jsonx"
 	"charshare/core/nostr"
 )
-
-// The contact list (NIP-02) is one event with everyone the user follows, in
-// any Nostr app. Each change replaces it completely, so a change must never
-// be based on an incomplete list.
 
 // Following returns the public keys the user follows.
 func (c *Client) Following(ctx context.Context) ([]string, error) {
@@ -24,11 +18,11 @@ func (c *Client) Following(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, _, err := c.contacts(ctx, account.PublicKey)
-	if err != nil && list == nil {
+	list, err := c.own(ctx, account.PublicKey, contactsKind)
+	if err != nil && list.event == nil {
 		return nil, err
 	}
-	return follows(list), nil
+	return follows(list.event), nil
 }
 
 // Follow adds someone to the contact list, and Unfollow removes them. Both
@@ -65,60 +59,20 @@ func follows(list *nostr.Event) []string {
 	return pubkeys
 }
 
-// contacts returns the newest list from relays or the local copy, even if
-// there is an error reaching relays.
-func (c *Client) contacts(ctx context.Context, pubkey string) (list *nostr.Event, missing []error, err error) {
-	raw, err := c.Data.Contacts(pubkey)
-	if err != nil {
-		return nil, nil, err
-	}
-	var local nostr.Event
-	if raw != nil && jsonx.Unmarshal(raw, &local) == nil && local.PubKey == pubkey && local.Verify() {
-		list = &local
-	}
-	relays, err := c.authorRelays(ctx, pubkey)
-	if err != nil {
-		return list, nil, err
-	}
-	remote, missing, err := c.latest(ctx, relays, nostr.Filter{Kinds: []uint16{contactsKind}, Authors: []string{pubkey}})
-	if err != nil {
-		return list, nil, err
-	}
-	if remote != nil && (list == nil || remote.Newer(*list)) {
-		list = remote
-		if err := c.Data.SaveContacts(pubkey, remote); err != nil {
-			return list, missing, err
-		}
-	}
-	return list, missing, nil
-}
-
+// changeContacts keeps the names, relays and content that other apps put in
+// the list (NIP-02).
 func (c *Client) changeContacts(ctx context.Context, change func([]nostr.Tag) []nostr.Tag) ([]string, error) {
-	c.contactsMu.Lock()
-	defer c.contactsMu.Unlock()
 	account, err := c.Data.Account()
 	if err != nil {
 		return nil, err
 	}
-	list, missing, err := c.contacts(ctx, account.PublicKey)
+	list, err := c.changeOwn(ctx, account, ownChange{kind: contactsKind, name: "contact list", edit: func(t *nostr.Template) (bool, error) {
+		before := len(t.Tags)
+		t.Tags = change(t.Tags)
+		return len(t.Tags) != before, nil
+	}})
 	if err != nil {
 		return nil, err
 	}
-	if list == nil && len(missing) > 0 {
-		return nil, fmt.Errorf("Couldn't check whether you already follow people, so nothing was changed. Try again, or remove relays that don't work in Settings → Network. (%w)", errors.Join(missing...))
-	}
-	next := nostr.Template{Kind: contactsKind}
-	if list != nil {
-		next.Tags, next.Content = list.Tags, list.Content // some apps keep data there
-	}
-	before := len(next.Tags)
-	next.Tags = change(next.Tags)
-	if len(next.Tags) == before {
-		return follows(list), nil
-	}
-	published, err := c.publish(ctx, account, next, list)
-	if err != nil {
-		return nil, err
-	}
-	return follows(&published), c.Data.SaveContacts(account.PublicKey, published)
+	return follows(list), nil
 }

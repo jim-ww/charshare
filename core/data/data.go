@@ -19,7 +19,6 @@ const (
 	chatsKey       = store.Prefix + "chats"
 	personasKey    = store.Prefix + "personas"
 	preferencesKey = store.Prefix + "preferences"
-	profileKey     = store.Prefix + "own-profile"
 )
 
 // Data reads and writes the vault on every call, as another browser tab may

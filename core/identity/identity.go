@@ -2,6 +2,7 @@
 package identity
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -59,6 +60,17 @@ func KeyringFromSecret(secret [32]byte) (Keyring, error) {
 		PublicKey: hex.EncodeToString(schnorr.SerializePubKey(pub)),
 		SecretKey: hex.EncodeToString(secret[:]),
 	}, nil
+}
+
+// NewKeyring creates a random keypair.
+func NewKeyring() Keyring {
+	for {
+		var secret [32]byte
+		rand.Read(secret[:]) // never fails
+		if keyring, err := KeyringFromSecret(secret); err == nil {
+			return keyring
+		}
+	}
 }
 
 // ExportBackup writes a backup that any Nostr client can take the nsec from.

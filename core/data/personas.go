@@ -40,14 +40,6 @@ func (p *Persona) DisplayName(username string) string {
 	return name
 }
 
-func (d *Data) username() (string, error) {
-	var profile struct {
-		Username string `json:"username"`
-	}
-	_, err := d.vault.Get(profileKey, &profile)
-	return profile.Username, err
-}
-
 // Personas returns all readable personas in the order they were added. There
 // is always at least one.
 func (d *Data) Personas() ([]*Persona, error) {

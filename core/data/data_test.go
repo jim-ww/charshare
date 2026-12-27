@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"charshare/core/identity"
 	"charshare/core/jsonx"
+	"charshare/core/nostr"
 	"charshare/core/store"
 	"charshare/core/vault"
 )
@@ -272,7 +274,7 @@ func TestPersonas(t *testing.T) {
 	if p := must(d.UpdatePersona(id, " User ", "me")); !p.AutoName || p.Description != "me" {
 		t.Errorf("got %+v", p)
 	}
-	d.seed(profileKey, `{"username":"jo"}`)
+	must(d.ImportAccount(must(identity.ExportBackup(identity.NewKeyring(), &identity.ProfileFields{Username: "jo"}))))
 	if p := must(d.UpdatePersona(id, "jo", "me")); !p.AutoName || p.DisplayName("jo") != "jo" {
 		t.Errorf("got %+v", p)
 	}
@@ -402,5 +404,58 @@ func BenchmarkAddMessage(b *testing.B) {
 	}
 	for b.Loop() {
 		must(d.SetMessage(chat.ID, "", ""))
+	}
+}
+
+func TestAccount(t *testing.T) {
+	d := newData(t)
+	guest := must(d.Identity())
+	if guest.Registered || guest.Profile != nil || must(d.Identity()).Keyring != guest.Keyring {
+		t.Errorf("got %+v", guest)
+	}
+	if _, err := d.Account(); err != ErrNoAccount {
+		t.Errorf("got %v", err)
+	}
+	guestBackup := must(d.ExportAccount())
+	keyring := identity.NewKeyring()
+	backup := must(identity.ExportBackup(keyring, &identity.ProfileFields{Username: "jo", ImageURL: "x"}))
+	if _, err := d.ImportAccount("{}"); err != identity.ErrUnrecognized || must(d.Identity()).Keyring != guest.Keyring {
+		t.Errorf("a bad backup replaced the account: %v", err)
+	}
+	account := must(d.ImportAccount(backup))
+	if account.Keyring != keyring || !account.Registered || account.Profile.Username != "jo" || must(d.ExportAccount()) != backup {
+		t.Errorf("got %+v", account)
+	}
+	other := must(d.ImportAccount(guestBackup))
+	if other.Keyring != guest.Keyring || other.Profile != nil {
+		t.Errorf("got %+v", other)
+	}
+	out := must(d.LogOut())
+	if out.Registered || out.Keyring == guest.Keyring {
+		t.Errorf("got %+v", out)
+	}
+	d.seed(keyringKey, `{"publicKey":1}`)
+	if _, err := d.Identity(); err == nil || d.stored(keyringKey) != `{"publicKey":1}` {
+		t.Error("damaged keys were replaced")
+	}
+}
+
+func TestParseProfile(t *testing.T) {
+	parse := func(content string, tags ...nostr.Tag) string {
+		p := ParseProfile(nostr.Event{PubKey: "k", CreatedAt: 9, Content: content, Tags: tags})
+		return string(must(jsonx.Marshal(p)))
+	}
+	for _, test := range []struct{ got, want string }{
+		{parse(`{"name":"a","about":"b","picture":"c"}`, nostr.Tag{"published_at", "5"}),
+			`{"id":"k","username":"a","description":"b","image_url":"c","created_at":5000,"updated_at":9000,"deleted":false,"deleted_at":null}`},
+		{parse(`{"name":1,"about":null,"lud16":"x"}`, nostr.Tag{"published_at", "50"}),
+			`{"id":"k","username":"","description":"","created_at":9000,"updated_at":9000,"deleted":false,"deleted_at":null}`},
+		{parse(`{"charshare_deleted":true}`),
+			`{"id":"k","username":"","description":"","created_at":9000,"updated_at":9000,"deleted":true,"deleted_at":9000}`},
+		{parse(`[]`), `null`}, {parse(``), `null`},
+	} {
+		if test.got != test.want {
+			t.Errorf("got %s, want %s", test.got, test.want)
+		}
 	}
 }
