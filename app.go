@@ -14,6 +14,7 @@ import (
 type App struct {
 	app         *application.App
 	core        *api.Core
+	coreEvents  coreEvents
 	proxyImport proxyImportServer
 	mediaProxy  mediaProxyServer
 }

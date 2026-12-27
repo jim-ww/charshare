@@ -2,13 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Result = [string, string];
 let finish: (result: Result) => void;
-const CoreCall = vi.fn((_id: string, _operation: string, _input: string) => new Promise<Result>((resolve) => (finish = resolve)));
+const CoreCall = vi.fn((_id: string, _operation: string, _input: string, _listen: boolean) => new Promise<Result>((resolve) => (finish = resolve)));
 const CoreCancel = vi.fn(async (_id: string) => true);
-vi.mock('../../bindings/charshare/app', () => ({ CoreCall, CoreCancel }));
+const waiting = new Map<string, string[]>();
+const CoreEvents = vi.fn(async (id: string) => {
+	const events = waiting.get(id) ?? null;
+	waiting.delete(id);
+	return events;
+});
+vi.mock('../../bindings/charshare/app', () => ({ CoreCall, CoreCancel, CoreEvents }));
 
 type Handler = (event: { data: unknown }) => void;
 const handlers = new Set<Handler>();
-const emit = (id: string, event: unknown) => handlers.forEach((h) => h({ data: { id, event: JSON.stringify(event) } }));
+const report = (id: string, event: unknown) => waiting.set(id, [...(waiting.get(id) ?? []), JSON.stringify(event)]);
+const emit = (id: string) => handlers.forEach((handler) => handler({ data: id }));
 vi.mock('/wails/runtime.js', () => ({
 	Events: {
 		On(name: string, handler: Handler) {
@@ -36,11 +43,18 @@ describe('coreCall', () => {
 	it('delivers only its own events, and stops listening when done', async () => {
 		const events: unknown[] = [];
 		const { call, id } = await startCall({ onEvent: (event: unknown) => events.push(event) });
-		emit('other', 1);
-		emit(id, { n: 2 });
+		expect(CoreCall.mock.calls[0][3]).toBe(true);
+		report('other', 1);
+		emit('other');
+		report(id, { n: 2 });
+		report(id, { n: 3 });
+		emit(id);
+		await vi.waitFor(() => expect(events).toEqual([{ n: 2 }, { n: 3 }]));
+		// The notice for the last one may come too late.
+		report(id, { n: 4 });
 		finish(['3', '']);
 		expect(await call).toEqual(['3', '']);
-		expect(events).toEqual([{ n: 2 }]);
+		expect(events).toEqual([{ n: 2 }, { n: 3 }, { n: 4 }]);
 		expect(handlers.size).toBe(0);
 	});
 

@@ -12,10 +12,11 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 /**
  * CoreCall runs a core operation natively, where the web build uses WASM.
- * Returns (output JSON, error message).
+ * With listen, its progress has to be taken from CoreEvents, once more after
+ * it's done. Returns (output JSON, error message).
  */
-export function CoreCall(id: string, operation: string, input: string): $CancellablePromise<[string, string]> {
-    return $Call.ByID(1540088442, id, operation, input);
+export function CoreCall(id: string, operation: string, input: string, listen: boolean): $CancellablePromise<[string, string]> {
+    return $Call.ByID(1540088442, id, operation, input, listen);
 }
 
 /**
@@ -24,6 +25,16 @@ export function CoreCall(id: string, operation: string, input: string): $Cancell
  */
 export function CoreCancel(id: string): $CancellablePromise<boolean> {
     return $Call.ByID(4076701932, id);
+}
+
+/**
+ * CoreEvents returns the JSON of each progress report of a CoreCall since the
+ * last time.
+ */
+export function CoreEvents(id: string): $CancellablePromise<string[]> {
+    return $Call.ByID(1018470211, id).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -89,3 +100,6 @@ export function StartProxyImportServer(): $CancellablePromise<string> {
 export function StopProxyImportServer(): $CancellablePromise<string> {
     return $Call.ByID(265986365);
 }
+
+// Private type creation functions
+const $$createType0 = $Create.Array($Create.Any);

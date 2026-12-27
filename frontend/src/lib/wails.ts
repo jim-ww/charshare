@@ -93,11 +93,18 @@ export async function coreCall(
 	const id = crypto.randomUUID();
 	let running = true;
 	let unsubscribe = () => {};
+	// One at a time, to keep the order.
+	let received = Promise.resolve();
+	const receive = () => {
+		received = received.then(async () => {
+			for (const event of (await App.CoreEvents(id)) ?? []) onEvent?.(JSON.parse(event) as never);
+		});
+		return received;
+	};
 	if (onEvent) {
 		const { Events } = await loadRuntime();
 		unsubscribe = Events.On("core:event", ({ data }) => {
-			const { id: callId, event } = data as { id: string; event: string };
-			if (callId === id) onEvent(JSON.parse(event) as never);
+			if (data === id) void receive();
 		});
 	}
 	// Not Wails' own cancellation, as that doesn't wait for the call to save
@@ -108,9 +115,11 @@ export async function coreCall(
 	};
 	signal?.addEventListener("abort", cancel);
 	try {
-		const call = App.CoreCall(id, operation, input);
+		const call = App.CoreCall(id, operation, input, onEvent !== undefined);
 		if (signal?.aborted) void cancel();
-		return await call;
+		const result = await call;
+		if (onEvent) await receive();
+		return result;
 	} finally {
 		running = false;
 		signal?.removeEventListener("abort", cancel);
