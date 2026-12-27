@@ -156,7 +156,7 @@
 		void requestStartEdit({
 			messageId: message.id,
 			hasChanges: () => draft !== message.content,
-			save: () => updateMessageContent(chatId, message.id, draft, { persist: true }),
+			save: () => updateMessageContent(chatId, message.id, draft),
 		});
 	}
 
@@ -171,7 +171,7 @@
 		const switched = await requestStartEdit({
 			messageId: message.id,
 			hasChanges: () => draft !== message.content,
-			save: () => updateMessageContent(chatId, message.id, draft, { persist: true }),
+			save: () => updateMessageContent(chatId, message.id, draft),
 		});
 		if (switched) {
 			draft = message.content;
@@ -244,7 +244,7 @@
 	 *  addMessage would switch the active path onto a new childless sibling
 	 *  and hide that history, which is wrong for a plain correction. */
 	async function saveEditOnly() {
-		await updateMessageContent(chatId, message.id, draft, { persist: true });
+		await updateMessageContent(chatId, message.id, draft);
 		stopEditing(message.id);
 		void setChatEditingMessage(chatId, null);
 	}

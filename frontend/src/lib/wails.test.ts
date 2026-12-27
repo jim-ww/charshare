@@ -1,142 +1,69 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** A minimal stand-in for Wails' real CancellablePromise (see
- *  @wailsio/runtime's cancellable.ts) — just enough surface for
- *  streamOllamaChat: awaitable, and cancelOn(signal) rejects with a
- *  CancelError (mirroring the real class's behavior) once the signal
- *  aborts. */
-class FakeCancellablePromise<T> extends Promise<T> {
-	cancelOn(signal: AbortSignal): this {
-		if (signal.aborted) {
-			this.forceReject(new Error('Promise cancelled.'));
-		} else {
-			signal.addEventListener('abort', () => this.forceReject(new Error('Promise cancelled.')));
-		}
-		return this;
-	}
+type Result = [string, string];
+let finish: (result: Result) => void;
+const CoreCall = vi.fn((_id: string, _operation: string, _input: string) => new Promise<Result>((resolve) => (finish = resolve)));
+const CoreCancel = vi.fn(async (_id: string) => true);
+vi.mock('../../bindings/charshare/app', () => ({ CoreCall, CoreCancel }));
 
-	private forceReject: (reason: unknown) => void = () => {};
-
-	static make<T>(executor: (resolve: (value: T) => void, reject: (reason?: unknown) => void) => void) {
-		let rejectRef!: (reason: unknown) => void;
-		const p = new FakeCancellablePromise<T>((resolve, reject) => {
-			rejectRef = reject;
-			executor(resolve, reject);
-		});
-		p.forceReject = rejectRef;
-		return p;
-	}
-}
-
-const FetchOllamaChat = vi.fn((_requestId: string, _url: string, _bodyJSON: string) =>
-	FakeCancellablePromise.make<void>(() => {})
-);
-vi.mock('../../bindings/charshare/app', () => ({
-	FetchOllamaChat: (requestId: string, url: string, bodyJSON: string) => FetchOllamaChat(requestId, url, bodyJSON)
-}));
-
-type EventHandler = (event: { data: unknown }) => void;
-const listeners = new Map<string, Set<EventHandler>>();
-function emit(eventName: string, data: unknown): void {
-	for (const handler of listeners.get(eventName) ?? []) handler({ data });
-}
+type Handler = (event: { data: unknown }) => void;
+const handlers = new Set<Handler>();
+const emit = (id: string, event: unknown) => handlers.forEach((h) => h({ data: { id, event: JSON.stringify(event) } }));
 vi.mock('/wails/runtime.js', () => ({
 	Events: {
-		On: (eventName: string, callback: EventHandler) => {
-			let set = listeners.get(eventName);
-			if (!set) {
-				set = new Set();
-				listeners.set(eventName, set);
-			}
-			set.add(callback);
-			return () => set!.delete(callback);
+		On(name: string, handler: Handler) {
+			expect(name).toBe('core:event');
+			handlers.add(handler);
+			return () => handlers.delete(handler);
 		}
-	},
-	Browser: {
-		OpenURL: async () => {}
 	}
 }));
 
-const { streamOllamaChat } = await import('./wails');
+const { coreCall } = await import('./wails');
 
 beforeEach(() => {
-	listeners.clear();
-	FetchOllamaChat.mockClear();
+	CoreCall.mockClear();
+	CoreCancel.mockClear();
 });
 
-describe('streamOllamaChat', () => {
-	it('forwards each streamed chunk event to onLine and resolves when the Go call resolves', async () => {
-		const lines: string[] = [];
-		let resolveCall!: () => void;
-		FetchOllamaChat.mockImplementationOnce(() =>
-			FakeCancellablePromise.make<void>((resolve) => {
-				resolveCall = resolve;
-			})
-		);
+async function startCall(options: Parameters<typeof coreCall>[2]) {
+	const call = coreCall('ai.send', '1', options);
+	await vi.waitFor(() => expect(CoreCall).toHaveBeenCalledOnce());
+	return { call, id: CoreCall.mock.calls[0][0] };
+}
 
-		const promise = streamOllamaChat('http://localhost:11434/api/chat', '{"a":1}', (line) => lines.push(line));
-		await vi.waitFor(() => expect(FetchOllamaChat).toHaveBeenCalledTimes(1));
-		const [requestId] = FetchOllamaChat.mock.calls[0];
-
-		emit('ollama-chat:chunk', { requestId, line: 'line one' });
-		emit('ollama-chat:chunk', { requestId, line: 'line two' });
-		resolveCall();
-
-		await promise;
-		expect(lines).toEqual(['line one', 'line two']);
+describe('coreCall', () => {
+	it('delivers only its own events, and stops listening when done', async () => {
+		const events: unknown[] = [];
+		const { call, id } = await startCall({ onEvent: (event: unknown) => events.push(event) });
+		emit('other', 1);
+		emit(id, { n: 2 });
+		finish(['3', '']);
+		expect(await call).toEqual(['3', '']);
+		expect(events).toEqual([{ n: 2 }]);
+		expect(handlers.size).toBe(0);
 	});
 
-	it('rejects with the underlying error when the Go call rejects for a reason other than cancellation', async () => {
-		let rejectCall!: (err: unknown) => void;
-		FetchOllamaChat.mockImplementationOnce(() =>
-			FakeCancellablePromise.make<void>((_resolve, reject) => {
-				rejectCall = reject;
-			})
-		);
-
-		const promise = streamOllamaChat('http://localhost:11434/api/chat', '{}', () => {});
-		await vi.waitFor(() => expect(FetchOllamaChat).toHaveBeenCalledTimes(1));
-		rejectCall(new Error('Ollama request failed: 500 boom'));
-
-		await expect(promise).rejects.toThrow('Ollama request failed: 500 boom');
-	});
-
-	it('ignores chunk events tagged with a different requestId', async () => {
-		const lines: string[] = [];
-		let resolveCall!: () => void;
-		FetchOllamaChat.mockImplementationOnce(() =>
-			FakeCancellablePromise.make<void>((resolve) => {
-				resolveCall = resolve;
-			})
-		);
-
-		const promise = streamOllamaChat('http://localhost:11434/api/chat', '{}', (line) => lines.push(line));
-		await vi.waitFor(() => expect(FetchOllamaChat).toHaveBeenCalledTimes(1));
-
-		emit('ollama-chat:chunk', { requestId: 'someone-elses-request', line: 'not mine' });
-		resolveCall();
-
-		await promise;
-		expect(lines).toEqual([]);
-	});
-
-	it('cancels the Go-side call and rejects with a DOMException AbortError when the signal is aborted mid-stream', async () => {
+	it('cancels until the call is found, and waits for its result', async () => {
+		CoreCancel.mockResolvedValueOnce(false);
 		const controller = new AbortController();
-		const promise = streamOllamaChat('http://localhost:11434/api/chat', '{}', () => {}, controller.signal);
-		await vi.waitFor(() => expect(FetchOllamaChat).toHaveBeenCalledTimes(1));
-
+		const { call, id } = await startCall({ signal: controller.signal });
 		controller.abort();
-
-		await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+		await vi.waitFor(() => expect(CoreCancel).toHaveBeenCalledTimes(2));
+		expect(CoreCancel).toHaveBeenCalledWith(id);
+		finish(['"partial"', '']);
+		expect(await call).toEqual(['"partial"', '']);
 	});
 
-	it('still calls FetchOllamaChat even if the signal is already aborted, but immediately cancels it', async () => {
+	it('stops trying to cancel once the call has returned', async () => {
+		CoreCancel.mockResolvedValue(false);
 		const controller = new AbortController();
+		const { call } = await startCall({ signal: controller.signal });
 		controller.abort();
-
-		await expect(
-			streamOllamaChat('http://localhost:11434/api/chat', '{}', () => {}, controller.signal)
-		).rejects.toMatchObject({ name: 'AbortError' });
-		expect(FetchOllamaChat).toHaveBeenCalledTimes(1);
+		finish(['', 'failed']);
+		await call;
+		const tries = CoreCancel.mock.calls.length;
+		await new Promise((resolve) => setTimeout(resolve, 120));
+		expect(CoreCancel.mock.calls.length).toBe(tries);
 	});
 });

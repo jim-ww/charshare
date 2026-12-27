@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { run } from '$lib/storage';
 import type { Chat } from '$lib/types';
-import { endStreaming, startStreaming } from './messageStreaming.svelte';
 import {
 	__setChatsForTests,
 	addChatBackground,
@@ -22,8 +21,7 @@ import {
 	renameChat,
 	setChatActiveBackground,
 	setChatDraft,
-	switchBranch,
-	updateMessageContent
+	switchBranch
 } from './chats.svelte';
 
 beforeEach(() => {
@@ -250,20 +248,6 @@ describe('changes made while another one is being saved', () => {
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(await saved(chat.id)).toMatchObject({ name: 'New name', draft: 'ab' });
 		expect(getChat(chat.id)).toEqual(await saved(chat.id));
-	});
-
-	it('keeps a reply that is still streaming in', async () => {
-		const chat = await createChat('char-1', 'Test chat');
-		const reply = await addMessage(chat.id, 'character', '');
-		startStreaming(reply.id);
-		await updateMessageContent(chat.id, reply.id, 'Hel');
-		const renamed = renameChat(chat.id, 'New name');
-		await updateMessageContent(chat.id, reply.id, 'Hello');
-		await renamed;
-		expect(getChat(chat.id)!.messages[0].content).toBe('Hello');
-		await updateMessageContent(chat.id, reply.id, 'Hello!', { persist: true });
-		endStreaming(reply.id);
-		expect((await saved(chat.id)).messages[0].content).toBe('Hello!');
 	});
 
 	it('does not bring back a deleted chat', async () => {

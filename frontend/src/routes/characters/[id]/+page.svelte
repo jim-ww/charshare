@@ -13,7 +13,7 @@
 	import { openSettings } from "$lib/state/settingsModal.svelte";
 	import { confirmDialog, confirmDialogWithExtra } from "$lib/state/confirmDialog.svelte";
 	import { languageName } from "$lib/languages";
-	import { estimateCharacterTokens } from "$lib/ai/tokenEstimate";
+	import { characterTokens } from "$lib/ai/tokens.svelte";
 	import {
 		deleteMyCharacter,
 		exportCharacter,
@@ -99,7 +99,8 @@
 	let replyDraft = $state("");
 	let replyError = $state<string | null>(null);
 
-	const tokens = $derived(character ? estimateCharacterTokens(character) : null);
+	const counted = characterTokens(() => character);
+	const tokens = $derived(counted.current);
 	const localOnly = $derived(isCharacterLocalOnly(id));
 	const liked = $derived(character ? isLiked(characterLikeTarget(character.id)) : false);
 	const likeCount = $derived(character ? getLikeCountFor(characterLikeTarget(character.id)) : null);

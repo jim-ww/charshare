@@ -6,8 +6,10 @@ import wasmUrl from './gen/core.wasm.gz?url';
 declare const Go: new () => { importObject: WebAssembly.Imports; run(instance: WebAssembly.Instance): Promise<void> };
 
 const scope = globalThis as unknown as {
-	coreCall(id: number, operation: string, input: string): void;
-	coreReply(id: number, output?: string, error?: string): void;
+	coreCall(id: string, operation: string, input: string): void;
+	coreCancel(id: string): void;
+	coreEvent(id: string, event: string): void;
+	coreReply(id: string, output?: string, error?: string): void;
 	coreReady(): void;
 	coreStorage: typeof storage;
 	corePBKDF2: typeof pbkdf2;
@@ -71,12 +73,15 @@ async function start(): Promise<void> {
 	const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
 	scope.coreStorage = storage;
 	scope.corePBKDF2 = pbkdf2;
-	scope.coreReply = (id, output, error) => postMessage({ type: 'result', id, output, error });
+	scope.coreEvent = (id, event) => postMessage({ type: 'event', id: Number(id), event });
+	scope.coreReply = (id, output, error) => postMessage({ type: 'result', id: Number(id), output, error });
 	scope.coreReady = () => {
-		onmessage = ({ data }: MessageEvent<{ id: number; operation: string; input: string }>) => {
+		type Request = { id: number; operation: string; input: string } | { cancel: number };
+		onmessage = ({ data }: MessageEvent<Request>) => {
 			try {
 				// If Go crashes there is no reply, but go.run settles.
-				scope.coreCall(data.id, data.operation, data.input);
+				if ('cancel' in data) scope.coreCancel(String(data.cancel));
+				else scope.coreCall(String(data.id), data.operation, data.input);
 			} catch (error) {
 				fail(error);
 			}

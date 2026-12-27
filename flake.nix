@@ -159,7 +159,7 @@
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
             fetcherVersion = 4;
-            hash = "sha256-V7hhUwc5JQW8crOS5T4hmpKG67ixaH9KxzBlD/N5/Ag=";
+            hash = "sha256-bTzOyImzgpmv6Kr9rGgsLNviUhT9kO4N2JEjwstxCDE=";
           };
 
           # legal/license/+page.ts imports the repo-root LICENSE and

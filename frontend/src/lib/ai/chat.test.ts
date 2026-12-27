@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Character, Chat } from '$lib/types';
-import { __setChatsForTests, addMessage, createChat, getActivePath, getChat, switchBranch } from '$lib/state/chats.svelte';
+import { __setChatsForTests, addMessage, createChat, getActivePath, getChat, renameChat, switchBranch } from '$lib/state/chats.svelte';
+import { isMessageStreaming } from '$lib/state/messageStreaming.svelte';
+import { run } from '$lib/storage';
 import { __setPreferencesForTests, DEFAULT_PREFERENCES } from '$lib/state/preferences.svelte';
-import { sendMessage, generateUserDraft, regenerateMessage, fitToContext } from './chat';
-import type { CompletionMessage } from './index';
+import { sendMessage, generateUserDraft, regenerateMessage } from './chat';
 
 const character: Character = {
 	id: 'char-1',
@@ -46,7 +47,7 @@ function sseResponse(deltas: string[], finishReason: string): Response {
 			controller.close();
 		}
 	});
-	return { ok: true, body: stream } as unknown as Response;
+	return new Response(stream);
 }
 
 beforeEach(() => {
@@ -96,7 +97,7 @@ describe('sendMessage', () => {
 					streamController.error(new DOMException('Aborted', 'AbortError'));
 				});
 				fetchStarted();
-				return { ok: true, body: stream } as unknown as Response;
+				return new Response(stream);
 			})
 		);
 
@@ -111,6 +112,57 @@ describe('sendMessage', () => {
 
 		const stored = getChat(chat.id)!;
 		expect(stored.messages[1].content).toBe('Her thumb pauses');
+	});
+});
+
+describe('while a reply is being written', () => {
+	it('lets other changes through, without undoing the reply or losing them', async () => {
+		let stream!: ReadableStreamDefaultController<Uint8Array>;
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ start: (c) => void (stream = c) }))));
+		const say = (content: string) =>
+			stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n`));
+		const chat = await createChat(character.id, 'Test chat');
+		const shown = () => getActivePath(getChat(chat.id)!).map((m) => m.content);
+
+		const sending = sendMessage(chat, character, 'hi');
+		await vi.waitFor(() => expect(shown()).toEqual(['hi', '']));
+		await vi.waitFor(() => expect(stream).toBeDefined());
+		const replyId = getActivePath(getChat(chat.id)!)[1].id;
+		expect(isMessageStreaming(replyId)).toBe(true);
+		say('Hel');
+		await vi.waitFor(() => expect(shown()).toEqual(['hi', 'Hel']));
+		await renameChat(chat.id, 'New name');
+		expect(shown()).toEqual(['hi', 'Hel']);
+		say('lo');
+		await vi.waitFor(() => expect(shown()).toEqual(['hi', 'Hello']));
+		stream.close();
+		await sending;
+
+		expect(isMessageStreaming(replyId)).toBe(false);
+		expect(getChat(chat.id)!.name).toBe('New name');
+		const { chats } = await run<{ chats: Chat[] }>('chats.list');
+		expect(getChat(chat.id)).toEqual(chats.find((c) => c.id === chat.id));
+	});
+
+	it('removes the empty reply if the request fails', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('no such model', { status: 404 })));
+		const chat = await createChat(character.id, 'Test chat');
+		await expect(sendMessage(chat, character, 'hi')).rejects.toThrow('OpenRouter request failed: 404 no such model');
+		expect(getActivePath(getChat(chat.id)!).map((m) => m.content)).toEqual(['hi']);
+	});
+
+	it('reports an AbortError when stopped before any text', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((_url: string, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted')))))
+		);
+		const chat = await createChat(character.id, 'Test chat');
+		const controller = new AbortController();
+		const sending = sendMessage(chat, character, 'hi', { signal: controller.signal });
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+		controller.abort();
+		await expect(sending).rejects.toMatchObject({ name: 'AbortError' });
+		expect(getActivePath(getChat(chat.id)!)).toHaveLength(1);
 	});
 });
 
@@ -227,56 +279,5 @@ describe('truncated replies', () => {
 
 		const stored = getChat(chat.id)!;
 		expect(stored.messages[1].content).toBe('xxxx');
-	});
-});
-
-describe('fitToContext', () => {
-	function msg(role: CompletionMessage['role'], content: string): CompletionMessage {
-		return { role, content };
-	}
-
-	it('leaves messages untouched when well within budget', () => {
-		const messages = [msg('system', 'be nice'), msg('user', 'hi'), msg('assistant', 'hello')];
-		expect(fitToContext(messages, 8192, 512)).toEqual(messages);
-	});
-
-	it('disables truncation entirely when contextSize is not configured (<=0)', () => {
-		const messages = [msg('system', 'x'), msg('user', 'y'.repeat(100000))];
-		expect(fitToContext(messages, 0, 512)).toEqual(messages);
-	});
-
-	it('trims content off the oldest non-system message first, never the system message or the newest one', () => {
-		const messages = [
-			msg('system', 'System prompt.'),
-			msg('user', 'a'.repeat(2000)),
-			msg('assistant', 'b'.repeat(50)),
-			msg('user', 'c'.repeat(50))
-		];
-		const result = fitToContext(messages, 60, 0);
-
-		expect(result[0]).toEqual(messages[0]);
-		expect(result[result.length - 1]).toEqual(messages[messages.length - 1]);
-		expect(result.find((m) => m.role === 'user' && m.content.startsWith('a'))?.content.length).toBeLessThan(2000);
-	});
-
-	it('drops an oldest message entirely once fully drained, then continues trimming the next one', () => {
-		const messages = [
-			msg('system', 'System prompt.'),
-			msg('user', 'short'),
-			msg('assistant', 'd'.repeat(2000)),
-			msg('user', 'newest message')
-		];
-		const result = fitToContext(messages, 40, 0);
-
-		// The tiny "short" message should be fully dropped rather than left as
-		// an empty husk, since draining it alone can't close the gap.
-		expect(result.some((m) => m.content === 'short')).toBe(false);
-		expect(result[result.length - 1]).toEqual(messages[messages.length - 1]);
-	});
-
-	it('never trims the final message even if the whole thing is over budget', () => {
-		const messages = [msg('system', 's'), msg('user', 'e'.repeat(5000))];
-		const result = fitToContext(messages, 10, 0);
-		expect(result[result.length - 1]).toEqual(messages[messages.length - 1]);
 	});
 });

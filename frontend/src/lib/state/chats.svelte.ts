@@ -1,8 +1,8 @@
 import { browser } from '$app/environment';
 import type { Chat, ChatId, CharacterId, Message, MessageId, MessageRole, PersonaId } from '$lib/types';
-import { run, save } from '$lib/storage';
+import { run, runAlongside, save } from '$lib/storage';
 import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
-import { isMessageStreaming } from '$lib/state/messageStreaming.svelte';
+import { endStreaming, startStreaming } from '$lib/state/messageStreaming.svelte';
 import { notify } from '$lib/state/notifications.svelte';
 import type { ImportConflictState } from '$lib/export/importConflict';
 import { m } from '$lib/paraglide/messages.js';
@@ -17,6 +17,9 @@ let initPromise: Promise<void> | null = null;
 const unsaved = new Map<ChatId, Partial<Chat>>();
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const SAVE_DELAY_MS = 400;
+
+/** The text so far of messages the AI is writing, saved once they're done. */
+const replies = new Map<MessageId, string>();
 
 export function getChats(): Chat[] {
 	return Object.values(chats);
@@ -52,10 +55,7 @@ export function initChats(): Promise<void> {
 
 /** Shows a chat returned by the core, except for what is newer here. */
 function show(chat: Chat): Chat {
-	const local = new Map(chats[chat.id]?.messages.map((message) => [message.id, message]));
-	const messages = chat.messages.map((message) =>
-		isMessageStreaming(message.id) ? (local.get(message.id) ?? message) : message
-	);
+	const messages = chat.messages.map((message) => ({ ...message, content: replies.get(message.id) ?? message.content }));
 	chats = { ...chats, [chat.id]: { ...chat, messages, ...unsaved.get(chat.id) } };
 	return chats[chat.id];
 }
@@ -262,19 +262,54 @@ export async function addMessage(
 	return message;
 }
 
-/** Rewrites a message in place. Only saved with `persist`, as this runs on
- *  every chunk of a streamed reply. */
-export async function updateMessageContent(
-	chatId: ChatId,
-	messageId: MessageId,
-	content: string,
-	opts: { persist?: boolean } = {}
+/** Rewrites a message in place. */
+export async function updateMessageContent(chatId: ChatId, messageId: MessageId, content: string): Promise<void> {
+	await change('setMessage', { chatId, messageId, content });
+}
+
+/** Runs one of the core's operations that add an AI reply, and shows the reply
+ *  as it's written. */
+export async function receiveReply(
+	operation: string,
+	input: { chatId: ChatId; [field: string]: unknown },
+	signal?: AbortSignal
 ): Promise<void> {
-	const chat = chats[chatId];
-	if (!chat) throw new Error('Chat not found.');
-	const messages = chat.messages.map((m) => (m.id === messageId ? { ...m, content, updated_at: Date.now() } : m));
-	chats = { ...chats, [chatId]: { ...chat, messages } };
-	if (opts.persist) await change('setMessage', { chatId, messageId, content });
+	const { chatId } = input;
+	// Fails if the chat was deleted in the meantime.
+	const refresh = () => run<Chat>('chats.get', chatId).then(show, () => {});
+	let id: MessageId | null = null;
+	let original = '';
+	let finished = false;
+
+	function onEvent({ messageId, content }: { messageId: MessageId; content: string }): void {
+		if (finished) return; // the desktop app may deliver events late
+		replies.set(messageId, content);
+		if (id === null) {
+			id = messageId;
+			original = content;
+			startStreaming(id);
+			void refresh();
+		} else if (chats[chatId]) {
+			show(chats[chatId]);
+		}
+	}
+
+	let unsavedText = false;
+	try {
+		await runAlongside(operation, input, { signal, onEvent });
+	} catch (error) {
+		// It only fails after receiving text if that couldn't be saved. The text
+		// stays visible, so the user can still copy it.
+		unsavedText = id !== null && replies.get(id) !== original;
+		throw error;
+	} finally {
+		finished = true;
+		if (!unsavedText) {
+			if (id !== null) replies.delete(id);
+			await refresh();
+		}
+		if (id !== null) endStreaming(id);
+	}
 }
 
 /** Adds the new text as an alternative branch and switches to it. Returns

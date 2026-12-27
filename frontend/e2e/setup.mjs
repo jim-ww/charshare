@@ -47,7 +47,7 @@ export function inEachBrowser(tests) {
 	after(() => server.close());
 	for (const engine of ENGINES) {
 		describe(engine, () => {
-			const t = {};
+			const t = { engine };
 			let browser;
 			before(async () => {
 				browser = await playwright[engine].launch({ executablePath: process.env[`E2E_${engine.toUpperCase()}`] });

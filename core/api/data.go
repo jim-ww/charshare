@@ -65,6 +65,7 @@ func (c *Core) dataOperations() map[string]operation {
 			chats, damaged, err := c.data.Chats()
 			return chatList{chats, damaged}, err
 		}),
+		"chats.get": withStore(c, func(id string) (*data.Chat, error) { return c.data.Chat(id) }),
 		"chats.create": withStore(c, func(in createChatInput) (*data.Chat, error) {
 			return c.data.CreateChat(in.CharacterID, in.Name, in.PersonaID)
 		}),

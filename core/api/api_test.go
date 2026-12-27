@@ -1,27 +1,39 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"charshare/core/ai"
+	"charshare/core/data"
+	"charshare/core/jsonx"
 	"charshare/core/store"
 	"charshare/core/vault"
 )
 
 func newCore(t *testing.T) *Core {
 	dir := t.TempDir()
-	return New(func() (store.Store, error) { return store.OpenFile(dir) }, vault.NativeKDF)
+	return New(Platform{OpenStore: func() (store.Store, error) { return store.OpenFile(dir) }, KDF: vault.NativeKDF, FetchAI: ai.HTTPFetch(http.DefaultClient)})
+}
+
+func (c *Core) call(name string, input []byte) ([]byte, error) {
+	return c.Call("1", name, input, func([]byte) {})
 }
 
 func TestCall(t *testing.T) {
 	c := newCore(t)
-	out, err := c.Call("card.parseJSON", []byte(`"{\"name\":\"Nova\"}"`))
+	out, err := c.call("card.parseJSON", []byte(`"{\"name\":\"Nova\"}"`))
 	if err != nil || !strings.Contains(string(out), `"name":"Nova"`) || !strings.Contains(string(out), `"tags":[]`) {
 		t.Errorf("got %s, %v", out, err)
 	}
 	for name, input := range map[string]string{"nope": `1`, "card.parseJSON": `{`, "share.decode": `"%"`} {
-		if out, err := c.Call(name, []byte(input)); err == nil || out != nil {
+		if out, err := c.call(name, []byte(input)); err == nil || out != nil {
 			t.Errorf("%s: got %s, %v", name, out, err)
 		}
 	}
@@ -29,8 +41,8 @@ func TestCall(t *testing.T) {
 
 func TestCallRecoversFromPanics(t *testing.T) {
 	c := newCore(t)
-	c.operations["panic"] = func([]byte) ([]byte, error) { panic("boom") }
-	if _, err := c.Call("panic", nil); err == nil || !strings.Contains(err.Error(), "boom") {
+	c.operations["panic"] = func(context.Context, []byte, func([]byte)) ([]byte, error) { panic("boom") }
+	if _, err := c.call("panic", nil); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -55,15 +67,15 @@ func TestStorage(t *testing.T) {
 		{"storage.import", `{"charshare:chats":` + document + `}`, `{}`},
 		{"storage.get", `"charshare:chats"`, document},
 	} {
-		got, err := c.Call(step.operation, []byte(step.input))
+		got, err := c.call(step.operation, []byte(step.input))
 		if err != nil || string(got) != step.want {
 			t.Errorf("%s: got %s, %v, want %s", step.operation, got, err, step.want)
 		}
 	}
-	if _, err := c.Call("storage.set", []byte(`{"key":"../x","value":1}`)); err == nil {
+	if _, err := c.call("storage.set", []byte(`{"key":"../x","value":1}`)); err == nil {
 		t.Error("invalid key accepted")
 	}
-	if _, err := c.Call("storage.set", []byte(`{"key":"charshare:chats"}`)); err == nil {
+	if _, err := c.call("storage.set", []byte(`{"key":"charshare:chats"}`)); err == nil {
 		t.Error("saved nothing over a document")
 	}
 }
@@ -71,17 +83,69 @@ func TestStorage(t *testing.T) {
 func TestStorageOpensOnceItCan(t *testing.T) {
 	failure := errors.New("in use")
 	dir := t.TempDir()
-	c := New(func() (store.Store, error) {
+	c := New(Platform{KDF: vault.NativeKDF, OpenStore: func() (store.Store, error) {
 		if failure != nil {
 			return nil, failure
 		}
 		return store.OpenFile(dir)
-	}, vault.NativeKDF)
-	if _, err := c.Call("storage.status", []byte(`null`)); err != failure {
+	}})
+	if _, err := c.call("storage.status", []byte(`null`)); err != failure {
 		t.Errorf("got %v", err)
 	}
 	failure = nil
-	if _, err := c.Call("storage.status", []byte(`null`)); err != nil {
+	if _, err := c.call("storage.status", []byte(`null`)); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestCancelKeepsReply(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		io.WriteString(w, `{"message":{"content":"Hel"}}`+"\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer model.Close()
+	c := newCore(t)
+	call := func(name, input string, out any) {
+		t.Helper()
+		raw, err := c.call(name, []byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := jsonx.Unmarshal(raw, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var chat data.Chat
+	call("preferences.updateProvider", fmt.Sprintf(`{"baseUrl":%q}`, model.URL), &struct{}{})
+	call("chats.create", `{"characterId":"c","name":"n"}`, &chat)
+	var events []string
+	input := fmt.Sprintf(`{"chatId":%q,"character":{},"content":"Q"}`, chat.ID)
+	if _, err := c.Call("reply", "ai.send", []byte(input), func(event []byte) {
+		if events = append(events, string(event)); len(events) == 2 {
+			if c.Cancel("other") || !c.Cancel("reply") {
+				t.Error("canceled the wrong call")
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call("chats.get", fmt.Sprintf("%q", chat.ID), &chat)
+	path := chat.ActivePath()
+	if len(path) != 2 || path[1].Content != "Hel" {
+		t.Fatalf("saved %+v", path)
+	}
+	if want := fmt.Sprintf(`{"messageId":%q,"content":"Hel"}`, path[1].ID); events[1] != want {
+		t.Errorf("event %s, want %s", events[1], want)
+	}
+	if c.Cancel("reply") {
+		t.Error("still running")
+	}
+	var count, counts = 0, []int{}
+	call("ai.chatTokens", input, &count)
+	call("tokens.count", `["Hello","","Hello there"]`, &counts)
+	if count < 300 || fmt.Sprint(counts) != "[1 0 2]" {
+		t.Errorf("counted %d, %v", count, counts)
 	}
 }

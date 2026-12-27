@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { it } from 'node:test';
 import { core, inEachBrowser, origin } from './setup.mjs';
 
+const CHARACTER = {
+	id: 'pk:id', version: 1, name: 'Aria', media: [], description: '', personality: '', scenario: '', tags: [], nsfw: false,
+	language: 'en', system_prompt: '', first_message: '', alternate_greetings: [], example_dialogues: [],
+	comments_enabled: false, slideshow_enabled: false, forked_from: null, author: 'pk', created_at: 1, updated_at: 1,
+	deleted: false, deleted_at: null
+};
+const CHARACTERS = { 'pk:id': { id: 'pk:id', published: false, character: CHARACTER } };
 // Surrounding spaces must survive every dialog.
 const PASSPHRASE = ' pässword 👋 ';
 const chat = (id, name, content = 'Hi') => ({
@@ -135,15 +143,9 @@ inEachBrowser((t) => {
 	});
 
 	it('sends a message, streams the reply, and keeps both', async () => {
-		const character = {
-			id: 'pk:id', version: 1, name: 'Aria', media: [], description: '', personality: '', scenario: '', tags: [], nsfw: false,
-			language: 'en', system_prompt: '', first_message: '', alternate_greetings: [], example_dialogues: [],
-			comments_enabled: false, slideshow_enabled: false, forked_from: null, author: 'pk', created_at: 1, updated_at: 1,
-			deleted: false, deleted_at: null
-		};
 		await seed({
 			'charshare:chats': { a: chat('a', 'My chat') },
-			'charshare:my-characters': { 'pk:id': { id: 'pk:id', published: false, character } }
+			'charshare:my-characters': CHARACTERS
 		});
 		let sent;
 		await t.context.route('http://localhost:11434/**', (route) => {
@@ -165,6 +167,38 @@ inEachBrowser((t) => {
 		await seen('How are you?');
 		assert.equal(await t.page.locator('textarea').last().inputValue(), 'unsent');
 		assert.deepEqual(t.errors, []);
+	});
+
+	it('shows a reply while it arrives, and keeps it when stopped', async () => {
+		let closed = false;
+		const model = createServer((request, response) => {
+			response.writeHead(200, { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' });
+			if (request.method === 'OPTIONS') return response.end();
+			response.write('{"message":{"content":"Once upon"}}\n');
+			response.on('close', () => (closed = true));
+		});
+		await new Promise((resolve) => model.listen(0, '127.0.0.1', resolve));
+		try {
+			const provider = { provider: 'ollama', baseUrl: `http://127.0.0.1:${model.address().port}`, model: 'm' };
+			await seed({ 'charshare:chats': { a: chat('a', 'My chat') }, 'charshare:my-characters': CHARACTERS, 'charshare:preferences': { provider } });
+			await t.page.goto(`${origin}/chats/a`);
+			await t.page.getByText(/^\d+ \/ 4\.1k tokens$/).waitFor({ timeout: 20_000 });
+			await t.page.locator('textarea').last().fill('Tell me a story');
+			await t.page.locator('textarea').last().press('Enter');
+			await seen('Once upon');
+			assert.equal(closed, false);
+			await button('Stop').click();
+			await button('Send').waitFor();
+			await t.page.waitForTimeout(300);
+			// Playwright's request interception keeps Firefox's open.
+			if (t.engine !== 'firefox') assert.equal(closed, true);
+			await t.page.reload();
+			await seen('Once upon');
+			assert.deepEqual(t.errors, []);
+		} finally {
+			model.closeAllConnections();
+			model.close();
+		}
 	});
 
 	it('shows an error instead of an empty app when the core cannot load', async () => {

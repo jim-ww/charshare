@@ -2,6 +2,7 @@
  *  desktop app, optionally encrypted. */
 import { entries } from 'idb-keyval';
 import { callCore } from '$lib/core';
+import type { CallOptions } from '$lib/core/client';
 import { notify } from '$lib/state/notifications.svelte';
 import { isWailsDesktop } from '$lib/wails';
 import { m } from '$lib/paraglide/messages.js';
@@ -27,16 +28,52 @@ export function run<T>(operation: string, input: unknown = null): Promise<T> {
 	return result;
 }
 
+/** Runs an operation that takes long and only uses saved data as it is now, so
+ *  that others needn't wait for it to finish. With `onEvent`, they wait for the
+ *  first event. */
+export async function runAlongside<T, E = never>(
+	operation: string,
+	input: unknown,
+	options: CallOptions<E> = {}
+): Promise<T> {
+	let ready = () => {};
+	const begun = new Promise<void>((resolve) => (ready = resolve));
+	const { onEvent } = options;
+	const result = last.then(() => {
+		if (!onEvent) ready();
+		return callCore<T, E>(operation, input, {
+			signal: options.signal,
+			onEvent:
+				onEvent &&
+				((event) => {
+					ready();
+					onEvent(event);
+				})
+		});
+	});
+	last = Promise.race([begun, result.catch(() => {})]);
+	return onEvent ? trackUnsaved(result) : result;
+}
+
 function warnBeforeLeaving(event: BeforeUnloadEvent): void {
 	event.preventDefault();
+}
+
+/** Asks before leaving the page until the operation is done. */
+async function trackUnsaved<T>(operation: Promise<T>): Promise<T> {
+	if (unsaved++ === 0) globalThis.addEventListener?.('beforeunload', warnBeforeLeaving);
+	try {
+		return await operation;
+	} finally {
+		if (--unsaved === 0) globalThis.removeEventListener?.('beforeunload', warnBeforeLeaving);
+	}
 }
 
 /** Like {@link run}, but tells the user if it fails. For changes that must not
  *  get lost, as opposed to ones that report their own errors. */
 export async function save<T>(operation: string, input: unknown = null): Promise<T> {
-	if (unsaved++ === 0) globalThis.addEventListener?.('beforeunload', warnBeforeLeaving);
 	try {
-		const result = await run<T>(operation, input);
+		const result = await trackUnsaved(run<T>(operation, input));
 		warned = false;
 		return result;
 	} catch (error) {
@@ -46,8 +83,6 @@ export async function save<T>(operation: string, input: unknown = null): Promise
 			notify(m.storage_save_failed({ message }), { kind: 'error', duration: 0 });
 		}
 		throw error;
-	} finally {
-		if (--unsaved === 0) globalThis.removeEventListener?.('beforeunload', warnBeforeLeaving);
 	}
 }
 

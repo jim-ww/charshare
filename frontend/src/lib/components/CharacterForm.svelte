@@ -7,12 +7,12 @@
 	import CharacterImageViewer from "./CharacterImageViewer.svelte";
 	import TagCollapse from "./TagCollapse.svelte";
 	import GenerateFieldButton from "./GenerateFieldButton.svelte";
-	import { parseGeneratedTags, type CharacterFieldContext } from "$lib/ai/characterFieldGenerate";
+	import type { CharacterFieldContext } from "$lib/ai/characterFieldGenerate";
 	import { isAccountRegistered } from "$lib/state/auth.svelte";
 	import { openSettings } from "$lib/state/settingsModal.svelte";
 	import { LANGUAGES } from "$lib/languages";
-	import { DEFAULT_SYSTEM_PROMPT } from "$lib/data/defaultSystemPrompt";
-	import { estimateCharacterTokens } from "$lib/ai/tokenEstimate";
+	import defaults from "$lib/core/gen/defaults.json";
+	import { characterTokens } from "$lib/ai/tokens.svelte";
 	import { m } from '$lib/paraglide/messages.js';
 
 	interface Props {
@@ -206,23 +206,19 @@
 		};
 	}
 
-	function applyGeneratedTags(raw: string) {
-		const next = new Set(selectedTags);
-		for (const tag of parseGeneratedTags(raw)) next.add(tag);
-		selectedTags = next;
+	function applyGeneratedTags(tags: string) {
+		selectedTags = new Set([...selectedTags, ...tags.split(",").filter(Boolean)]);
 	}
 
-	const tokens = $derived(
-		estimateCharacterTokens({
-			description,
-			personality,
-			scenario,
-			system_prompt: systemPrompt,
-			first_message: firstMessage,
-			alternate_greetings: alternateGreetings,
-			example_dialogues: exampleDialogues,
-		}),
-	);
+	const tokens = characterTokens(() => ({
+		description,
+		personality,
+		scenario,
+		system_prompt: systemPrompt,
+		first_message: firstMessage,
+		alternate_greetings: alternateGreetings,
+		example_dialogues: exampleDialogues,
+	}));
 
 	// Generous cap on the whole published character record, mainly to catch
 	// someone pasting a novel into a text field — not a fine-grained budget.
@@ -561,7 +557,7 @@
 					<div
 						class="collapse-title label-text font-medium"
 					>
-						{m.char_form_description_heading()}{m.char_form_tokens_suffix({ count: String(tokens.description) })}
+						{m.char_form_description_heading()}{m.char_form_tokens_suffix({ count: String(tokens.current?.description ?? 0) })}
 					</div>
 					<div class="collapse-content">
 						<GenerateFieldButton
@@ -687,7 +683,7 @@
 					<div
 						class="collapse-title label-text font-medium"
 					>
-						{m.char_form_personality_heading()}{m.char_form_tokens_suffix({ count: String(tokens.personality) })}
+						{m.char_form_personality_heading()}{m.char_form_tokens_suffix({ count: String(tokens.current?.personality ?? 0) })}
 					</div>
 					<div class="collapse-content">
 						<GenerateFieldButton
@@ -709,7 +705,7 @@
 					<div
 						class="collapse-title label-text font-medium"
 					>
-						{m.char_form_scenario_heading()}{m.char_form_tokens_suffix({ count: String(tokens.scenario) })}
+						{m.char_form_scenario_heading()}{m.char_form_tokens_suffix({ count: String(tokens.current?.scenario ?? 0) })}
 					</div>
 					<div class="collapse-content">
 						<GenerateFieldButton
@@ -732,7 +728,7 @@
 					<div
 						class="collapse-title label-text font-medium"
 					>
-						{m.char_form_first_message_heading()}{m.char_form_tokens_suffix({ count: String(tokens.first_message) })}
+						{m.char_form_first_message_heading()}{m.char_form_tokens_suffix({ count: String(tokens.current?.first_message ?? 0) })}
 					</div>
 					<div class="collapse-content">
 						<GenerateFieldButton
@@ -759,7 +755,7 @@
 					>
 						{m.char_form_alternate_greetings_heading()}{alternateGreetings.length
 							? m.char_form_count_suffix({ count: String(alternateGreetings.length) })
-							: ""}{m.char_form_tokens_suffix({ count: String(tokens.alternate_greetings) })}
+							: ""}{m.char_form_tokens_suffix({ count: String(tokens.current?.alternate_greetings ?? 0) })}
 					</div>
 					<div class="collapse-content">
 						<div class="form-control gap-2">
@@ -825,7 +821,7 @@
 					>
 						{m.char_form_example_dialogues_heading()}{exampleDialogues.length
 							? m.char_form_count_suffix({ count: String(exampleDialogues.length) })
-							: ""}{m.char_form_tokens_suffix({ count: String(tokens.example_dialogues) })}
+							: ""}{m.char_form_tokens_suffix({ count: String(tokens.current?.example_dialogues ?? 0) })}
 					</div>
 					<div class="collapse-content">
 						<div class="form-control gap-2">
@@ -891,7 +887,7 @@
 					<div
 						class="collapse-title label-text font-medium"
 					>
-						{m.char_form_system_prompt_heading()}{m.char_form_tokens_suffix({ count: String(tokens.system_prompt) })}
+						{m.char_form_system_prompt_heading()}{m.char_form_tokens_suffix({ count: String(tokens.current?.system_prompt ?? 0) })}
 					</div>
 					<div
 						class="collapse-content flex flex-col gap-2"
@@ -902,7 +898,7 @@
 						<p
 							class="whitespace-pre-wrap rounded-box bg-base-300 p-2 text-xs opacity-60"
 						>
-							{DEFAULT_SYSTEM_PROMPT}
+							{defaults.systemPrompt}
 						</p>
 						<textarea
 							class="textarea textarea-bordered field-sizing-content min-h-32 w-full"
@@ -924,7 +920,7 @@
 		<button class="btn btn-ghost" type="button" disabled={saving} onclick={cancel}>
 			{m.char_form_cancel()}
 		</button>
-		<span class="text-sm opacity-70">{m.char_form_total_tokens({ count: String(tokens.total) })}</span>
+		<span class="text-sm opacity-70">{m.char_form_total_tokens({ count: String(tokens.current?.total ?? 0) })}</span>
 		{#if error}
 			<p class="text-error text-sm">{error}</p>
 		{/if}

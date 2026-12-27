@@ -3,11 +3,13 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"maps"
 	"sync"
 
+	"charshare/core/ai"
 	"charshare/core/card"
 	"charshare/core/data"
 	"charshare/core/identity"
@@ -17,7 +19,8 @@ import (
 	"charshare/core/vault"
 )
 
-type operation func(input []byte) ([]byte, error)
+// operation reports progress with emit, if it has any.
+type operation func(ctx context.Context, input []byte, emit func(event []byte)) ([]byte, error)
 
 type embedCardInput struct {
 	Image []byte     `json:"image"`
@@ -34,18 +37,28 @@ type nothing struct{}
 // Core runs operations on one data store.
 type Core struct {
 	operations map[string]operation
-	openStore  func() (store.Store, error)
-	kdf        vault.KDF
+	platform   Platform
 
 	mu    sync.Mutex
 	vault *vault.Vault // nil until opened
 	data  *data.Data
+	ai    *ai.AI
+
+	runningMu sync.Mutex
+	running   map[string]context.CancelFunc
 }
 
-// New returns a core that calls openStore when data is first needed, and
-// again on the next use if that fails.
-func New(openStore func() (store.Store, error), kdf vault.KDF) *Core {
-	c := &Core{openStore: openStore, kdf: kdf}
+// Platform is what the core needs from the system it runs on.
+type Platform struct {
+	// OpenStore is called when data is first needed, and again on the next use
+	// if it fails.
+	OpenStore func() (store.Store, error)
+	KDF       vault.KDF
+	FetchAI   ai.Fetch
+}
+
+func New(platform Platform) *Core {
+	c := &Core{platform: platform, running: map[string]context.CancelFunc{}}
 	c.operations = map[string]operation{
 		"card.parseJSON": wrap(func(in string) (card.Draft, error) { return card.ParseJSON([]byte(in)) }),
 		"card.parsePNG":  wrap(card.ParsePNG),
@@ -61,11 +74,13 @@ func New(openStore func() (store.Store, error), kdf vault.KDF) *Core {
 	}
 	maps.Copy(c.operations, c.storageOperations())
 	maps.Copy(c.operations, c.dataOperations())
+	maps.Copy(c.operations, c.aiOperations())
 	return c
 }
 
-// Call runs an operation. Byte slices are base64 strings in the JSON.
-func (c *Core) Call(name string, input []byte) (output []byte, err error) {
+// Call runs an operation. Byte slices are base64 strings in the JSON. The ID,
+// unique among running calls, is for Cancel.
+func (c *Core) Call(id, name string, input []byte, emit func(event []byte)) (output []byte, err error) {
 	op, ok := c.operations[name]
 	if !ok {
 		return nil, fmt.Errorf("unknown operation %q", name)
@@ -75,7 +90,29 @@ func (c *Core) Call(name string, input []byte) (output []byte, err error) {
 			output, err = nil, fmt.Errorf("%s: internal error: %v", name, r)
 		}
 	}()
-	return op(input)
+	ctx, cancel := context.WithCancel(context.Background())
+	c.runningMu.Lock()
+	c.running[id] = cancel
+	c.runningMu.Unlock()
+	defer func() {
+		c.runningMu.Lock()
+		delete(c.running, id)
+		c.runningMu.Unlock()
+		cancel()
+	}()
+	return op(ctx, input, emit)
+}
+
+// Cancel asks a call to stop early. The call still returns, once it has saved
+// what it has so far. Cancel returns false if there is no such call.
+func (c *Core) Cancel(id string) bool {
+	c.runningMu.Lock()
+	defer c.runningMu.Unlock()
+	cancel, ok := c.running[id]
+	if ok {
+		cancel()
+	}
+	return ok
 }
 
 func (c *Core) open() error {
@@ -84,11 +121,11 @@ func (c *Core) open() error {
 	if c.vault != nil {
 		return nil
 	}
-	s, err := c.openStore()
+	s, err := c.platform.OpenStore()
 	if err != nil {
 		return err
 	}
-	v, err := vault.Open(s, c.kdf)
+	v, err := vault.Open(s, c.platform.KDF)
 	if err != nil {
 		if closer, ok := s.(io.Closer); ok {
 			closer.Close()
@@ -96,16 +133,21 @@ func (c *Core) open() error {
 		return err
 	}
 	c.vault, c.data = v, data.New(v)
+	c.ai = &ai.AI{Data: c.data, Fetch: c.platform.FetchAI}
 	return nil
 }
 
 func wrap[In, Out any](f func(In) (Out, error)) operation {
-	return func(input []byte) ([]byte, error) {
+	return wrapCall(func(_ context.Context, in In, _ func([]byte)) (Out, error) { return f(in) })
+}
+
+func wrapCall[In, Out any](f func(context.Context, In, func(event []byte)) (Out, error)) operation {
+	return func(ctx context.Context, input []byte, emit func([]byte)) ([]byte, error) {
 		var in In
 		if err := jsonx.Unmarshal(input, &in); err != nil {
 			return nil, fmt.Errorf("invalid input: %w", err)
 		}
-		out, err := f(in)
+		out, err := f(ctx, in, emit)
 		if err != nil {
 			return nil, err
 		}

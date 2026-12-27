@@ -84,9 +84,38 @@ export async function saveFile(filename: string, base64Data: string): Promise<st
 }
 
 /** Runs a Go core operation natively. Returns [output JSON, error message]. */
-export async function coreCall(operation: string, input: string): Promise<[string, string]> {
+export async function coreCall(
+	operation: string,
+	input: string,
+	{ signal, onEvent }: { signal?: AbortSignal; onEvent?: (event: never) => void } = {}
+): Promise<[string, string]> {
 	const App = await loadApp();
-	return App.CoreCall(operation, input);
+	const id = crypto.randomUUID();
+	let running = true;
+	let unsubscribe = () => {};
+	if (onEvent) {
+		const { Events } = await loadRuntime();
+		unsubscribe = Events.On("core:event", ({ data }) => {
+			const { id: callId, event } = data as { id: string; event: string };
+			if (callId === id) onEvent(JSON.parse(event) as never);
+		});
+	}
+	// Not Wails' own cancellation, as that doesn't wait for the call to save
+	// what it has.
+	const cancel = async () => {
+		// Requests can overtake each other, so the call may not have started.
+		while (running && !(await App.CoreCancel(id))) await new Promise((resolve) => setTimeout(resolve, 50));
+	};
+	signal?.addEventListener("abort", cancel);
+	try {
+		const call = App.CoreCall(id, operation, input);
+		if (signal?.aborted) void cancel();
+		return await call;
+	} finally {
+		running = false;
+		signal?.removeEventListener("abort", cancel);
+		unsubscribe();
+	}
 }
 
 /** Stores the local-data encryption passphrase in the OS credential store
@@ -202,55 +231,4 @@ export function onProxyImportReceived(handler: (raw: string) => void): () => voi
 		cancelled = true;
 		unsubscribe?.();
 	};
-}
-
-/** Runs a chat-completion request against a local Ollama server through the
- *  Go backend (see ollama.go) instead of the webview's own fetch() — Ollama's
- *  default CORS allowlist doesn't include the packaged app's webview origin
- *  (e.g. wails://wails.localhost), so a direct fetch from here gets a flat
- *  403 on the CORS preflight and every chat send fails. A plain outgoing Go
- *  HTTP client has no browser-side CORS to enforce.
- *
- *  Streams each NDJSON line of the response to `onLine` as it arrives (same
- *  shape ai/ollama.ts's fetch-based reader loop already parses). Cancellation
- *  rides on Wails' own per-call mechanism (`CancellablePromise.cancelOn`,
- *  see pkg/application/bindings.go's `needsContext` handling) rather than a
- *  hand-rolled registry: FetchOllamaChat's first Go parameter is a
- *  `context.Context` that Wails supplies and cancels automatically when the
- *  call is cancelled, which is what actually aborts the underlying HTTP
- *  request — no separate "cancel" RPC call needed. */
-export async function streamOllamaChat(
-	url: string,
-	bodyJson: string,
-	onLine: (line: string) => void,
-	signal?: AbortSignal,
-	// How long to wait for the response headers (a cold model load can take a
-	// while) before giving up — 0/undefined falls back to the Go side's own
-	// default. See ollama.go's ollamaHTTPClient.
-	responseTimeoutSeconds?: number
-): Promise<void> {
-	const requestId = crypto.randomUUID();
-	const [App, { Events }] = await Promise.all([loadApp(), loadRuntime()]);
-	const unsubscribe = Events.On("ollama-chat:chunk", (event) => {
-		const payload = event.data as { requestId: string; line: string };
-		if (payload.requestId === requestId) onLine(payload.line);
-	});
-
-	const call = App.FetchOllamaChat(requestId, url, bodyJson, responseTimeoutSeconds ?? 0);
-	if (signal) call.cancelOn(signal);
-
-	try {
-		await call;
-	} catch (err) {
-		// Wails' CancellablePromise rejects with its own CancelError on
-		// cancelOn(signal) — translate that back into the DOMException
-		// AbortError shape callers already check for (ChatComposer/ChatBubble's
-		// "was this just the user hitting Stop" checks), so cancelling via this
-		// Go bridge looks the same to them as the plain-fetch path's
-		// AbortController-driven abort.
-		if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-		throw err;
-	} finally {
-		unsubscribe();
-	}
 }

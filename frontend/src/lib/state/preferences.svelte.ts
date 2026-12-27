@@ -4,7 +4,7 @@ import { run, save } from "$lib/storage";
 import type { Preferences, ProviderConfig } from "$lib/types";
 
 /** Shown until the saved preferences are loaded. */
-export const DEFAULT_PREFERENCES = defaults as unknown as Preferences;
+export const DEFAULT_PREFERENCES = defaults.preferences as unknown as Preferences;
 
 /** The Go core owns preferences (see core/data/preferences.go); this is a copy
  *  for the UI to show. */

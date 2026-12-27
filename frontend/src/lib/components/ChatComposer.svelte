@@ -5,10 +5,12 @@
 		sendMessage,
 		continueChat,
 		generateUserDraft,
-		estimateChatTokens,
+		promptFields,
 	} from "$lib/ai/chat";
 	import { setChatDraft, getActivePath } from "$lib/state/chats.svelte";
-	import { formatTokenCount } from "$lib/ai/tokenEstimate";
+	import { countTokens, formatTokenCount } from "$lib/ai/tokens.svelte";
+	import { getPersona } from "$lib/state/personas.svelte";
+	import { run } from "$lib/storage";
 	import { getChatGenerationError, setChatGenerationError } from "$lib/state/chatGenerationError.svelte";
 	import { endChatGeneration, isChatGenerating, startChatGeneration, stopChatGeneration } from "$lib/state/chatGeneration.svelte";
 	import { m } from '$lib/paraglide/messages.js';
@@ -83,10 +85,41 @@
 	// Live "context usage" readout — the system prompt, full history, and the
 	// not-yet-sent draft, against the active provider's configured
 	// context_size. Purely informational: the actual request sent when
-	// submitting is separately trimmed to fit if it would overflow (see
-	// ai/chat.ts:fitToContext) regardless of whether this is shown.
-	const promptTokens = $derived(estimateChatTokens(chat, character, content));
+	// submitting is separately trimmed to fit if it would overflow regardless
+	// of whether this is shown.
+	let historyTokens = $state(0);
+	let draftTokens = $state(0);
+	const promptTokens = $derived(historyTokens + draftTokens);
 	const contextSize = $derived(getPreferences().provider.context_size);
+
+	// Changes only with what the model would get, as `chat` itself changes with
+	// every keystroke.
+	const historyKey = $derived(
+		JSON.stringify([
+			chat.id,
+			promptFields(character),
+			getPersona(chat.persona_id ?? "")?.description,
+			getActivePath(chat).map((m) => [m.id, m.updated_at]),
+		]),
+	);
+
+	$effect(() => {
+		void historyKey;
+		if (sending) return;
+		return latest(
+			untrack(() => run<number>("ai.chatTokens", { chatId: chat.id, character: promptFields(character) })),
+			(count) => (historyTokens = count),
+		);
+	});
+
+	$effect(() => latest(countTokens([content]), ([count]) => (draftTokens = count)));
+
+	/** Uses a result unless the effect has run again before it arrives. */
+	function latest<T>(result: Promise<T>, use: (value: T) => void): () => void {
+		let outdated = false;
+		result.then((value) => !outdated && use(value), console.error);
+		return () => (outdated = true);
+	}
 
 	// The composer stays mounted while navigating between chats (same route,
 	// different :id param), so `content` needs re-syncing to the new chat's
@@ -477,7 +510,7 @@
 			{/if}
 		</button>
 	</div>
-	{#if contextSize > 0}
+	{#if contextSize > 0 && historyTokens > 0}
 		<p
 			class="text-right text-xs opacity-50"
 			class:text-warning={promptTokens > contextSize}

@@ -1,17 +1,23 @@
-// Command core-defaults prints the default preferences, for the web app to
-// show until the saved ones are loaded.
+// Command core-defaults prints the constants that the web app needs before the
+// core is loaded.
 package main
 
 import (
 	"log"
 	"os"
 
+	"charshare/core/ai"
 	"charshare/core/data"
 	"charshare/core/jsonx"
+	"charshare/core/tags"
 )
 
 func main() {
-	out, err := jsonx.MarshalIndent(data.DefaultPreferences())
+	out, err := jsonx.MarshalIndent(struct {
+		Preferences  *data.Preferences `json:"preferences"`
+		SystemPrompt string            `json:"systemPrompt"`
+		Tags         []tags.Tag        `json:"tags"`
+	}{data.DefaultPreferences(), ai.DefaultSystemPrompt, tags.Predefined()})
 	if err != nil {
 		log.Fatal(err)
 	}
