@@ -317,6 +317,13 @@ func (s *settings) drawGeneral(c *ui.Column) {
 	c.Faint(m("general_tab_default_background_hint"))
 	c.Gap(1)
 
+	c.Label(m("tui_start_label"))
+	starts, places := []string{"", "characters", "chats"}, []string{m("tui_start_last"), m("navbar_nav_characters"), m("navbar_nav_chats")}
+	a.Select("settings/start", ui.Rect{X: c.X, Y: c.Y, W: ui.SelectWidth(places), H: 1}, places, max(slices.Index(starts, a.view.Start), 0), func(i int) {
+		a.changeView(func(v *viewSettings) { v.Start = starts[i] })
+	})
+	c.Gap(2)
+
 	opacity := p.ChatOpacity
 	c.Label(m("general_tab_opacity_label", "percent", number(opacity)))
 	if r := c.Row(1); a.Slider("settings/opacity", ui.Rect{X: r.X, Y: r.Y, W: min(r.W, 46), H: 1}, &opacity, 10, 100, 5) {

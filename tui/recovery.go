@@ -289,7 +289,7 @@ func (p *sharedPage) draw(r ui.Rect) {
 	r.X, r.W = r.X+(r.W-w)/2, w
 	open := func(at ui.Rect) {
 		if a.Button("shared/open", at, m("shared_chat_open_app"), ui.Plain) {
-			a.visit(route{page: "landing"})
+			a.visit(route{page: "characters"})
 		}
 	}
 	width := ui.ButtonWidth(m("shared_chat_open_app"))

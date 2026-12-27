@@ -18,18 +18,19 @@ const (
 //go:embed logo.png
 var logo []byte
 
-type landingPage struct {
+// aboutPage has what is worth keeping of the web app's landing page.
+type aboutPage struct {
 	app      *App
 	logo     *ui.Picture
 	provider int
 	topic    int
 }
 
-func (p *landingPage) leave() {}
+func (p *aboutPage) leave() {}
 
-func (p *landingPage) draw(r ui.Rect) {
+func (p *aboutPage) draw(r ui.Rect) {
 	a := p.app
-	a.Scroll("landing", r, false, func(c *ui.Column) {
+	a.Scroll("about", r, false, func(c *ui.Column) {
 		w := min(c.W-2, 100)
 		c.X, c.W = c.X+(c.W-w)/2, w
 		center := func(text string, s ui.Style) {
@@ -60,42 +61,9 @@ func (p *landingPage) draw(r ui.Rect) {
 		width := int(logoHeight * a.CellRatio())
 		a.Image(ui.Rect{X: c.X + (w-width)/2, Y: c.Y, W: width, H: logoHeight}, p.logo, false, a.Theme.Base100)
 		c.Gap(logoHeight + 1)
-		center(m("landing_hero_title"), title)
-		c.Gap(1)
-		center(m("landing_hero_subtitle"), faint)
-		c.Gap(1)
-		start, source := m("landing_cta_chat"), m("landing_cta_view_source")
-		flow := buttons(ui.ButtonWidth(start) + ui.ButtonWidth(source) + 1)
-		if flow.Button("landing/start", start, ui.Primary) {
-			a.visit(route{page: "characters"})
-		}
-		if flow.Button("landing/source", source, ui.Plain) {
-			a.openURL(repoURL)
-		}
-		c.Gap(3)
-
-		cards := []string{"no_account", "your_data", "ungovernable", "free"}
-		columns, cardWidth := 1, w
-		if w >= 80 {
-			columns, cardWidth = 2, (w-2)/2
-		}
-		for len(cards) > 0 {
-			height := 0
-			for _, key := range cards[:columns] {
-				height = max(height, len(ui.Wrap([]ui.Span{{Text: m("landing_strength_" + key + "_body")}}, cardWidth-4))+4)
-			}
-			for i, key := range cards[:columns] {
-				box := ui.Rect{X: c.X + i*(cardWidth+2), Y: c.Y, W: cardWidth, H: height}
-				a.Box(box, a.Theme.Base100, a.Theme.Border())
-				inside := a.Column(box.Inset(2, 1))
-				inside.Heading(m("landing_strength_" + key + "_title"))
-				inside.Gap(1)
-				inside.Faint(m("landing_strength_" + key + "_body"))
-			}
-			cards = cards[columns:]
-			c.Gap(height + 1)
-		}
-		c.Gap(1)
+		center("Charshare", title)
+		center(m("landing_hero_title"), faint)
+		c.Gap(2)
 
 		center(m("landing_getting_started_heading"), title)
 		center(m("landing_getting_started_body"), faint)
@@ -108,7 +76,7 @@ func (p *landingPage) draw(r ui.Rect) {
 		for _, provider := range providers {
 			labels = append(labels, m("landing_provider_"+provider.name+"_label"))
 		}
-		p.provider = c.Tabs("landing/provider", labels, p.provider)
+		p.provider = c.Tabs("about/provider", labels, p.provider)
 		c.Gap(1)
 		for i := range providers[p.provider].steps {
 			c.Faint(fmt.Sprintf("%d. %s", i+1, m(fmt.Sprintf("landing_provider_%s_step%d", providers[p.provider].name, i+1))))
@@ -123,7 +91,7 @@ func (p *landingPage) draw(r ui.Rect) {
 		for _, topic := range topics {
 			labels = append(labels, m("landing_tech_"+topic+"_label"))
 		}
-		p.topic = c.Tabs("landing/topic", labels, p.topic)
+		p.topic = c.Tabs("about/topic", labels, p.topic)
 		c.Gap(1)
 		c.Heading(m("landing_tech_" + topics[p.topic] + "_heading"))
 		c.Faint(m("landing_tech_" + topics[p.topic] + "_body"))
@@ -135,7 +103,7 @@ func (p *landingPage) draw(r ui.Rect) {
 		center(m("landing_xmr_label"), faint)
 		center(xmrAddress, normal)
 		copy := m("landing_copy_address")
-		if buttons(ui.ButtonWidth(copy)).Button("landing/copy", copy, ui.Plain) {
+		if buttons(ui.ButtonWidth(copy)).Button("about/copy", copy, ui.Plain) {
 			a.Copy(xmrAddress)
 			a.notify(m("landing_copied"), noticeSuccess, noticeTime)
 		}
@@ -148,15 +116,14 @@ func (p *landingPage) draw(r ui.Rect) {
 			{m("landing_footer_github"), func() { a.openURL(repoURL) }},
 			{m("landing_footer_license"), func() { a.visit(route{page: "license"}) }},
 			{m("landing_footer_legal"), func() { a.visit(route{page: "legal"}) }},
-			{m("landing_footer_open_app"), func() { a.visit(route{page: "characters"}) }},
 		}
 		width = 0
 		for _, link := range links {
 			width += ui.ButtonWidth(link.label) + 1
 		}
-		flow = buttons(width)
+		flow := buttons(width)
 		for _, link := range links {
-			if flow.Button("landing/"+link.label, link.label, ui.Ghost) {
+			if flow.Button("about/"+link.label, link.label, ui.Ghost) {
 				link.do()
 			}
 		}
@@ -207,8 +174,8 @@ func (p *textPage) draw(r ui.Rect) {
 		if flow.Button("text/license", m("legal_license_heading"), ui.Plain) {
 			a.visit(route{page: "license"})
 		}
-		if flow.Button("text/home", m("legal_back_home"), ui.Plain) {
-			a.visit(route{page: "landing"})
+		if flow.Button("text/about", "← "+m("tui_about"), ui.Plain) {
+			a.visit(route{page: "about"})
 		}
 		flow.End()
 		c.Gap(1)

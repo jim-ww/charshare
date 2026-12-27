@@ -134,6 +134,46 @@ func (a *App) setNetwork(s network.Settings) {
 	}
 }
 
+// Where the app starts, and how it looks.
+
+const viewKey = "charshare:tui-view"
+
+type viewSettings struct {
+	Start string `json:"start"` // "characters", "chats", or "" for where the user left
+	Page  string `json:"page"`  // shown last
+	Chat  string `json:"chat"`
+}
+
+func (a *App) changeView(change func(*viewSettings)) {
+	next := a.view
+	if change(&next); next == a.view {
+		return
+	}
+	a.view = next
+	a.save(func() error { return a.Vault.Set(viewKey, next) }, nil)
+}
+
+func (a *App) startRoute() route {
+	page := a.view.Start
+	if page == "" {
+		page = a.view.Page
+	}
+	if page != "chats" {
+		return route{page: "characters"}
+	}
+	r := route{page: page}
+	if a.view.Start == "" && a.chats[a.view.Chat] != nil {
+		r.id = a.view.Chat
+	}
+	return r
+}
+
+func (a *App) rememberRoute(r route) {
+	if r.page == "characters" || r.page == "chats" {
+		a.changeView(func(v *viewSettings) { v.Page, v.Chat = r.page, r.id })
+	}
+}
+
 // Account.
 
 func (a *App) registered() bool { return a.account != nil && a.account.Registered }

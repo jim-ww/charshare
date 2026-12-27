@@ -476,3 +476,39 @@ func TestImageBackup(t *testing.T) {
 	f.do(func() { f.pictures.forget(address) })
 	f.until(func() bool { return f.pictures.get(address).err != nil })
 }
+
+func TestStart(t *testing.T) {
+	var aria *data.OwnCharacter
+	prepare(t, network.Offline, func(s *api.Services) { aria = addCharacter(t, s, "Aria") })
+	at := func(f *fixture) (r route) {
+		f.do(func() { r = f.route() })
+		return r
+	}
+	f := start(t, nil)
+	if got := at(f); got.page != "characters" {
+		t.Errorf("first start at %+v", got)
+	}
+	f.do(func() { f.App.startChat(aria.Character, nil) })
+	f.until(func() bool { return f.route().id != "" })
+	f.see("I'm Aria.")
+	chat := at(f)
+	f.do(func() {
+		f.changeChat(func() (*data.Chat, error) {
+			chat, _, err := f.Data.AddMessage(chat.id, data.RoleUser, "Hello")
+			return chat, err
+		})
+	})
+	f.see("Hello")
+	f.quit()
+
+	f = start(t, nil)
+	if got := at(f); got != chat {
+		t.Errorf("started at %+v, not at %+v", got, chat)
+	}
+	f.do(func() { f.changeView(func(v *viewSettings) { v.Start = "characters" }) })
+	f.quit()
+	f = start(t, nil)
+	if got := at(f); got.page != "characters" {
+		t.Errorf("started at %+v", got)
+	}
+}

@@ -41,7 +41,7 @@ type App struct {
 	phase   phase
 	failure string
 	unlock  unlockForm
-	landing landingPage
+	about   aboutPage
 
 	history     []route
 	at          int // in history
@@ -54,6 +54,7 @@ type App struct {
 	preferences     *data.Preferences
 	preferenceEdits int // still being saved
 	network         networkSettings
+	view            viewSettings
 	account         *data.Account
 	profileSynced   bool
 	stopProfile     context.CancelFunc
@@ -127,7 +128,7 @@ type route struct {
 func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 	a := &App{
 		UI: ui.New(screen), platform: platform, policy: platform.Network, keychain: keychain,
-		preferences: data.DefaultPreferences(), history: []route{{page: "chats"}},
+		preferences: data.DefaultPreferences(), history: []route{{}},
 		chats: map[string]*data.Chat{}, unsaved: map[string]map[string]any{}, streaming: map[string]string{},
 		generating: map[string]*generation{}, chatErrors: map[string]string{}, expandedChats: map[string]bool{}, bubbles: map[bubbleKey]*bubble{},
 		cache: map[string]*data.Character{}, loads: map[string]*characterLoad{}, names: map[string]string{},
@@ -153,8 +154,7 @@ func (a *App) start(link string) {
 		link = encoded
 	}
 	if link != "" {
-		a.history = append(a.history, route{page: "shared", id: link})
-		a.at++
+		a.history[a.at] = route{page: "shared", id: link}
 	}
 	a.open()
 }
@@ -277,6 +277,7 @@ func (a *App) load(fail func(error)) {
 	type loaded struct {
 		preferences *data.Preferences
 		network     networkSettings
+		view        viewSettings
 		chats       []*data.Chat
 		damaged     []string
 		personas    []*data.Persona
@@ -289,6 +290,9 @@ func (a *App) load(fail func(error)) {
 			return
 		}
 		if l.network, err = a.loadNetwork(); err != nil {
+			return
+		}
+		if _, err = a.Vault.Get(viewKey, &l.view); err != nil {
 			return
 		}
 		if l.account, err = a.Data.Identity(); err != nil {
@@ -319,12 +323,13 @@ func (a *App) load(fail func(error)) {
 			a.notify(m("chats_damaged", "count", fmt.Sprint(len(l.damaged))), noticeWarning, 0)
 		}
 		a.useNetwork(l.network)
+		a.view = l.view
+		if a.route().page == "" {
+			a.history[a.at] = a.startRoute()
+		}
 		a.showAccount(l.account)
 		a.syncCharacters()
 		if !l.network.Chosen {
-			if a.route().page != "shared" {
-				a.history[a.at] = route{page: "landing"}
-			}
 			a.dialogs = append(a.dialogs, &networkDialog{a})
 		}
 		if form, ok := a.page.(*formPage); !ok || !form.ready { // which may have unsaved changes
@@ -379,10 +384,11 @@ func (a *App) showRoute() {
 	}
 	a.Blur()
 	r := a.route()
+	a.rememberRoute(r)
 	switch r.page {
-	case "landing":
-		a.page = &a.landing
-		a.landing.app = a
+	case "about":
+		a.page = &a.about
+		a.about.app = a
 	case "legal", "license":
 		a.page = &textPage{app: a, name: r.page}
 	case "characters":
@@ -555,13 +561,10 @@ func (a *App) drawNavBar(r ui.Rect) {
 			{Label: m("navbar_nav_chats"), Do: func() { a.visit(route{page: "chats"}) }},
 			{Label: add, Do: func() { a.visit(route{page: "new"}) }},
 			{Label: name, Do: func() { a.openSettings("") }},
-			{Label: "charshare", Do: func() { a.visit(route{page: "landing"}) }},
+			{Label: m("tui_about"), Do: func() { a.visit(route{page: "about"}) }},
 		}
 		a.Menu("nav/menu", place("☰"), "☰", ui.Ghost, items)
 	} else {
-		if a.Button("nav/home", place("charshare"), "charshare", ui.Ghost) {
-			a.visit(route{page: "landing"})
-		}
 		for _, link := range []struct{ page, label string }{{"characters", m("navbar_nav_characters")}, {"chats", m("navbar_nav_chats")}} {
 			if a.Button("nav/"+link.page, place(link.label), link.label, section(link.page)) {
 				a.visit(route{page: link.page})
