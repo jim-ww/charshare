@@ -27,7 +27,7 @@ jobs:
 
       - name: Test and build the Go core
         run: |
-          go test ./core/...
+          go test ./core/... ./tui/...
           make wasm
 
       - uses: pnpm/action-setup@v4

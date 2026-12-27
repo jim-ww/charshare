@@ -47,6 +47,8 @@ charshare lets you create, publish, and chat with AI characters — without sign
   nix run github:jim-ww/charshare
   ```
 
+- **In the terminal**, with `charshare_tui_*` from the same releases or `nix run github:jim-ww/charshare#tui`. It shares its data with the desktop app, so only one of them can run at a time. Images need a terminal with sixel support to be sharp.
+
 ## Building from source
 
 The frontend (SvelteKit + Tailwind/DaisyUI) is wrapped in a [Wails](https://wails.io) desktop shell, but also builds standalone as a static site — same code, either target.
@@ -55,6 +57,7 @@ The frontend (SvelteKit + Tailwind/DaisyUI) is wrapped in a [Wails](https://wail
 
 ```sh
 nix build           # produces the desktop binary at ./result/bin/charshare
+nix build .#tui     # produces the terminal app at ./result/bin/charshare-tui
 ```
 
 ### Without Nix
@@ -65,6 +68,7 @@ Requires Go 1.27+, [Wails CLI](https://wails.io/docs/gettingstarted/installation
 make wasm
 cd frontend && pnpm install && cd ..
 wails build         # desktop binary in ./build/bin
+go build ./cmd/charshare-tui  # terminal app, which needs only Go
 ```
 
 To build the frontend alone as a static site (no Wails needed):

@@ -12,7 +12,8 @@ jobs:
   # linux/amd64 and linux/arm64 (Wails' GTK3/webkitgtk backend needs cgo, so
   # each builds natively on its own runner — see the Makefile's TARGETS
   # comment), plus windows/amd64 and windows/arm64 cross-compiled from the
-  # amd64 leg (no cgo needed there). All packaging (tar.gz + binary renaming
+  # amd64 leg (no cgo needed there), as is the terminal app for every
+  # platform. All packaging (tar.gz + binary renaming
   # + README/licenses) is handled by `make build` itself — see the Makefile.
   desktop:
     strategy:
@@ -21,7 +22,7 @@ jobs:
         include:
           - id: amd64
             runner: ubuntu-latest
-            targets: "linux/amd64 windows/amd64 windows/arm64"
+            targets: "linux/amd64 windows/amd64 windows/arm64 tui"
           - id: arm64
             runner: ubuntu-24.04-arm
             targets: "linux/arm64"

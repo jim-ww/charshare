@@ -112,8 +112,8 @@
           ];
         };
 
-        # Shared by both Go builds, which use the same go.mod.
-        vendorHash = "sha256-zXjXGacaPO0d6iXvNBkOm0GcbVHwYBt6iSYRQwifG1s=";
+        # Shared by all Go builds, which use the same go.mod.
+        vendorHash = "sha256-x/0cnUlByMkvD7lMkT8tvznf4dKL7HujF17oVitDgok=";
 
         # The Go core as WASM, which the web build loads (see `make wasm`).
         coreWasm = pkgs.buildGo127Module {
@@ -194,6 +194,7 @@
           src = ./.;
 
           inherit vendorHash;
+          subPackages = [ "." ];
 
           # `go mod vendor` (buildGoModule's default) unconditionally resolves
           # every dependency's go:embed patterns for every GOOS/GOARCH, and
@@ -266,6 +267,36 @@
           meta = {
             description = "charshare desktop app";
             mainProgram = "charshare";
+          };
+        };
+
+        # The same app for the terminal, which needs none of the above.
+        packages.tui = pkgs.buildGo127Module {
+          pname = "charshare-tui";
+          version = "0.3.0";
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./go.mod
+              ./go.sum
+              ./core
+              ./native
+              ./tui
+              ./cmd/charshare-tui
+              ./frontend/messages
+            ];
+          };
+          inherit vendorHash;
+          proxyVendor = true;
+          subPackages = [ "cmd/charshare-tui" ];
+          env.CGO_ENABLED = 0;
+          ldflags = [
+            "-s"
+            "-w"
+          ];
+          meta = {
+            description = "charshare for the terminal";
+            mainProgram = "charshare-tui";
           };
         };
 

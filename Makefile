@@ -1,4 +1,4 @@
-.PHONY: wasm dev icons bindings build-android run-android build release release-only changelog checksums android-apk
+.PHONY: wasm dev icons bindings build-android run-android build release release-only changelog checksums android-apk tui tui-archives
 
 # Go core for the web build. Run it before any frontend build, check or test.
 # wasm_exec.js has to come from the same Go version as the binary.
@@ -39,8 +39,9 @@ VERSION := $(if $(TAG),$(TAG),$(shell git describe --tags --exact-match 2>/dev/n
 # confirmed no windows_*.go file in the vendored module imports "C", unlike
 # linux/darwin. "android" isn't a GOOS/GOARCH pair — see the android-apk
 # target below — but is always included here too so a plain `make build`
-# ships everything.
-TARGETS := linux/amd64 linux/arm64 windows/amd64 windows/arm64 android
+# ships everything. "tui" is the terminal app for all platforms, see
+# tui-archives.
+TARGETS := linux/amd64 linux/arm64 windows/amd64 windows/arm64 android tui
 
 # Builds and packages every target in $(TARGETS) into $(DIST_DIR), goreleaser-
 # style: one APPNAME_GOOS_GOARCH.tar.gz per desktop target (containing just
@@ -59,7 +60,7 @@ build:
 		pnpm --dir frontend run build:desktop \
 	'
 	for target in $(TARGETS); do \
-		case "$$target" in android) continue ;; esac; \
+		case "$$target" in android|tui) continue ;; esac; \
 		goos=$${target%%/*}; goarch=$${target##*/}; \
 		echo "==> building $$goos/$$goarch"; \
 		ext=""; [ "$$goos" = windows ] && ext=.exe; \
@@ -89,7 +90,31 @@ build:
 		rm -rf "$$workdir"; \
 	done
 	@if echo " $(TARGETS) " | grep -qw android; then $(MAKE) android-apk; fi
+	@if echo " $(TARGETS) " | grep -qw tui; then $(MAKE) tui-archives; fi
 	$(MAKE) checksums
+
+# The terminal app for this computer.
+tui:
+	nix develop -c bash -c 'GOFLAGS= CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/$(APP_NAME)-tui ./cmd/$(APP_NAME)-tui'
+
+# The terminal app needs no cgo, so it cross-compiles for every platform.
+TUI_TARGETS := linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
+tui-archives:
+	mkdir -p $(DIST_DIR)
+	nix develop -c bash -c ' \
+		set -eu; \
+		for target in $(TUI_TARGETS); do \
+			export GOFLAGS= CGO_ENABLED=0 GOOS=$${target%%/*} GOARCH=$${target##*/}; \
+			ext=""; [ "$$GOOS" = windows ] && ext=.exe; \
+			echo "==> building tui $$target"; \
+			workdir=$$(mktemp -d); \
+			go build -trimpath -ldflags "-s -w" -o "$$workdir/$(APP_NAME)-tui$$ext" ./cmd/$(APP_NAME)-tui; \
+			cp README.md LICENSE LICENSE-ASSETS "$$workdir/"; \
+			tar -C "$$workdir" -czf "$(DIST_DIR)/$(APP_NAME)_tui_$${GOOS}_$${GOARCH}.tar.gz" \
+				"$(APP_NAME)-tui$$ext" README.md LICENSE LICENSE-ASSETS; \
+			rm -rf "$$workdir"; \
+		done \
+	'
 
 # One APK per arch (arm64 + amd64), not a single fat APK: wails3's Taskfile
 # (compile:go:shared) only ever *adds* a .so into jniLibs/<abi>/, it never
