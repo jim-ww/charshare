@@ -394,6 +394,19 @@ func TestEncryption(t *testing.T) {
 		t.Errorf("remembers %q", f.secret)
 	}
 	f.settings("data")
+	f.press("settings/encryption/keychain")
+	f.until(func() bool { return f.keychainOff && f.secret == "" })
+	f.press("settings/encryption/change") // without an offer to remember it
+	f.fill("prompt/a", "two")
+	f.enter("prompt/b", "two")
+	f.noticed(m("data_tab_encryption_passphrase_changed_done"))
+	f.do(func() {
+		if len(f.dialogs) > 0 {
+			t.Error("offers to use the keychain")
+		}
+	})
+	f.press("settings/encryption/keychain")
+	f.until(func() bool { return !f.keychainOff })
 	f.press("settings/encryption/disable")
 	f.enter("prompt/a", "two")
 	f.noticed(m("data_tab_encryption_disabled_done"))

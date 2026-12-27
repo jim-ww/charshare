@@ -69,8 +69,22 @@ export function SecretServiceGet(): $CancellablePromise<[string, string]> {
     return $Call.ByID(923299412);
 }
 
+/**
+ * SecretServiceOff reports whether the user doesn't want it to be used.
+ */
+export function SecretServiceOff(): $CancellablePromise<boolean> {
+    return $Call.ByID(3822752237);
+}
+
 export function SecretServiceSet(passphrase: string): $CancellablePromise<string> {
     return $Call.ByID(1374461064, passphrase);
+}
+
+/**
+ * SecretServiceUse can fail to remove a saved passphrase, but be off even so.
+ */
+export function SecretServiceUse(use: boolean): $CancellablePromise<string> {
+    return $Call.ByID(1009995739, use);
 }
 
 /**

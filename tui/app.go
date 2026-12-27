@@ -33,6 +33,8 @@ type App struct {
 	platform api.Platform
 	policy   *network.Policy
 	keychain Keychain
+	// keychainOff is what the keychain says, which is asked at the start.
+	keychainOff bool
 
 	ctx     context.Context // ends when the app does
 	stop    context.CancelFunc
@@ -95,6 +97,8 @@ type Keychain struct {
 	Save   func(passphrase string) error
 	Saved  func() (string, error)
 	Forget func() error
+	Off    func() bool // the user doesn't want it to be used
+	Use    func(bool) error
 }
 
 type phase int
@@ -264,6 +268,7 @@ func (a *App) open() {
 		}
 		return true, nil
 	}, func(isLocked bool, err error) {
+		a.keychainOff = a.keychain.Off()
 		switch {
 		case errors.Is(err, store.ErrInUse):
 			a.phase = waiting

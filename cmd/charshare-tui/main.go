@@ -57,6 +57,7 @@ func run(link string, images bool) error {
 
 	app := tui.New(screen, native.Platform(network.NewPolicy(network.Settings{Mode: network.Offline})), tui.Keychain{
 		Save: native.SavePassphrase, Saved: native.SavedPassphrase, Forget: native.ForgetPassphrase,
+		Off: native.KeychainOff, Use: native.UseKeychain,
 	})
 	app.SixelCell.W, app.SixelCell.H = width, height
 

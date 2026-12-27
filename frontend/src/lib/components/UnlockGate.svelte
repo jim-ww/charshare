@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CoreUnavailableError } from '$lib/core';
 	import * as encryption from '$lib/storage';
-	import { isWailsDesktop, secretServiceSet } from '$lib/wails';
+	import { isWailsDesktop, secretServiceEnabled, secretServiceSet } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
 
 	interface Props {
@@ -11,7 +11,11 @@
 	let { onunlock }: Props = $props();
 
 	let passphrase = $state('');
-	let remember = $state(isWailsDesktop());
+	let remember = $state(true);
+	let canRemember = $state(false);
+	$effect(() => {
+		if (isWailsDesktop()) secretServiceEnabled().then((enabled) => (canRemember = enabled), () => {});
+	});
 	let error = $state('');
 	let unlocking = $state(false);
 
@@ -21,7 +25,7 @@
 		error = '';
 		try {
 			await encryption.unlock(passphrase);
-			if (remember && isWailsDesktop()) {
+			if (remember && canRemember) {
 				// Best-effort — a failure here shouldn't block getting into the
 				// already-unlocked app.
 				await secretServiceSet(passphrase).catch(() => {});
@@ -46,7 +50,7 @@
 			autofocus
 			placeholder={m.unlock_gate_placeholder()}
 		/>
-		{#if isWailsDesktop()}
+		{#if canRemember}
 			<label class="label mt-2 cursor-pointer justify-start gap-2">
 				<input type="checkbox" class="checkbox checkbox-sm" bind:checked={remember} />
 				<span class="label-text">{m.unlock_gate_remember()}</span>

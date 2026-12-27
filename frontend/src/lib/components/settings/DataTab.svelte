@@ -18,7 +18,7 @@
 	} from '$lib/state/mediaBackup.svelte';
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
 	import * as encryption from '$lib/storage';
-	import { isWailsDesktop, secretServiceSet, secretServiceDelete } from '$lib/wails';
+	import { isWailsDesktop, secretServiceDelete, secretServiceEnabled, secretServiceSet, secretServiceUse } from '$lib/wails';
 	import PromptDialog from '../PromptDialog.svelte';
 	import PassphraseSetupDialog from '../PassphraseSetupDialog.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -47,6 +47,30 @@
 	$effect(() => {
 		encryption.storageStatus().then((status) => (encryptionEnabled = status.encrypted));
 	});
+
+	let keychainEnabled = $state(false);
+	$effect(() => {
+		if (isWailsDesktop()) secretServiceEnabled().then((enabled) => (keychainEnabled = enabled), () => {});
+	});
+
+	async function handleKeychainToggle(use: boolean) {
+		if (busy) return;
+		busy = true;
+		keychainEnabled = use;
+		try {
+			await secretServiceUse(use);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			keychainEnabled = await secretServiceEnabled().catch(() => !use);
+			const onlyForgetFailed = !use && !keychainEnabled;
+			notify(onlyForgetFailed ? m.data_tab_keychain_forget_failed({ message }) : m.error_generic({ message }), {
+				kind: onlyForgetFailed ? 'warning' : 'error',
+				duration: 0
+			});
+		} finally {
+			busy = false;
+		}
+	}
 
 	let busy = $state(false);
 
@@ -106,7 +130,7 @@
 	}
 
 	async function rememberOnThisDevice(passphrase: string) {
-		if (!isWailsDesktop()) return;
+		if (!keychainEnabled) return;
 		const shouldRemember = await confirmDialog({
 			title: m.unlock_gate_remember(),
 			message: m.data_tab_encryption_remember_label()
@@ -444,6 +468,19 @@
 				</button>
 			{/if}
 		</div>
+		{#if isWailsDesktop()}
+			<label class="label mt-3 cursor-pointer justify-start gap-2">
+				<input
+					type="checkbox"
+					class="toggle"
+					checked={keychainEnabled}
+					disabled={busy}
+					onchange={(e) => handleKeychainToggle(e.currentTarget.checked)}
+				/>
+				<span class="label-text">{m.data_tab_keychain_label()}</span>
+			</label>
+			<p class="text-sm opacity-70">{m.data_tab_keychain_body()}</p>
+		{/if}
 	</div>
 
 	<div class="divider"></div>

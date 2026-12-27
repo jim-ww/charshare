@@ -708,6 +708,9 @@
 	"data_tab_encryption_disabled_done": "Encryption disabled — local data is stored unencrypted again.",
 	"data_tab_encryption_passphrase_changed_done": "Passphrase changed.",
 	"data_tab_encryption_remember_label": "Remember this passphrase in the system keychain",
+	"data_tab_keychain_label": "Use the system keychain",
+	"data_tab_keychain_body": "Lets the app remember your passphrase there, if you want it to. Turning this off removes a remembered passphrase, and the keychain isn't accessed anymore.",
+	"data_tab_keychain_forget_failed": "The keychain is turned off, but a passphrase that may be saved there couldn't be removed: {message}",
 	"passphrase_field_toggle_visibility": "Show/hide passphrase",
 
 	"data_category_account_label": "Account",

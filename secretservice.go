@@ -16,4 +16,10 @@ func (a *App) SecretServiceGet() (string, string) {
 	return passphrase, message(err)
 }
 
+// SecretServiceOff reports whether the user doesn't want it to be used.
+func (a *App) SecretServiceOff() bool { return native.KeychainOff() }
+
+// SecretServiceUse can fail to remove a saved passphrase, but be off even so.
+func (a *App) SecretServiceUse(use bool) string { return message(native.UseKeychain(use)) }
+
 func (a *App) SecretServiceDelete() string { return message(native.ForgetPassphrase()) }

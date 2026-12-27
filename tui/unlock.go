@@ -25,7 +25,9 @@ func (a *App) drawUnlock() {
 	c.Gap(1)
 	_, entered := a.Edit("unlock/passphrase", c.Row(1), &f.passphrase, ui.Field{Placeholder: m("unlock_gate_placeholder"), Password: true, Submit: true})
 	c.Gap(1)
-	c.Checkbox("unlock/remember", m("unlock_gate_remember"), &f.remember)
+	if !a.keychainOff {
+		c.Checkbox("unlock/remember", m("unlock_gate_remember"), &f.remember)
+	}
 	c.Error(f.failure)
 	c.Gap(1)
 	look := ui.Primary
@@ -40,7 +42,7 @@ func (a *App) drawUnlock() {
 func (a *App) tryUnlock() {
 	f := &a.unlock
 	f.busy, f.failure = true, ""
-	passphrase, remember := f.passphrase, f.remember
+	passphrase, remember := f.passphrase, f.remember && !a.keychainOff
 	stored(a, func() (struct{}, error) {
 		err := a.Vault.Unlock(passphrase)
 		if err == nil && remember {

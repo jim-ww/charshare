@@ -241,6 +241,12 @@ func (s *settings) drawData(c *ui.Column) {
 			s.enableEncryption()
 		}
 	}
+	c.Gap(1)
+	keychain := !a.keychainOff
+	if c.Checkbox("settings/encryption/keychain", m("data_tab_keychain_label"), &keychain) && !f.busy {
+		s.useKeychain(keychain)
+	}
+	c.Faint(m("data_tab_keychain_body"))
 	divide()
 
 	c.Text(m("data_tab_danger_heading"), ui.Style{Color: a.Theme.Error, Bold: true})
@@ -268,8 +274,25 @@ func (s *settings) changeEncryption(change func() error, done func()) {
 	})
 }
 
+func (s *settings) useKeychain(use bool) {
+	a, f := s.app, &s.data
+	f.busy = true
+	fetched(a, func(context.Context) (struct{}, error) { return struct{}{}, a.keychain.Use(use) }, func(_ struct{}, err error) {
+		f.busy, a.keychainOff = false, a.keychain.Off()
+		switch {
+		case err != nil && !use && a.keychainOff:
+			a.notify(m("data_tab_keychain_forget_failed", "message", err.Error()), noticeWarning, 0)
+		case err != nil:
+			a.notifyError(err)
+		}
+	})
+}
+
 // remember offers to save a new passphrase in the keychain.
 func (a *App) remember(passphrase string) {
+	if a.keychainOff {
+		return
+	}
 	a.ask(m("unlock_gate_remember"), m("data_tab_encryption_remember_label"), "", false, func() {
 		fetched(a, func(context.Context) (struct{}, error) { return struct{}{}, a.keychain.Save(passphrase) }, func(_ struct{}, err error) {
 			if err != nil {

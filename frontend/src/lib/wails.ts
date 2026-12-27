@@ -154,6 +154,20 @@ export async function secretServiceDelete(): Promise<void> {
 	if (err) throw new Error(err);
 }
 
+/** Whether the user lets the app use the OS credential store. */
+export async function secretServiceEnabled(): Promise<boolean> {
+	const App = await loadApp();
+	return !(await App.SecretServiceOff());
+}
+
+/** Turning it off also removes a stored passphrase. If that throws, check
+ *  {@link secretServiceEnabled}, as it may be off even so. */
+export async function secretServiceUse(use: boolean): Promise<void> {
+	const App = await loadApp();
+	const err = await App.SecretServiceUse(use);
+	if (err) throw new Error(err);
+}
+
 /** Opens a URL in the user's default system browser. Plain `<a
  *  target="_blank">` clicks don't reliably escape Wails' webview (notably
  *  webkitgtk on Linux), so external links must go through this instead. */

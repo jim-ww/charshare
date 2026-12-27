@@ -35,6 +35,7 @@ type fixture struct {
 	screen tcell.Screen
 	ended  chan struct{}
 	secret string // in the keychain
+	off    bool   // the keychain
 }
 
 // testPlatform also returns a function that closes the data folder.
@@ -98,6 +99,8 @@ func start(t *testing.T, relays nostrtest.Network) *fixture {
 		Save:   func(passphrase string) error { f.secret = passphrase; return nil },
 		Saved:  func() (string, error) { return f.secret, nil },
 		Forget: func() error { f.secret = ""; return nil },
+		Off:    func() bool { return f.off },
+		Use:    func(use bool) error { f.off, f.secret = !use, ""; return nil },
 	})
 	go func() {
 		f.App.Run("")
