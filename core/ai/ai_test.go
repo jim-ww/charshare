@@ -158,13 +158,13 @@ func TestSend(t *testing.T) {
 	} {
 		t.Run(provider, func(t *testing.T) {
 			f := newFixture(t, provider, reply)
-			f.say(data.User, "Hi")
-			f.say(data.Character, "Yes?")
+			f.say(data.RoleUser, "Hi")
+			f.say(data.RoleCharacter, "Yes?")
 			if err := f.Send(t.Context(), f.chat.ID, aria, "How are you?", f.emit); err != nil {
 				t.Fatal(err)
 			}
 			path := f.expect(t, "Hi,Yes?,How are you?,Hello 👋")
-			if path[3].Role != data.Character {
+			if path[3].Role != data.RoleCharacter {
 				t.Errorf("reply is from %s", path[3].Role)
 			}
 			if got := f.server.sent[0].conversation(); got != "user: Hi | assistant: Yes? | user: How are you?" {
@@ -228,7 +228,7 @@ func TestContinueRegenerateResendExtend(t *testing.T) {
 	check(f.Continue(ctx, id, aria, f.emit), "one", "")
 	path := check(f.Send(ctx, id, aria, "Q", f.emit), "one,Q,two", "assistant: one | user: Q")
 	question, two := path[1].ID, path[2].ID
-	f.say(data.User, "later")
+	f.say(data.RoleUser, "later")
 	check(f.Regenerate(ctx, id, two, aria, f.emit), "one,Q,three", "assistant: one | user: Q")
 	check(f.Resend(ctx, id, question, "Q", aria, f.emit), "one,Q,four", "assistant: one | user: Q")
 	path = check(f.Resend(ctx, id, question, "Q2", aria, f.emit), "one,Q2,five", "assistant: one | user: Q2")
@@ -317,7 +317,7 @@ func TestErrors(t *testing.T) {
 				t.Errorf("error is %v, want %s", err, c.want)
 			}
 			f.expect(t, "Q") // without an empty reply
-			message := f.say(data.Character, "old")
+			message := f.say(data.RoleCharacter, "old")
 			if f.Extend(t.Context(), f.chat.ID, message.ID, aria, f.emit) == nil {
 				t.Error("no error when extending")
 			}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 const (
 	profileKind   = 0     // NIP-01
 	contactsKind  = 3     // NIP-02
+	deletionKind  = 5     // NIP-09
 	relayListKind = 10002 // NIP-65
 )
 
@@ -30,6 +33,7 @@ type Client struct {
 
 	mu         sync.Mutex
 	relayLists map[string]RelayList // by public key, for this session
+	feed       *feed
 
 	changeMu sync.Mutex // held while changing replaceable events
 }
@@ -62,11 +66,13 @@ func (c *Client) latest(ctx context.Context, relays []string, filter nostr.Filte
 	return found, missing, err
 }
 
-// publish signs an event and sends it to the author's relays. An event that
-// replaces previous gets a later time, as relays drop it otherwise. It also
-// goes to the extra relays.
+// publish signs an event and sends it to the author's relays, and the extra
+// ones. It's dated now unless the template has a time, but always after the
+// previous version, as relays drop it otherwise.
 func (c *Client) publish(ctx context.Context, account identity.Keyring, t nostr.Template, previous *nostr.Event, extra ...string) (nostr.Event, error) {
-	t.CreatedAt = c.Now().Unix()
+	if t.CreatedAt == 0 {
+		t.CreatedAt = c.Now().Unix()
+	}
 	if previous != nil {
 		t.CreatedAt = max(t.CreatedAt, previous.CreatedAt+1)
 	}
@@ -74,11 +80,22 @@ func (c *Client) publish(ctx context.Context, account identity.Keyring, t nostr.
 	if err != nil {
 		return nostr.Event{}, err
 	}
+	return event, c.broadcast(ctx, account, event, extra...)
+}
+
+func (c *Client) broadcast(ctx context.Context, account identity.Keyring, event nostr.Event, extra ...string) error {
 	relays, err := c.authorRelays(ctx, account.PublicKey)
 	if err != nil {
-		return nostr.Event{}, err
+		return err
 	}
-	return event, c.Pool.Publish(ctx, addPublicRelays(relays, extra), event)
+	return c.Pool.Publish(ctx, addPublicRelays(relays, extra), event)
+}
+
+// requestDeletion asks relays to delete the user's events (NIP-09).
+func (c *Client) requestDeletion(ctx context.Context, account identity.Keyring, kind uint16, createdAt int64, targets []nostr.Tag, extra ...string) error {
+	tags := append(slices.Clone(targets), nostr.Tag{"k", strconv.Itoa(int(kind))})
+	_, err := c.publish(ctx, account, nostr.Template{Kind: deletionKind, CreatedAt: createdAt, Tags: tags}, nil, extra...)
+	return err
 }
 
 func sign(account identity.Keyring, t nostr.Template) (nostr.Event, error) {

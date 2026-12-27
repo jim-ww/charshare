@@ -97,7 +97,7 @@ func TestChatLifecycle(t *testing.T) {
 	if d.DeleteAllChats(); len(first(d.Chats())) != 0 {
 		t.Error("not all deleted")
 	}
-	if _, _, err := d.AddMessage(b.ID, User, "x"); err != ErrChatNotFound {
+	if _, _, err := d.AddMessage(b.ID, RoleUser, "x"); err != ErrChatNotFound {
 		t.Errorf("got %v", err)
 	}
 }
@@ -122,10 +122,10 @@ func TestBackgrounds(t *testing.T) {
 func TestBranches(t *testing.T) {
 	d := newData(t)
 	chat := must(d.CreateChat("c", "", ""))
-	hello := say(d, chat, User, "hello")
-	a := say(d, chat, Character, "A")
-	say(d, chat, User, "on A")
-	if _, _, err := d.AddReply(chat.ID, hello.ID, Character, "B"); err != nil {
+	hello := say(d, chat, RoleUser, "hello")
+	a := say(d, chat, RoleCharacter, "A")
+	say(d, chat, RoleUser, "on A")
+	if _, _, err := d.AddReply(chat.ID, hello.ID, RoleCharacter, "B"); err != nil {
 		t.Fatal(err)
 	}
 	c := expectPath(t, d, chat.ID, "hello,B")
@@ -150,7 +150,7 @@ func TestBranches(t *testing.T) {
 	}
 	must(d.SetMessage(chat.ID, a.ID, "A2"))
 	expectPath(t, d, chat.ID, "hello,A2,on A")
-	if _, _, err := d.AddReply(chat.ID, "missing", User, "x"); err != ErrMessageNotFound {
+	if _, _, err := d.AddReply(chat.ID, "missing", RoleUser, "x"); err != ErrMessageNotFound {
 		t.Errorf("got %v", err)
 	}
 }
@@ -162,10 +162,10 @@ func TestDeleteMessage(t *testing.T) {
 	}{{0, "b,c"}, {1, "a,c"}, {2, "a,b"}} {
 		d := newData(t)
 		chat := must(d.CreateChat("c", "", ""))
-		ids := []string{say(d, chat, User, "a").ID, say(d, chat, Character, "b").ID, say(d, chat, User, "c").ID}
+		ids := []string{say(d, chat, RoleUser, "a").ID, say(d, chat, RoleCharacter, "b").ID, say(d, chat, RoleUser, "c").ID}
 		must(d.DeleteMessage(chat.ID, ids[test.remove]))
 		c := expectPath(t, d, chat.ID, test.want)
-		say(d, chat, User, "new")
+		say(d, chat, RoleUser, "new")
 		expectPath(t, d, chat.ID, test.want+",new")
 		if len(c.Messages) != 2 {
 			t.Errorf("%d messages", len(c.Messages))
@@ -174,19 +174,19 @@ func TestDeleteMessage(t *testing.T) {
 
 	d := newData(t)
 	chat := must(d.CreateChat("c", "", ""))
-	old := say(d, chat, User, "old")
+	old := say(d, chat, RoleUser, "old")
 	_, edited, _ := d.EditMessage(chat.ID, old.ID, "new")
 	must(d.DeleteMessage(chat.ID, edited.ID))
 	expectPath(t, d, chat.ID, "old") // another first message takes over
 	must(d.DeleteMessage(chat.ID, old.ID))
-	say(d, expectPath(t, d, chat.ID, ""), User, "again")
+	say(d, expectPath(t, d, chat.ID, ""), RoleUser, "again")
 	expectPath(t, d, chat.ID, "again")
 }
 
 func TestExportAndImportChat(t *testing.T) {
 	d := newData(t)
 	chat := must(d.CreateChat("c", "Name", "p"))
-	say(d, chat, User, "hello <&>")
+	say(d, chat, RoleUser, "hello <&>")
 	must(d.UpdateChat(chat.ID, jsontext.Value(`{"draft":"private","tts_voice_id":"m2"}`)))
 	exported := must(d.ExportChat(chat.ID))
 	if !strings.Contains(exported, "\n  \"messages\": [") || !strings.Contains(exported, "<&>") {
@@ -400,7 +400,7 @@ func BenchmarkAddMessage(b *testing.B) {
 	d := New(must(vault.Open(must(store.OpenFile(b.TempDir())), vault.NativeKDF)))
 	chat := must(d.CreateChat("c", "", ""))
 	for range 1000 {
-		say(d, chat, User, strings.Repeat("word ", 1000))
+		say(d, chat, RoleUser, strings.Repeat("word ", 1000))
 	}
 	for b.Loop() {
 		must(d.SetMessage(chat.ID, "", ""))

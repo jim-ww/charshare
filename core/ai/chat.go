@@ -96,7 +96,7 @@ func conversation(system string, history []data.Message) []Message {
 	messages := []Message{{"system", system}}
 	for _, m := range history {
 		role := "assistant"
-		if m.Role == data.User {
+		if m.Role == data.RoleUser {
 			role = "user"
 		}
 		messages = append(messages, Message{role, m.Content})
@@ -115,7 +115,7 @@ func (a *AI) ChatTokens(chat *data.Chat, c Character) int {
 
 // Send adds the user's message and streams a reply to it.
 func (a *AI) Send(ctx context.Context, chatID string, c Character, text string, emit func(Event)) error {
-	chat, message, err := a.Data.AddMessage(chatID, data.User, text)
+	chat, message, err := a.Data.AddMessage(chatID, data.RoleUser, text)
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func (a *AI) reply(ctx context.Context, chat *data.Chat, parent string, c Charac
 			return err
 		}
 	}
-	_, message, err := a.Data.AddReply(chat.ID, parent, data.Character, "")
+	_, message, err := a.Data.AddReply(chat.ID, parent, data.RoleCharacter, "")
 	if err != nil {
 		return err
 	}

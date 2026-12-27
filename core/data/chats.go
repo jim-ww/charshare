@@ -21,8 +21,8 @@ var (
 type Role string
 
 const (
-	User      Role = "user"
-	Character Role = "character"
+	RoleUser      Role = "user"
+	RoleCharacter Role = "character"
 )
 
 type Message struct {

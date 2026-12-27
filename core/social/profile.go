@@ -163,11 +163,7 @@ func (c *Client) restoreProfile(ctx context.Context, account identity.Keyring) (
 		current.event = event
 	}
 	// An event that was signed before can never replace a newer one.
-	relays, err := c.authorRelays(ctx, account.PublicKey)
-	if err != nil {
-		return false, err
-	}
-	if err := c.Pool.Publish(ctx, relays, *current.event); err != nil {
+	if err := c.broadcast(ctx, account, *current.event); err != nil {
 		return false, err
 	}
 	if _, err := c.Data.SaveOwnEvent(*current.event); err != nil {

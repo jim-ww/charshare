@@ -80,6 +80,7 @@ func (c *Client) changeOwn(ctx context.Context, account identity.Keyring, change
 	if changed, err := change.edit(&next); err != nil || !changed {
 		return current.event, err
 	}
+	next.CreatedAt = 0
 	published, err := c.publish(ctx, account, next, current.event, change.extra...)
 	if err != nil {
 		return nil, err
