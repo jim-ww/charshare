@@ -18,6 +18,7 @@ import (
 	"charshare/core/data"
 	"charshare/core/network"
 	"charshare/core/social"
+	"charshare/core/store"
 	"charshare/frontend/messages"
 	"charshare/tui/ui"
 )
@@ -101,6 +102,7 @@ type phase int
 const (
 	opening phase = iota
 	failed
+	waiting // for another app to close
 	locked
 	ready
 )
@@ -239,7 +241,9 @@ func fetched[T any](a *App, work func(context.Context) (T, error), done func(T, 
 }
 
 func (a *App) open() {
-	a.phase = opening
+	if a.phase != waiting {
+		a.phase = opening
+	}
 	fail := func(err error) {
 		a.phase, a.failure = failed, m("storage_open_failed", "message", err.Error())
 	}
@@ -261,6 +265,9 @@ func (a *App) open() {
 		return true, nil
 	}, func(isLocked bool, err error) {
 		switch {
+		case errors.Is(err, store.ErrInUse):
+			a.phase = waiting
+			time.AfterFunc(time.Second, func() { a.Do(a.open) })
 		case err != nil:
 			fail(err)
 		case isLocked:
@@ -435,6 +442,15 @@ func (a *App) draw() {
 		c.Gap(1)
 		if c.Button("retry", ui.Rect{X: c.X, Y: c.Y, W: ui.ButtonWidth(m("core_retry")), H: 1}, m("core_retry"), ui.Primary) {
 			a.open()
+		}
+	case waiting:
+		c := a.Column(ui.Rect{X: 4, Y: screen.H/2 - 3, W: screen.W - 6})
+		a.Spinner(c.X-2, c.Y)
+		c.Heading(m("tui_in_use_heading"))
+		c.Faint(m("tui_in_use_body"))
+		c.Gap(1)
+		if c.Flow().Button("quit", m("tui_quit"), ui.Plain) {
+			a.Quit()
 		}
 	case locked:
 		a.drawUnlock()

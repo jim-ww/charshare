@@ -106,7 +106,7 @@ func start(t *testing.T, relays nostrtest.Network) *fixture {
 		close(f.ended)
 	}()
 	t.Cleanup(f.quit)
-	f.until(func() bool { return f.phase == ready || f.phase == locked })
+	f.until(func() bool { return f.phase == ready || f.phase == locked || f.phase == waiting })
 	return f
 }
 

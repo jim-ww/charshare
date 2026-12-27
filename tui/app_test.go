@@ -512,3 +512,20 @@ func TestStart(t *testing.T) {
 		t.Errorf("started at %+v", got)
 	}
 }
+
+func TestSecondInstance(t *testing.T) {
+	prepare(t, network.Offline, nil)
+	first := start(t, nil)
+	second, third := start(t, nil), start(t, nil)
+	second.see(m("tui_in_use_heading"))
+	third.see(m("tui_in_use_heading"))
+	third.click(m("tui_quit"))
+	<-third.ended
+	first.quit()
+	second.see(m("navbar_nav_characters"))
+	second.do(func() {
+		if second.phase != ready {
+			t.Errorf("in phase %d", second.phase)
+		}
+	})
+}
