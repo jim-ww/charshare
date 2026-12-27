@@ -1,0 +1,400 @@
+// Package backup exports and imports everything a user has, as JSON files that
+// are bundled in a ZIP if there is more than one.
+package backup
+
+import (
+	"archive/zip"
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"charshare/core/data"
+	"charshare/core/jsonx"
+	"charshare/core/social"
+)
+
+type Category string
+
+const (
+	Account         Category = "account"
+	Characters      Category = "characters"
+	SavedCharacters Category = "savedCharacters"
+	Personas        Category = "personas"
+	Chats           Category = "chats"
+	Preferences     Category = "preferences"
+)
+
+type File struct {
+	Name string `json:"name"`
+	Data []byte `json:"data"`
+}
+
+// Backup reads and writes the user's data.
+type Backup struct {
+	Data   *data.Data
+	Social *social.Client
+}
+
+type object = jsonx.Map[jsontext.Value]
+
+var unsafeInFilename = regexp.MustCompile(`[^a-zA-Z0-9-_]+`)
+
+func fileName(what, extension string) string {
+	return "charshare-" + what + "-" + time.Now().UTC().Format(time.DateOnly) + extension
+}
+
+// Export returns a JSON file, or a ZIP for more than one category.
+func (b *Backup) Export(categories []Category) (File, error) {
+	var files []File
+	for _, category := range categories {
+		content, err := b.export(category)
+		if err != nil {
+			return File{}, err
+		}
+		what := string(category)
+		if category == Account {
+			account, err := b.Data.Identity()
+			if err != nil {
+				return File{}, err
+			}
+			if account.Profile != nil && account.Profile.Username != "" {
+				what += "-" + unsafeInFilename.ReplaceAllString(strings.TrimSpace(account.Profile.Username), "_")
+			}
+		}
+		files = append(files, File{fileName(what, ".json"), content})
+	}
+	switch len(files) {
+	case 0:
+		return File{}, errors.New("nothing to export")
+	case 1:
+		return files[0], nil
+	}
+	var out bytes.Buffer
+	archive := zip.NewWriter(&out)
+	for _, file := range files {
+		w, err := archive.CreateHeader(&zip.FileHeader{Name: file.Name, Method: zip.Deflate, Modified: time.Now()})
+		if err != nil {
+			return File{}, err
+		}
+		if _, err := w.Write(file.Data); err != nil {
+			return File{}, err
+		}
+	}
+	if err := archive.Close(); err != nil {
+		return File{}, err
+	}
+	return File{fileName("export", ".zip"), out.Bytes()}, nil
+}
+
+func (b *Backup) export(category Category) ([]byte, error) {
+	var content any
+	var err error
+	switch category {
+	case Account:
+		text, err := b.Data.ExportAccount()
+		return []byte(text), err
+	case Characters:
+		content, err = b.ownCharacters()
+	case SavedCharacters:
+		var saved []*data.SavedCharacter
+		saved, err = b.Data.SavedCharacters()
+		characters := []*data.Character{}
+		for _, s := range saved {
+			characters = append(characters, s.Character)
+		}
+		content = characters
+	case Personas:
+		content, err = b.Data.Personas()
+	case Chats:
+		content, _, err = b.Data.Chats()
+	case Preferences:
+		content, err = b.Data.Preferences()
+	default:
+		err = fmt.Errorf("unknown category %q", category)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return jsonx.MarshalIndent(content)
+}
+
+const keepPublishedField = "keep_published"
+
+// ownCharacters adds a setting that isn't part of published characters.
+func (b *Backup) ownCharacters() ([]object, error) {
+	all, err := b.Data.OwnCharacters()
+	if err != nil {
+		return nil, err
+	}
+	out := []object{}
+	for _, own := range all {
+		if own.Character == nil {
+			continue
+		}
+		raw, err := jsonx.Marshal(own.Character)
+		if err != nil {
+			return nil, err
+		}
+		var fields object
+		if err := jsonx.Unmarshal(raw, &fields); err != nil {
+			return nil, err
+		}
+		keep := own.KeepPublished != nil && *own.KeepPublished
+		fields.Set(keepPublishedField, jsontext.Value(fmt.Sprint(keep)))
+		out = append(out, fields)
+	}
+	return out, nil
+}
+
+// Item is one of the things in a backup.
+type Item struct {
+	Category Category `json:"category"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+}
+
+// Summary tells what happened with a category. The numbers are zero for the
+// account and preferences, which aren't lists.
+type Summary struct {
+	Category  Category `json:"category"`
+	Added     int      `json:"added"`
+	Updated   int      `json:"updated"`
+	Skipped   int      `json:"skipped"`   // as they are the same here
+	Conflicts []Item   `json:"conflicts"` // not imported, as they differ from what is here
+}
+
+// Import adds what a backup has. It leaves conflicting items alone, for the
+// caller to ask the user about and import again with only those, which replaces
+// what is here.
+func (b *Backup) Import(ctx context.Context, file File, replace []Item) ([]Summary, error) {
+	files := []File{file}
+	if bytes.HasPrefix(file.Data, []byte("PK")) {
+		var err error
+		if files, err = unpack(file.Data); err != nil {
+			return nil, fmt.Errorf("%s: %w", file.Name, err)
+		}
+	}
+	var parts []*part
+	for _, file := range files {
+		p, err := parse(file)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file.Name, err)
+		}
+		parts = append(parts, p)
+	}
+	// The preferences have the relays that others need, and the account decides
+	// whose characters are the user's.
+	order := []Category{Preferences, Account}
+	slices.SortStableFunc(parts, func(a, b *part) int {
+		rank := func(c Category) int { return (slices.Index(order, c) + len(order) + 1) % (len(order) + 1) }
+		return cmp.Compare(rank(a.category), rank(b.category))
+	})
+	summaries := []Summary{}
+	for _, p := range parts {
+		summary, err := b.restore(ctx, p, replace)
+		if err != nil {
+			return summaries, err
+		}
+		if summary != nil {
+			summaries = append(summaries, *summary)
+		}
+	}
+	return summaries, nil
+}
+
+// maxUnpacked is far more than anyone has, but stops files made to fill the
+// memory.
+const maxUnpacked = 1 << 30
+
+func unpack(packed []byte) ([]File, error) {
+	archive, err := zip.NewReader(bytes.NewReader(packed), int64(len(packed)))
+	if err != nil {
+		return nil, err
+	}
+	var files []File
+	left := int64(maxUnpacked)
+	for _, entry := range archive.File {
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		r, err := entry.Open()
+		if err != nil {
+			return nil, err
+		}
+		content, err := io.ReadAll(io.LimitReader(r, left+1))
+		r.Close()
+		if err != nil {
+			return nil, err
+		}
+		if left -= int64(len(content)); left < 0 {
+			return nil, errors.New("the file is too large")
+		}
+		files = append(files, File{entry.Name, content})
+	}
+	return files, nil
+}
+
+// part is a parsed file, checked before anything gets changed.
+type part struct {
+	category Category
+	raw      []byte
+	items    []jsontext.Value // for lists
+	fields   object           // for preferences
+}
+
+func parse(file File) (*part, error) {
+	raw := bytes.TrimPrefix(file.Data, []byte("\uFEFF"))
+	if !jsontext.Value(raw).IsValid(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)) {
+		return nil, errors.New("not valid JSON.")
+	}
+	p := &part{raw: raw}
+	isList := jsonx.Unmarshal(raw, &p.items) == nil && p.items != nil
+	isObject := !isList && jsonx.Unmarshal(raw, &p.fields) == nil && p.fields.Len() > 0
+	p.category = detect(file.Name, p)
+	switch p.category {
+	case "":
+		return nil, errors.New("couldn't tell what kind of data this is.")
+	case Account:
+	case Preferences:
+		if !isObject {
+			return nil, errors.New("not a valid preferences export.")
+		}
+	default:
+		if !isList {
+			return nil, fmt.Errorf("not a valid %s export.", p.category)
+		}
+	}
+	return p, nil
+}
+
+// detect goes by the name that Export gives, and otherwise by the content.
+func detect(name string, p *part) Category {
+	name = strings.ToLower(name)
+	// "savedCharacters" also contains "characters".
+	for _, category := range []Category{SavedCharacters, Preferences, Characters, Personas, Account, Chats} {
+		if strings.Contains(name, strings.ToLower(string(category))) {
+			return category
+		}
+	}
+	fields := p.fields
+	if len(p.items) > 0 {
+		jsonx.Unmarshal(p.items[0], &fields)
+	}
+	has := func(names ...string) bool {
+		return !slices.ContainsFunc(names, func(name string) bool {
+			_, ok := fields.Get(name)
+			return !ok
+		})
+	}
+	switch {
+	case p.items == nil && has("nsec"):
+		return Account
+	case p.items == nil && (has("providerConfigs") || has("theme")):
+		return Preferences
+	case p.items == nil:
+		return ""
+	case has("auto_name"):
+		return Personas
+	case has("messages", "character_id"):
+		return Chats
+	case has("system_prompt") || has("personality"):
+		// Saved ones look the same.
+		return Characters
+	}
+	return ""
+}
+
+// restore returns nil if there was nothing to do.
+func (b *Backup) restore(ctx context.Context, p *part, replace []Item) (*Summary, error) {
+	summary := &Summary{Category: p.category, Conflicts: []Item{}}
+	switch p.category {
+	case Account:
+		if replace != nil {
+			return nil, nil
+		}
+		_, err := b.Data.ImportAccount(string(p.raw))
+		return summary, err
+	case Preferences:
+		if replace != nil {
+			return nil, nil
+		}
+		_, err := b.Data.ImportPreferences(p.fields)
+		return summary, err
+	}
+	account, err := b.Data.Identity()
+	if err != nil {
+		return nil, err
+	}
+	username := ""
+	if account.Profile != nil {
+		username = account.Profile.Username
+	}
+	tried := false
+	for _, raw := range p.items {
+		item := Item{Category: p.category}
+		var add func(replace bool) (data.Restored, error)
+		var err error
+		switch p.category {
+		case Characters, SavedCharacters:
+			var c data.Character
+			var own struct {
+				KeepPublished bool `json:"keep_published"`
+			}
+			err = jsonx.Unmarshal(raw, &c)
+			jsonx.Unmarshal(raw, &own)
+			item.ID, item.Name = c.ID, c.Name
+			add = func(replace bool) (data.Restored, error) {
+				if p.category == SavedCharacters {
+					return b.Social.ImportSavedCharacter(&c)
+				}
+				return b.Social.ImportCharacter(ctx, &c, own.KeepPublished, replace)
+			}
+		case Personas:
+			var persona data.Persona
+			err = jsonx.Unmarshal(raw, &persona)
+			item.ID, item.Name = persona.ID, persona.DisplayName(username)
+			add = func(replace bool) (data.Restored, error) { return b.Data.RestorePersona(&persona, replace) }
+		case Chats:
+			var chat data.Chat
+			err = jsonx.Unmarshal(raw, &chat)
+			item.ID, item.Name = chat.ID, chat.Name
+			add = func(replace bool) (data.Restored, error) { return b.Data.RestoreChat(&chat, replace) }
+		}
+		if err == nil && item.ID == "" {
+			err = errors.New("the backup has an item without an ID")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if replace != nil && !slices.ContainsFunc(replace, func(r Item) bool { return r.Category == item.Category && r.ID == item.ID }) {
+			continue
+		}
+		tried = true
+		result, err := add(replace != nil)
+		if err != nil {
+			return nil, err
+		}
+		switch result {
+		case data.Added:
+			summary.Added++
+		case data.Updated:
+			summary.Updated++
+		case data.Skipped:
+			summary.Skipped++
+		case data.Conflict:
+			summary.Conflicts = append(summary.Conflicts, item)
+		}
+	}
+	if replace != nil && !tried {
+		return nil, nil
+	}
+	return summary, nil
+}
