@@ -170,7 +170,6 @@ func messageTime(at data.Time) string {
 func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext) {
 	t, chat := a.Theme, in.chat
 	user := message.Role == data.RoleUser
-	id := "chat/message/" + message.ID
 	name, image := in.character.Name, firstImage(in.character.Media)
 	if in.userName == "" {
 		in.userName = m("chat_bubble_default_user_name")
@@ -205,10 +204,12 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	}
 
 	editing := !in.readonly && string(chat.EditingMessageID) == message.ID
-	a.drawMessageHeader(area, id, message, name, user, editing || in.readonly, open, chat)
-	c.Y++
-
 	streaming := a.generating[chat.ID] != nil && !a.generating[chat.ID].draft && a.isStreaming(message.ID)
+	var buttons []messageButton
+	if !in.readonly && !editing {
+		buttons = a.messageButtons(message, in, user, streaming)
+	}
+	c.Y += a.drawMessageHeader(area, message, name, user, open, buttons)
 	maxWidth := max(area.W*9/10-4, 8)
 	switch {
 	case editing:
@@ -234,9 +235,6 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 		}
 		c.Y += box.H
 	}
-	if !in.readonly && !editing {
-		a.drawMessageFooter(c, area, message, in, user, streaming)
-	}
 	c.Y++
 	if c.Y < area.Y+avatarHeight+1 {
 		c.Y = area.Y + avatarHeight + 1
@@ -248,96 +246,105 @@ func (a *App) isStreaming(messageID string) bool {
 	return streaming
 }
 
-func (a *App) drawMessageHeader(area ui.Rect, id string, message *data.Message, name string, user, plain bool, open func(), chat *data.Chat) {
-	t, at := a.Theme, messageTime(message.CreatedAt)
+// messageButton is one of the small buttons next to the name.
+type messageButton struct {
+	id, label, tip string // without an ID it's only text
+	disabled       bool
+	do             func()
+}
+
+func (b messageButton) width() int {
+	if b.id == "" {
+		return ui.Width(b.label)
+	}
+	return ui.ButtonWidth(b.label)
+}
+
+func (a *App) messageButtons(message *data.Message, in bubbleContext, user, streaming bool) (out []messageButton) {
+	chat, chatID, messageID := in.chat, in.chat.ID, message.ID
+	if branches := chat.Siblings(messageID); len(branches) > 1 {
+		at := slices.IndexFunc(branches, func(b data.Message) bool { return b.ID == messageID })
+		show := func(by int) func() {
+			return func() {
+				target := branches[at+by].ID
+				a.changeChat(func() (*data.Chat, error) { return a.Data.SwitchBranch(chatID, target) })
+			}
+		}
+		out = append(out,
+			messageButton{id: "previous", label: "‹", disabled: at == 0, do: show(-1)},
+			messageButton{label: fmt.Sprintf("%d/%d", at+1, len(branches))},
+			messageButton{id: "next", label: "›", disabled: at == len(branches)-1, do: show(1)})
+	}
+	if streaming {
+		return append(out, messageButton{id: "stop", label: "■ " + m("chat_composer_stop"), tip: m("chat_bubble_stop_generating"), do: func() { a.stopGenerating(chatID) }})
+	}
+	if !user {
+		free, character := a.generating[chatID] == nil, prompt(in.character)
+		out = append(out,
+			messageButton{"again", "↻", m("chat_bubble_regenerate_response"), !free, func() {
+				a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
+					return a.AI.Regenerate(ctx, chatID, messageID, character, emit)
+				}, nil)
+			}},
+			messageButton{"continue", "»", m("chat_bubble_continue_message"), !free || message.Content == "", func() {
+				a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
+					return a.AI.Extend(ctx, chatID, messageID, character, emit)
+				}, nil)
+			}})
+	}
+	return append(out,
+		messageButton{id: "edit", label: "✎", tip: m("chat_bubble_edit_message"), do: func() { a.startEditing(chat, message) }},
+		messageButton{id: "delete", label: "✕", tip: m("chat_bubble_delete_message"), do: func() {
+			a.changeChat(func() (*data.Chat, error) { return a.Data.DeleteMessage(chatID, messageID) })
+		}})
+}
+
+// drawMessageHeader has the name, time and buttons on one line, or on two if
+// they don't fit. It returns its height.
+func (a *App) drawMessageHeader(area ui.Rect, message *data.Message, name string, user bool, open func(), buttons []messageButton) int {
+	t, at, id := a.Theme, messageTime(message.CreatedAt), "chat/message/"+message.ID
 	name = ui.Truncate(ui.OneLine(name), max(area.W-ui.Width(at)-12, 4))
-	const buttons = 7
-	width := ui.ButtonWidth(name) + ui.Width(at) + 1
-	x := area.X
+	width, tools := ui.ButtonWidth(name)+ui.Width(at)+1, 0
+	for _, b := range buttons {
+		tools += b.width()
+	}
+	x, y, height := area.X, area.Y, 1
 	if user {
 		x = area.X + area.W - width
 	}
-	if a.Button(id+"/name", ui.Rect{X: x, Y: area.Y, W: ui.ButtonWidth(name), H: 1}, name, ui.Ghost) {
+	if a.Button(id+"/name", ui.Rect{X: x, Y: y, W: ui.ButtonWidth(name), H: 1}, name, ui.Ghost) {
 		open()
 	}
-	a.Print(x+ui.ButtonWidth(name), area.Y, at, ui.Style{Color: t.Faint(), Italic: true})
-	if plain {
-		return
+	a.Print(x+ui.ButtonWidth(name), y, at, ui.Style{Color: t.Faint(), Italic: true})
+	switch fits := width+tools <= area.W; {
+	case fits && user:
+		x -= tools
+	case fits:
+		x += width
+	default:
+		y, height = y+1, 2
+		if user {
+			x = area.X + max(area.W-tools, 0)
+		}
 	}
-	x += width
-	if user {
-		x -= width + buttons
-	}
-	if a.Button(id+"/edit", ui.Rect{X: x, Y: area.Y, W: 3, H: 1}, "✎", ui.Ghost) {
-		a.startEditing(chat, message)
-	}
-	a.Explain(id+"/edit", m("chat_bubble_edit_message"))
-	if a.Button(id+"/delete", ui.Rect{X: x + 3, Y: area.Y, W: 3, H: 1}, "✕", ui.Ghost) {
-		messageID := message.ID
-		a.changeChat(func() (*data.Chat, error) { return a.Data.DeleteMessage(chat.ID, messageID) })
-	}
-	a.Explain(id+"/delete", m("chat_bubble_delete_message"))
-}
-
-func (a *App) drawMessageFooter(c *ui.Column, area ui.Rect, message *data.Message, in bubbleContext, user, streaming bool) {
-	branches := in.chat.Siblings(message.ID)
-	if user && len(branches) < 2 {
-		return
-	}
-	chatID, messageID, id := in.chat.ID, message.ID, "chat/message/"+message.ID
-	footer := &ui.Column{UI: a.UI, X: area.X, Y: c.Y, W: area.W}
-	if user {
-		footer.X = area.X + area.W - 16
-	}
-	c.Y++
-	flow := footer.Flow()
-	button := func(name, label, tip string, enabled bool) bool {
+	for _, b := range buttons {
+		if b.id == "" {
+			x += a.Print(x, y, b.label, ui.Style{Color: t.Faint()})
+			continue
+		}
 		look := ui.Ghost
-		if !enabled {
+		if b.disabled {
 			look = ui.Disabled
 		}
-		pressed := flow.Button(id+"/"+name, label, look)
-		if tip != "" {
-			a.Explain(id+"/"+name, tip)
+		if a.Button(id+"/"+b.id, ui.Rect{X: x, Y: y, W: b.width(), H: 1}, b.label, look) {
+			b.do()
 		}
-		return pressed
-	}
-	if len(branches) > 1 {
-		at := slices.IndexFunc(branches, func(b data.Message) bool { return b.ID == messageID })
-		show := func(by int) {
-			target := branches[at+by].ID
-			a.changeChat(func() (*data.Chat, error) { return a.Data.SwitchBranch(chatID, target) })
+		if b.tip != "" {
+			a.Explain(id+"/"+b.id, b.tip)
 		}
-		if button("previous", "‹", "", at > 0) {
-			show(-1)
-		}
-		position := fmt.Sprintf("%d/%d", at+1, len(branches))
-		place := flow.Next(ui.Width(position), 1)
-		a.Print(place.X, place.Y, position, ui.Style{Color: a.Theme.Faint()})
-		if button("next", "›", "", at < len(branches)-1) {
-			show(1)
-		}
+		x += b.width()
 	}
-	if user {
-		return
-	}
-	if streaming {
-		if button("stop", "■ "+m("chat_composer_stop"), m("chat_bubble_stop_generating"), true) {
-			a.stopGenerating(chatID)
-		}
-		return
-	}
-	free, character := a.generating[chatID] == nil, prompt(in.character)
-	if button("again", "↻", m("chat_bubble_regenerate_response"), free) {
-		a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
-			return a.AI.Regenerate(ctx, chatID, messageID, character, emit)
-		}, nil)
-	}
-	if button("continue", "»", m("chat_bubble_continue_message"), free && message.Content != "") {
-		a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
-			return a.AI.Extend(ctx, chatID, messageID, character, emit)
-		}, nil)
-	}
+	return height
 }
 
 // Editing. Which message it is and its new text are saved with the chat, so
