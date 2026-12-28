@@ -69,7 +69,16 @@ jobs:
         working-directory: frontend
         run: |
           pnpm exec playwright-core install --with-deps chromium firefox webkit
-          pnpm run test:e2e
+          # Annotations can be read without logging in, unlike logs.
+          report() {
+            echo "::$1 title=Browser tests::$(sed -n '/failing tests:/,$p' e2e.log | awk -v RS= '!/was cancelled/ {print $0 "\n"}' | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          }
+          set -o pipefail
+          pnpm run test:e2e 2>&1 | tee e2e.log && exit
+          report warning
+          pnpm run test:e2e 2>&1 | tee e2e.log && exit
+          report error
+          exit 1
 
       - name: Prepare Pages output
         run: |
