@@ -51,9 +51,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-13
+          - os: macos-15-intel
             goarch: amd64
-          - os: macos-14
+          - os: macos-15
             goarch: arm64
     runs-on: ${{ matrix.os }}
     env:
@@ -67,7 +67,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          package_json_file: frontend/package.json
+          version: 11
 
       - uses: actions/setup-node@v4
         with:
