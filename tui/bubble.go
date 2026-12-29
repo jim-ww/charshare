@@ -209,6 +209,9 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	var buttons []messageButton
 	if !in.readonly && !editing {
 		buttons = a.messageButtons(message, in, user, streaming)
+		if in.selected {
+			buttons = withWords(buttons, area.W)
+		}
 	}
 	end := func() {}
 	if !in.readonly {
@@ -264,8 +267,24 @@ func (a *App) isStreaming(messageID string) bool {
 // messageButton is one of the small buttons next to the name.
 type messageButton struct {
 	id, label, tip string // without an ID it's only text
+	word           string // next to the label of the selected message
 	disabled       bool
 	do             func()
+}
+
+// withWords adds them if that fits into a line.
+func withWords(buttons []messageButton, space int) []messageButton {
+	out := slices.Clone(buttons)
+	for i := range out {
+		if out[i].word != "" {
+			out[i].label += " " + out[i].word
+		}
+		space -= out[i].width()
+	}
+	if space < 0 {
+		return buttons
+	}
+	return out
 }
 
 func (b messageButton) width() int {
@@ -296,20 +315,20 @@ func (a *App) messageButtons(message *data.Message, in bubbleContext, user, stre
 	if !user {
 		free, character := a.generating[chatID] == nil, prompt(in.character)
 		out = append(out,
-			messageButton{"again", "↻", m("chat_bubble_regenerate_response"), !free, func() {
+			messageButton{id: "again", label: "↻", word: m("tui_key_regenerate"), tip: m("chat_bubble_regenerate_response"), disabled: !free, do: func() {
 				a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
 					return a.AI.Regenerate(ctx, chatID, messageID, character, emit)
 				}, nil)
 			}},
-			messageButton{"continue", "»", m("chat_bubble_continue_message"), !free || message.Content == "", func() {
+			messageButton{id: "continue", label: "»", word: m("tui_key_continue"), tip: m("chat_bubble_continue_message"), disabled: !free || message.Content == "", do: func() {
 				a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
 					return a.AI.Extend(ctx, chatID, messageID, character, emit)
 				}, nil)
 			}})
 	}
 	return append(out,
-		messageButton{id: "edit", label: "✎", tip: m("chat_bubble_edit_message"), do: func() { a.startEditing(chat, message) }},
-		messageButton{id: "delete", label: "✕", tip: m("chat_bubble_delete_message"), do: func() {
+		messageButton{id: "edit", label: "✎", word: m("tui_key_edit"), tip: m("chat_bubble_edit_message"), do: func() { a.startEditing(chat, message) }},
+		messageButton{id: "delete", label: "✕", word: m("tui_key_delete"), tip: m("chat_bubble_delete_message"), do: func() {
 			a.changeChat(func() (*data.Chat, error) { return a.Data.DeleteMessage(chatID, messageID) })
 		}})
 }

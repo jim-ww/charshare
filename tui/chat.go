@@ -273,9 +273,9 @@ func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
 		}},
 		{Label: m("chat_sidebar_view_character"), Do: func() { a.visit(route{page: "character", id: chat.CharacterID}) }},
 		{Label: m("tui_key_persona"), Do: func() { a.chooseChatPersona(chat.ID) }},
-		{Label: m("chat_sidebar_choose_character"), Do: func() { a.visit(route{page: "chats", id: chat.ID, query: "pick"}) }},
-		{Label: m("char_detail_import_chat_from_file"), Do: func() { a.importChat(chat.CharacterID) }},
-		{Label: m("char_detail_import_chat_from_site"), Do: func() { a.importSiteChat(chat.CharacterID) }},
+		{Label: m("tui_chat_change_character"), Do: func() { a.visit(route{page: "chats", id: chat.ID, query: "pick"}) }},
+		{Label: m("tui_chat_import_file"), Do: func() { a.importChat(chat.CharacterID) }},
+		{Label: m("tui_chat_import_site"), Do: func() { a.importSiteChat(chat.CharacterID) }},
 		{Label: m("chat_sidebar_delete"), Do: func() {
 			a.ask(m("chat_sidebar_delete_title"), m("chat_sidebar_delete_message", "name", chat.Name), m("chat_sidebar_delete_confirm"), true, func() {
 				if a.route().id == chat.ID {
