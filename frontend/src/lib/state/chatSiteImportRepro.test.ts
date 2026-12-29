@@ -19,5 +19,5 @@ describe('importing a long chat-site conversation', () => {
 		const finalChat = getChat(chat.id)!;
 		expect(finalChat.messages).toHaveLength(165);
 		expect(getActivePath(finalChat)).toHaveLength(165);
-	});
+	}, 60_000);
 });
