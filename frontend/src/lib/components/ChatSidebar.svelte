@@ -23,6 +23,7 @@
 	import { getMyProfile } from '$lib/state/auth.svelte';
 	import { exportFile, safeFilename } from '$lib/export/download';
 	import { buildShareUrl, buildSharedChatData } from '$lib/share/chatShare';
+	import { copyLink } from '$lib/share/copyLink';
 	import { notify } from '$lib/state/notifications.svelte';
 	import { isWailsDesktop } from '$lib/wails';
 	import Avatar from './Avatar.svelte';
@@ -174,12 +175,7 @@
 			notify(m.core_load_failed(), { kind: 'error' });
 			return;
 		}
-		try {
-			await navigator.clipboard.writeText(shareUrl);
-			notify(m.chat_sidebar_share_link_copied(), { kind: 'success' });
-		} catch {
-			notify(`${m.chat_sidebar_share_link_failed()} ${shareUrl}`, { kind: 'warning', duration: 0 });
-		}
+		await copyLink(shareUrl, m.chat_sidebar_share_link_copied());
 	}
 </script>
 

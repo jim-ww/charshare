@@ -5,8 +5,10 @@
 	import type { MessageRole } from '$lib/types/chat';
 	import {
 		createOrEditCharacter,
+		isCharacterLocalOnly,
 	} from '$lib/state/characters.svelte';
 	import { addMessage, createChat } from '$lib/state/chats.svelte';
+	import { notify } from '$lib/state/notifications.svelte';
 	import { parseCharacterFile } from '$lib/import/characterCard';
 	import CharacterForm from '$lib/components/CharacterForm.svelte';
 	import ChatSiteImportPanel from '$lib/components/ChatSiteImportPanel.svelte';
@@ -37,6 +39,8 @@
 
 	async function handleSubmit(draft: CharacterDraft) {
 		const character = await createOrEditCharacter(draft, { localOnly });
+		const { name } = character;
+		notify(isCharacterLocalOnly(character.id) ? m.char_notice_created({ name }) : m.char_notice_published({ name }), { kind: 'success' });
 		if (importedHistory.length > 0) {
 			const chat = await createChat(character.id, character.name);
 			for (const message of importedHistory) {

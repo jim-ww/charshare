@@ -66,6 +66,14 @@ export async function buildShareUrl(data: SharedChatData, resolvedSharedPath: st
 	return `${location.origin}${resolvedSharedPath}${query}`;
 }
 
+/** The address of a published character's page. `resolvedPath` is
+ *  `resolve('/characters')`, see buildShareUrl. Matches CharacterLink in
+ *  core/share. */
+export function buildCharacterUrl(id: CharacterId, resolvedPath: string): string {
+	const base = isWailsDesktop() ? `${PUBLIC_WEB_APP_URL}/characters` : `${location.origin}${resolvedPath}`;
+	return `${base}/${encodeURIComponent(id).replaceAll('%3A', ':')}`;
+}
+
 /** Rejects with a CoreError if `encoded` isn't a share link this version can read. */
 export function decodeSharedChat(encoded: string): Promise<SharedChatData> {
 	return callCore('share.decode', encoded);

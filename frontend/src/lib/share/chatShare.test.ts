@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { buildShareUrl, buildSharedChatData } from './chatShare';
+import { buildCharacterUrl, buildShareUrl, buildSharedChatData } from './chatShare';
 import type { Chat, Character } from '$lib/types';
 
 vi.mock('$lib/wails', () => ({ isWailsDesktop: vi.fn(() => false) }));
@@ -97,5 +97,19 @@ describe('buildShareUrl', () => {
 		const url = await buildShareUrl(data, '/shared');
 		expect(url.startsWith('https://jim-ww.github.io/charshare/shared?d=ENCODED')).toBe(true);
 		expect(url).not.toContain('self-hosted.example');
+	});
+});
+
+describe('buildCharacterUrl', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.mocked(isWailsDesktop).mockReturnValue(false);
+	});
+
+	it('leads to the page here, or to the public web app from the desktop app', () => {
+		vi.stubGlobal('location', { origin: 'https://example.com' });
+		expect(buildCharacterUrl('pk:0b0e7a4e', '/app/characters')).toBe('https://example.com/app/characters/pk:0b0e7a4e');
+		vi.mocked(isWailsDesktop).mockReturnValue(true);
+		expect(buildCharacterUrl('pk:a b/c', '/characters')).toBe('https://jim-ww.github.io/charshare/characters/pk:a%20b%2Fc');
 	});
 });

@@ -145,6 +145,15 @@ inEachBrowser((t) => {
 		'charshare:account-registered': true,
 		'charshare:preferences': { nostrRelays: [url] }
 	});
+	/** Presses "Copy link" and returns what it copies. */
+	async function copiedLink() {
+		await t.page.evaluate(() => {
+			Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => (window.copied = text) } });
+		});
+		await t.page.getByRole('button', { name: 'Copy link' }).click();
+		await t.page.getByText('Link copied.').waitFor();
+		return t.page.evaluate(() => window.copied);
+	}
 	const noErrors = () => assert.deepEqual(t.errors.filter((error) => !error.includes('access control checks')), []);
 
 	it('creates, edits, deletes and restores an own character', async () => {
@@ -170,16 +179,64 @@ inEachBrowser((t) => {
 
 		await t.page.goto(`${origin}/characters/${getPublicKey(secret)}:${tag(first, 'd')}`);
 		await t.page.getByRole('heading', { name: 'Zed Two' }).waitFor();
-		await t.page.getByRole('button', { name: 'Delete', exact: true }).click();
-		await t.page.getByRole('button', { name: 'Delete remote only' }).click();
+		const link = await copiedLink();
+		assert.equal(link, `${origin}/characters/${getPublicKey(secret)}:${tag(first, 'd')}`);
+		const press = (name) => t.page.getByRole('button', { name, exact: true }).first().click();
+		const confirm = (name) => t.page.getByRole('dialog').getByRole('button', { name, exact: true }).first().click();
+		await press('Unpublish');
+		await confirm('Unpublish');
 		await published(own, (event) => JSON.parse(event.content).deleted);
 		await published({ kinds: [5], authors: own.authors });
+		await t.page.getByText('Not published anymore').waitFor();
 
-		await t.page.goto(`${origin}/characters/${getPublicKey(secret)}:${tag(first, 'd')}`);
-		await t.page.getByRole('button', { name: 'Republish', exact: true }).click();
-		await t.page.getByRole('dialog').getByRole('button', { name: 'Republish', exact: true }).click();
+		await t.page.goto(link);
+		await press('Publish again');
+		await confirm('Publish again');
 		const restored = await published(own, (event) => !JSON.parse(event.content).deleted);
 		assert.equal(JSON.parse(restored.content).name, 'Zed Two');
+
+		// Saving an unpublished character would publish it again.
+		await press('Unpublish');
+		await confirm('Unpublish');
+		await t.page.getByText('Not published anymore').waitFor();
+		const unpublished = await published(own, (event) => JSON.parse(event.content).deleted);
+		await t.page.getByRole('link', { name: 'Edit', exact: true }).click();
+		await t.page.getByLabel('Name', { exact: true }).fill('Zed Three');
+		await press('Save changes');
+		await confirm('Cancel');
+		await t.page.waitForTimeout(500);
+		assert.equal((await find(own))[0].id, unpublished.id);
+		await press('Save changes');
+		await confirm('Save and publish');
+		await published(own, (event) => JSON.parse(event.content).name === 'Zed Three' && !JSON.parse(event.content).deleted);
+
+		await t.page.goto(link);
+		await press('Unpublish');
+		await confirm('Unpublish');
+		await t.page.getByText('Not published anymore').waitFor();
+		await press('Delete');
+		await confirm('Delete');
+		await t.page.getByText('Deleted Zed Three.').waitFor();
+		assert.equal(await t.page.getByRole('link', { name: /Zed Three/ }).count(), 0);
+		noErrors();
+	});
+
+	it('opens links to characters with unusual IDs', async () => {
+		const secret = key(nextKey++);
+		const name = 'a name/with?odd#parts 100%';
+		const published_at = now() - 100;
+		await publish(secret, {
+			kind: 31333, created_at: published_at, content: JSON.stringify({ ...CHARACTER, name: 'Oddly Linked' }),
+			tags: [['d', name], ['published_at', String(published_at)], ['n', 'oddly']]
+		});
+		await seedPage(t.page, { 'charshare:preferences': { nostrRelays: [url] } });
+		// As written by CharacterLink in core/share.
+		const link = `${origin}/characters/${getPublicKey(secret)}:a%20name%2Fwith%3Fodd%23parts%20100%25`;
+		await t.page.goto(link);
+		await t.page.getByRole('heading', { name: 'Oddly Linked' }).waitFor();
+		assert.equal(await copiedLink(), link);
+		await t.page.reload();
+		await t.page.getByRole('heading', { name: 'Oddly Linked' }).waitFor();
 		noErrors();
 	});
 

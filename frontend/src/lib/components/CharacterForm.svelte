@@ -19,7 +19,8 @@
 		initial?: Character;
 		draft?: CharacterDraft;
 		submitLabel: string;
-		onsubmit: (draft: CharacterDraft) => Promise<void>;
+		/** Returns false if the user decided not to save. */
+		onsubmit: (draft: CharacterDraft) => Promise<boolean | void>;
 		localOnly?: boolean;
 		showLocalOnlyToggle?: boolean;
 		cancelHref: string;
@@ -355,7 +356,7 @@
 			// onsubmit navigates away on success, and beforeNavigate would
 			// otherwise still see stale isDirty state from before this await.
 			savedSnapshot = snapshot();
-			await onsubmit(payload);
+			if ((await onsubmit(payload)) === false) savedSnapshot = previousSnapshot;
 		} catch (err) {
 			savedSnapshot = previousSnapshot;
 			error = m.error_generic({

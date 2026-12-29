@@ -11,6 +11,8 @@
 		isCharacterLocalOnly,
 		isCharactersReady
 	} from '$lib/state/characters.svelte';
+	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
+	import { notify } from '$lib/state/notifications.svelte';
 	import { parseCharacterFile } from '$lib/import/characterCard';
 	import CharacterForm from '$lib/components/CharacterForm.svelte';
 	import ChatSiteImportPanel from '$lib/components/ChatSiteImportPanel.svelte';
@@ -60,7 +62,16 @@
 	});
 
 	async function handleSubmit(draft: CharacterDraft) {
-		await createOrEditCharacter(draft, { localOnly: isCharacterLocalOnly(id) });
+		if (character?.deleted) {
+			const confirmed = await confirmDialog({
+				title: m.char_detail_republish_confirm_title(),
+				message: m.char_save_publishes_message(),
+				confirmLabel: m.char_save_publishes_confirm()
+			});
+			if (!confirmed) return false;
+		}
+		const { name } = await createOrEditCharacter(draft, { localOnly: isCharacterLocalOnly(id) });
+		notify(character?.deleted ? m.char_notice_published({ name }) : m.char_notice_saved({ name }), { kind: 'success' });
 		await goto(resolve('/characters'));
 	}
 

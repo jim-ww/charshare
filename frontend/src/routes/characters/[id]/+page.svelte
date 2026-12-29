@@ -10,9 +10,9 @@
 		getCurrentUser,
 		isAccountRegistered,
 	} from "$lib/state/auth.svelte";
-	import { notifyError } from "$lib/state/notifications.svelte";
+	import { notify, notifyError } from "$lib/state/notifications.svelte";
 	import { openSettings } from "$lib/state/settingsModal.svelte";
-	import { confirmDialog, confirmDialogWithExtra } from "$lib/state/confirmDialog.svelte";
+	import { confirmDialog } from "$lib/state/confirmDialog.svelte";
 	import { languageName } from "$lib/languages";
 	import { characterTokens } from "$lib/ai/tokens.svelte";
 	import {
@@ -50,6 +50,8 @@
 	import type { CharacterDraft } from "$lib/types/character";
 	import ChatSiteImportPanel from "$lib/components/ChatSiteImportPanel.svelte";
 	import { isWailsDesktop } from "$lib/wails";
+	import { buildCharacterUrl } from "$lib/share/chatShare";
+	import { copyLink } from "$lib/share/copyLink";
 	import {
 		addComment,
 		getCommentsError,
@@ -308,6 +310,7 @@
 	async function handleFork() {
 		if (!character) return;
 		const fork = await forkCharacter(character);
+		notify(m.char_notice_forked({ name: character.name }), { kind: "success", duration: 12_000 });
 		await goto(resolve('/characters/[id]/edit', { id: fork.id }));
 	}
 
@@ -320,6 +323,7 @@
 		publishing = true;
 		try {
 			character = await publishMyCharacter(character.id);
+			notify(m.char_notice_published({ name: character.name }), { kind: "success" });
 		} catch (error) {
 			notifyError(error);
 		} finally {
@@ -330,24 +334,20 @@
 	let republishing = $state(false);
 	const keepPublished = $derived(character ? isKeepPublished(character.id) : false);
 
-	/** Re-writes this already-published character's exact signed snapshot to
-	 *  whichever relay is currently configured — for when a relay switch or a
-	 *  relay that never got this document leaves it missing there, without
-	 *  waiting for the automatic resync that only runs on app startup (see
-	 *  refresh()'s resyncMissing in characters.svelte.ts). Superseded by
-	 *  "Keep published" (see handleToggleKeepPublished) once that's checked —
-	 *  the button is hidden then since it'd just be redundant. */
-	async function handleRepublish() {
+	/** Sends the published character to the current relays again, in case they
+	 *  don't have it. Not needed with "keep published". */
+	async function handleSendAgain() {
 		if (!character) return;
 		const confirmed = await confirmDialog({
-			title: m.char_detail_republish_confirm_title(),
+			title: m.char_detail_send_again_title(),
 			message: m.char_detail_republish_confirm_message(),
-			confirmLabel: m.char_detail_republish(),
+			confirmLabel: m.char_detail_send_again(),
 		});
 		if (!confirmed) return;
 		republishing = true;
 		try {
 			character = await publishMyCharacter(character.id);
+			notify(m.char_notice_sent({ name: character.name }), { kind: "success" });
 		} catch (error) {
 			notifyError(error);
 		} finally {
@@ -355,11 +355,35 @@
 		}
 	}
 
-	/** Toggles auto-republishing this character whenever it's missing from the
-	 *  currently-configured relays (checked on every refresh() — app start,
-	 *  and after publish/delete/fork/import elsewhere in this browser — see
-	 *  characters.svelte.ts:refresh) instead of requiring the manual
-	 *  "Republish" button to be pressed by hand each time. */
+	let unpublishing = $state(false);
+
+	async function handleUnpublish() {
+		if (!character) return;
+		const { id, name } = character;
+		const confirmed = await confirmDialog({
+			title: m.char_detail_unpublish_title(),
+			message: m.char_detail_unpublish_message(),
+			confirmLabel: m.char_detail_unpublish(),
+			danger: true,
+		});
+		if (!confirmed) return;
+		unpublishing = true;
+		try {
+			await deleteMyCharacter(id);
+			character = resolveCharacter(id) ?? character;
+			notify(m.char_notice_unpublished({ name }), { kind: "success" });
+		} catch (error) {
+			notifyError(error);
+		} finally {
+			unpublishing = false;
+		}
+	}
+
+	function handleCopyLink() {
+		if (character) void copyLink(buildCharacterUrl(character.id, resolve("/characters")), m.char_detail_link_copied());
+	}
+
+	/** Whether to publish the character again when relays have lost it. */
 	async function handleToggleKeepPublished(event: Event) {
 		if (!character) return;
 		await setCharacterKeepPublished(character.id, (event.currentTarget as HTMLInputElement).checked);
@@ -367,7 +391,7 @@
 
 	let restoring = $state(false);
 
-	/** Un-deletes a "delete remote only" character — see restoreMyCharacter. */
+	/** Undoes unpublishing, see restoreMyCharacter. */
 	async function handleRestore() {
 		if (!character) return;
 		const confirmed = await confirmDialog({
@@ -379,6 +403,7 @@
 		restoring = true;
 		try {
 			character = await restoreMyCharacter(character.id);
+			notify(m.char_notice_published({ name: character.name }), { kind: "success" });
 		} catch (error) {
 			notifyError(error);
 		} finally {
@@ -407,34 +432,25 @@
 
 	async function handleDelete() {
 		if (!character) return;
-
-		if (localOnly) {
-			const confirmed = await confirmDialog({
-				title: m.char_detail_delete_confirm_title(),
-				message: m.char_detail_delete_confirm_message_local(),
-				confirmLabel: m.char_detail_delete(),
-				danger: true,
-			});
-			if (!confirmed) return;
-			await deleteMyCharacter(character.id);
-			await goto(resolve('/characters'));
-			return;
-		}
-
-		const result = await confirmDialogWithExtra({
+		const { id, name } = character;
+		const confirmed = await confirmDialog({
 			title: m.char_detail_delete_confirm_title(),
-			message: m.char_detail_delete_confirm_message_published(),
-			confirmLabel: m.char_detail_delete_confirm_remote_only(),
-			extraLabel: m.char_detail_delete_confirm_both(),
+			message: localOnly
+				? m.char_detail_delete_confirm_message_local()
+				: character.deleted
+					? m.char_detail_delete_confirm_message_unpublished()
+					: m.char_detail_delete_confirm_message_published(),
+			confirmLabel: m.char_detail_delete(),
 			danger: true,
 		});
-		if (result === "cancel") return;
+		if (!confirmed) return;
 		try {
-			await deleteMyCharacter(character.id, { removeLocal: result === "extra" });
+			await deleteMyCharacter(id, { removeLocal: true });
 		} catch (error) {
 			notifyError(error);
 			return;
 		}
+		notify(m.char_notice_deleted({ name }), { kind: "success" });
 		await goto(resolve('/characters'));
 	}
 
@@ -576,7 +592,11 @@
 						</span>
 						{#if character.deleted || (!isMine && !reachable)}
 							<span class="badge badge-sm badge-warning align-middle">
-								{m.char_detail_unreachable_badge()}
+								{!character.deleted
+									? m.char_detail_unreachable_badge()
+									: isMine
+										? m.char_detail_unpublished_badge()
+										: m.char_detail_deleted_badge()}
 							</span>
 						{/if}
 						{#if character.forked_from}
@@ -751,6 +771,11 @@
 					>
 						{exportingCard ? m.char_detail_exporting_card() : m.char_detail_export_card()}
 					</button>
+					{#if !localOnly && !character.deleted && reachable}
+						<button class="btn btn-sm btn-ghost" type="button" onclick={handleCopyLink}>
+							{m.char_detail_copy_link()}
+						</button>
+					{/if}
 					{#if isMine}
 						<a
 							class="btn btn-sm btn-ghost"
@@ -760,6 +785,7 @@
 						<button
 							class="btn btn-sm btn-ghost"
 							type="button"
+							title={m.char_detail_fork_hint()}
 							onclick={handleFork}
 							>{m.char_detail_fork()}</button
 						>
@@ -791,11 +817,11 @@
 									class="btn btn-sm btn-ghost"
 									type="button"
 									disabled={republishing}
-									onclick={handleRepublish}
+									onclick={handleSendAgain}
 								>
 									{republishing
-										? m.char_detail_republishing()
-										: m.char_detail_republish()}
+										? m.char_detail_sending()
+										: m.char_detail_send_again()}
 								</button>
 							{/if}
 							<label
@@ -813,19 +839,28 @@
 								>
 							</label>
 						{/if}
-						{#if !character.deleted}
+						{#if !localOnly && !character.deleted}
 							<button
-								class="btn btn-sm btn-error btn-outline"
+								class="btn btn-sm btn-ghost"
 								type="button"
-								onclick={handleDelete}
+								disabled={unpublishing}
+								onclick={handleUnpublish}
 							>
-								{m.char_detail_delete()}
+								{unpublishing ? m.char_detail_unpublishing() : m.char_detail_unpublish()}
 							</button>
 						{/if}
+						<button
+							class="btn btn-sm btn-error btn-outline"
+							type="button"
+							onclick={handleDelete}
+						>
+							{m.char_detail_delete()}
+						</button>
 					{:else}
 						<button
 							class="btn btn-sm btn-ghost"
 							type="button"
+							title={m.char_detail_fork_hint()}
 							onclick={handleFork}
 							>{m.char_detail_fork()}</button
 						>
