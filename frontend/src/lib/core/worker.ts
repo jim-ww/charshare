@@ -22,8 +22,10 @@ const storage = {
 	async get(key: string): Promise<string | undefined> {
 		return JSON.stringify(await get(key, database));
 	},
+	/** Only of Charshare, as other sites on the same origin may use the same
+	 *  database. */
 	async keys(): Promise<string[]> {
-		return (await keys(database)).filter((key) => typeof key === 'string');
+		return (await keys(database)).filter((key) => typeof key === 'string' && key.startsWith('charshare:')) as string[];
 	},
 	/** A transaction, so it's saved completely or not at all. */
 	write(documents: string, remove: string[]): Promise<void> {
