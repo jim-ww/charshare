@@ -191,7 +191,7 @@
 			);
 		}
 		if (!showHidden) {
-			list = list.filter((c) => !isCharacterHidden(c.id) && (c.author === me || !isCharacterBlocked(c)));
+			list = list.filter((c) => !isCharacterHidden(c.id) && !isCharacterBlocked(c, me));
 		}
 		if (!showNsfw) {
 			list = list.filter((c) => !c.nsfw);

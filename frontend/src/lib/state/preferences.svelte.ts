@@ -139,10 +139,14 @@ export function isAuthorBlocked(authorPubkey: string): boolean {
 	return preferences.blockedAuthors.includes(authorPubkey);
 }
 
-/** Whether to keep a character of someone else out of lists (see Blocked in
- *  core/social/browse.go). */
-export function isCharacterBlocked(character: Character): boolean {
-	return isAuthorBlocked(character.author) || character.tags.some((tag) => preferences.blockedTags.includes(tag));
+/** Whether the user, whose own ones never are, has blocked a character's author
+ *  or one of its tags. Like Blocked in core/social/browse.go, but usable while
+ *  typing. */
+export function isCharacterBlocked(character: Pick<Character, "author" | "tags">, me: string | null): boolean {
+	return (
+		character.author !== me &&
+		(isAuthorBlocked(character.author) || character.tags.some((tag) => preferences.blockedTags.includes(tag)))
+	);
 }
 
 /** Blocks an author locally — their characters stop showing up for this user

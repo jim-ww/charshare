@@ -1,8 +1,11 @@
 package tags
 
 import (
+	"os"
 	"slices"
 	"testing"
+
+	"charshare/core/jsonx"
 )
 
 func TestPredefined(t *testing.T) {
@@ -22,9 +25,23 @@ func TestPick(t *testing.T) {
 	}
 }
 
+// The web app splits tags itself, and has to pass this as well (see
+// frontend/src/lib/data/tags.ts).
 func TestSplit(t *testing.T) {
-	got := Split("botanist, Mystery ,cozy,, slice of life\nCozy, ")
-	if want := []string{"botanist", "mystery", "cozy", "slice-of-life"}; !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+	file, err := os.ReadFile("testdata/split.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tests []struct {
+		Text string   `json:"text"`
+		Tags []string `json:"tags"`
+	}
+	if err := jsonx.Unmarshal(file, &tests); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range tests {
+		if got := Split(test.Text); !slices.Equal(got, test.Tags) {
+			t.Errorf("%q: got %q, want %q", test.Text, got, test.Tags)
+		}
 	}
 }

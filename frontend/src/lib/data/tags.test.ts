@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
+import cases from '../../../../core/tags/testdata/split.json';
 import { splitTags } from './tags';
 
-it('splits tags at commas', () => {
-	expect(splitTags('botanist, Mystery ,cozy,, slice of life, Cozy, ')).toEqual(['botanist', 'mystery', 'cozy', 'slice-of-life']);
-	expect(splitTags(' , ')).toEqual([]);
+it('splits tags the way the core does', () => {
+	for (const { text, tags } of cases) expect(splitTags(text)).toEqual(tags);
 });

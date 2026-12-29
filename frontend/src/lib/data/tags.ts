@@ -23,9 +23,8 @@ export interface PredefinedTag {
 /** Suggested tags, roughly by popularity (see core/tags). */
 export const PREDEFINED_TAGS = defaults.tags as PredefinedTag[];
 
-/** The tags in text separated by commas, written the way all tags are (see
- *  core/tags). */
+/** The tags in text separated by commas or lines, like Split in core/tags. */
 export function splitTags(text: string): string[] {
-	const tags = text.split(/[,\n]/).map((tag) => tag.trim().toLowerCase().replace(/\s+/g, '-'));
+	const tags = text.split(/[,\n]/).map((tag) => tag.trim().toLowerCase().replace(/[\t\n\f\r ]+/g, '-'));
 	return [...new Set(tags)].filter(Boolean);
 }

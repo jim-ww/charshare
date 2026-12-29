@@ -1,0 +1,8 @@
+[
+	{"author": "me", "tags": [], "blocked": false},
+	{"author": "me", "tags": ["horror"], "blocked": false},
+	{"author": "them", "tags": [], "blocked": true},
+	{"author": "other", "tags": ["fluff"], "blocked": false},
+	{"author": "other", "tags": ["fluff", "horror"], "blocked": true},
+	{"author": "other", "tags": ["Horror"], "blocked": false}
+]

@@ -3,6 +3,7 @@ package social
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -123,19 +124,26 @@ func TestBrowse(t *testing.T) {
 	}
 }
 
+// The web app filters its lists itself, and has to pass this as well (see
+// isCharacterBlocked in frontend/src/lib/state/preferences.svelte.ts).
 func TestBlocked(t *testing.T) {
-	preferences := &data.Preferences{BlockedAuthors: []string{pubkey(2)}, BlockedTags: []string{"horror"}}
-	for _, test := range []struct {
-		author string
-		tags   []string
-		want   bool
-	}{
-		{pubkey(1), nil, false}, {pubkey(2), nil, true}, {pubkey(3), []string{"fluff"}, false}, {pubkey(3), []string{"fluff", "horror"}, true},
-		{pubkey(1), []string{"horror"}, false},
-	} {
-		c := &data.Character{Author: test.author, CharacterFields: data.CharacterFields{Tags: test.tags}}
-		if got := Blocked(c, preferences, pubkey(1)); got != test.want {
-			t.Errorf("%s %v: got %v", test.author[:8], test.tags, got)
+	file, err := os.ReadFile("testdata/blocked.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tests []struct {
+		Author  string   `json:"author"`
+		Tags    []string `json:"tags"`
+		Blocked bool     `json:"blocked"`
+	}
+	if err := jsonx.Unmarshal(file, &tests); err != nil {
+		t.Fatal(err)
+	}
+	preferences := &data.Preferences{BlockedAuthors: []string{"them"}, BlockedTags: []string{"horror"}}
+	for _, test := range tests {
+		c := &data.Character{Author: test.Author, CharacterFields: data.CharacterFields{Tags: test.Tags}}
+		if got := Blocked(c, preferences, "me"); got != test.Blocked {
+			t.Errorf("%s %v: got %v", test.Author, test.Tags, got)
 		}
 	}
 }
