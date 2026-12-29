@@ -14,6 +14,7 @@ type aiCheck struct {
 	running bool
 	done    bool
 	err     error
+	details bool // are shown
 }
 
 // aiTarget is what the result of a test depends on.
@@ -53,9 +54,49 @@ func (s *settings) drawCheck(c *ui.Column) {
 		return
 	}
 	failure := a.aiProblem(check.err) // as in chats
-	c.Error(failure.text)
-	if failure.blocked && s.button(c, "ai/network", failure.settings(), ui.Plain) {
+	c.Error(failure.here)
+	flow := c.Flow()
+	if failure.blocked && flow.Button("settings/ai/network", failure.settings(), ui.Plain) {
 		s.show("network")
 	}
-	c.Faint(ui.Truncate(ui.OneLine(failure.details), 240))
+	if failure.command != "" && flow.Button("settings/ai/command", m("tui_ai_copy_command"), ui.Plain) {
+		a.copyText(failure.command)
+	}
+	if failure.details != "" && flow.Button("settings/ai/details", m("tui_ai_details"), ui.Plain) {
+		check.details = !check.details
+	}
+	flow.End()
+	if check.details {
+		c.Faint(ui.Truncate(ui.OneLine(failure.details), 240))
+	}
+}
+
+// drawSetup says how to get an AI for people who don't have one.
+func (s *settings) drawSetup(c *ui.Column) {
+	a := s.app
+	if s.check.about == a.aiTarget() && s.check.done && s.check.err == nil {
+		return // it works
+	}
+	c.Label(m("tui_ai_setup_heading"))
+	c.Faint(m("tui_ai_setup_install"))
+	inside := &ui.Column{UI: a.UI, X: c.X + 3, Y: c.Y, W: c.W - 3}
+	if s.button(inside, "ai/ollama", m("tui_ai_setup_site"), ui.Plain) {
+		a.openURL("https://ollama.com/download")
+	}
+	c.Y = inside.Y
+	if command := pullCommand(a.preferences.Provider); command == "" {
+		c.Faint(m("tui_ai_setup_model"))
+	} else {
+		c.Faint(m("tui_ai_setup_pull"))
+		inside.Y = c.Y
+		flow := inside.Flow()
+		flow.Badge(command, a.Theme.BaseContent, a.Theme.Base300)
+		if flow.Button("settings/ai/pull", m("tui_ai_copy_command"), ui.Plain) {
+			a.copyText(command)
+		}
+		flow.End()
+		c.Y = inside.Y
+	}
+	c.Faint(m("tui_ai_setup_test"))
+	c.Gap(1)
 }

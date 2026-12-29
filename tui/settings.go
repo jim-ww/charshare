@@ -530,6 +530,9 @@ func (s *settings) drawAI(c *ui.Column) {
 	}
 	c.Faint(m("tui_ai_thinking_hint"))
 	c.Gap(1)
+	if p.Provider == data.Ollama {
+		s.drawSetup(c)
+	}
 	s.drawCheck(c)
 	c.Gap(1)
 	c.Collapse("settings/advanced", m("ai_tab_advanced_heading"), false, func(c *ui.Column) {

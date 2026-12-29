@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"charshare/core/ai"
@@ -15,6 +16,8 @@ import (
 // tries again or changes the settings it depends on.
 type aiProblem struct {
 	text     string
+	here     string // the same, for in the AI settings
+	command  string // that may help
 	details  string // technical, or "" if the text has them
 	detailed bool   // they are shown
 	blocked  bool   // by the network settings
@@ -31,30 +34,47 @@ func (a *App) aiProblem(err error) *aiProblem {
 		place = m("ai_tab_provider_" + string(p.Provider))
 	}
 	found, answer := ai.ProblemOf(err), (*ai.StatusError)(nil)
+	say := func(name string) {
+		what := m(name, "address", place, "model", p.Model) + " "
+		out.text, out.here = what+m(name+"_fix"), what+m(name+"_here")
+	}
 	switch {
 	case out.blocked:
 		out.text = m("tui_ai_blocked", "mode", m("tui_network_"+string(a.network.Mode)), "address", place)
+		out.here = out.text
 	case found == ai.Unauthorized && p.APIKey == "":
-		out.text = m("tui_ai_no_key", "address", place)
+		say("tui_ai_no_key")
 	case found == ai.Unauthorized:
-		out.text = m("tui_ai_wrong_key", "address", place)
+		say("tui_ai_wrong_key")
 	case strings.TrimSpace(p.Model) == "" && errors.As(err, &answer):
-		out.text = m("tui_ai_model_missing")
+		say("tui_ai_model_missing")
 	case found == ai.NoModel:
-		out.text = m("tui_ai_model_unknown", "address", place, "model", p.Model)
-		if p.Provider == data.Ollama {
-			out.text += " " + m("tui_ai_model_install", "model", p.Model)
+		say("tui_ai_model_unknown")
+		if out.command = pullCommand(p); out.command != "" {
+			install := " " + m("tui_ai_model_install", "command", out.command)
+			out.text, out.here = out.text+install, out.here+install
 		}
 	case found == ai.WrongAddress:
-		out.text = m("tui_ai_wrong_address", "address", place)
+		say("tui_ai_wrong_address")
 	case found == ai.Unreachable && service:
-		out.text = m("tui_ai_service_unreachable", "address", place)
+		say("tui_ai_service_unreachable")
 	case found == ai.Unreachable:
-		out.text = m("tui_ai_unreachable", "address", place)
+		say("tui_ai_unreachable")
 	default:
 		out.text, out.details = problem(err), ""
+		out.here = out.text
 	}
 	return out
+}
+
+var modelName = regexp.MustCompile(`^[\w][\w.:/-]*$`)
+
+// pullCommand downloads the chosen model, or is "" if none can.
+func pullCommand(p data.ProviderConfig) string {
+	if model := strings.TrimSpace(p.Model); p.Provider == data.Ollama && modelName.MatchString(model) {
+		return "ollama pull " + model
+	}
+	return ""
 }
 
 // problemIn returns what is wrong in a chat, or nil.
@@ -86,6 +106,9 @@ func (p *aiProblem) draw(a *App, c *ui.Column) {
 	flow := c.Flow()
 	if flow.Button("chat/problem/settings", p.settings(), ui.Primary) {
 		p.open(a)
+	}
+	if p.command != "" && flow.Button("chat/problem/command", m("tui_ai_copy_command"), ui.Plain) {
+		a.copyText(p.command)
 	}
 	if p.details != "" && flow.Button("chat/problem/details", m("tui_ai_details"), ui.Plain) {
 		p.detailed = !p.detailed
