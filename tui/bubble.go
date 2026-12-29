@@ -444,7 +444,7 @@ func (a *App) drawMessageEditor(c *ui.Column, area ui.Rect, message *data.Messag
 	buttons := &ui.Column{UI: a.UI, X: r.X, Y: c.Y, W: r.W}
 	flow := buttons.Flow()
 	if user {
-		if flow.Button("chat/edit/send", m("tui_chat_edit_send"), ui.Primary) && a.generating[chatID] == nil {
+		if flow.Button("chat/edit/send", m("tui_send_again"), ui.Primary) && a.generating[chatID] == nil {
 			character := prompt(in.character)
 			a.stopEditing(chatID)
 			a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {

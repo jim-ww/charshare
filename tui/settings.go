@@ -423,7 +423,7 @@ func (s *settings) drawNetwork(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 
-	c.Label(m("tui_own_relays_label"))
+	c.Label(m("network_tab_own_relays_label"))
 	switch {
 	case !a.registered():
 		c.Faint(m("network_tab_own_relays_signin_required"))

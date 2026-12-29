@@ -311,7 +311,7 @@ func (b *browser) shortcuts() []shortcut {
 		}
 		hide := m("tui_key_hide")
 		if b.hidden(c) {
-			hide = m("tui_card_unhide")
+			hide = m("char_detail_comment_unhide")
 		}
 		out = append(out, shortcut{"x", hide, a.press(id + "/hide"), ""})
 	}
@@ -580,7 +580,7 @@ func (b *browser) actions(c *data.Character) (save, others []cardAction) {
 	}
 	hide := cardAction{id + "/hide", m("tui_key_hide"), func() { a.toggleHidden(c.ID) }}
 	if b.hidden(c) {
-		hide.label = m("tui_card_unhide")
+		hide.label = m("char_detail_comment_unhide")
 	}
 	others = append(others, hide)
 	if !mine {
