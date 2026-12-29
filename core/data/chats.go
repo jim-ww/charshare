@@ -390,6 +390,12 @@ func (c *Chat) remove(target Message) {
 		c.ActiveChild[parent] = child
 	case parent != "" && c.ActiveChild[parent] == target.ID:
 		delete(c.ActiveChild, parent)
+		// The newest other version takes over.
+		for _, other := range c.Messages {
+			if string(other.ParentID) == parent {
+				c.ActiveChild[parent] = other.ID
+			}
+		}
 	case string(c.RootID) == target.ID:
 		c.RootID = Ref(child)
 		if child == "" {

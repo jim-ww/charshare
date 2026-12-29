@@ -180,7 +180,13 @@ func TestDeleteMessage(t *testing.T) {
 	expectPath(t, d, chat.ID, "old") // another first message takes over
 	must(d.DeleteMessage(chat.ID, old.ID))
 	say(d, expectPath(t, d, chat.ID, ""), RoleUser, "again")
-	expectPath(t, d, chat.ID, "again")
+	parent := expectPath(t, d, chat.ID, "again").Messages[0].ID
+	var last Message
+	for _, text := range []string{"one", "two", "three"} {
+		_, last, _ = d.AddReply(chat.ID, parent, RoleCharacter, text)
+	}
+	must(d.DeleteMessage(chat.ID, last.ID))
+	expectPath(t, d, chat.ID, "again,two") // and so does another reply
 }
 
 func TestExportAndImportChat(t *testing.T) {
