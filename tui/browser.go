@@ -101,6 +101,12 @@ func (b *browser) search() {
 	})
 }
 
+// forget drops a character that is gone, as relays gave it before.
+func (b *browser) forget(id string) {
+	is := func(c *data.Character) bool { return c.ID == id }
+	b.network, b.found = slices.DeleteFunc(b.network, is), slices.DeleteFunc(b.found, is)
+}
+
 func (b *browser) sort(characters []*data.Character) {
 	slices.SortStableFunc(characters, func(x, y *data.Character) int {
 		if b.oldestFirst {

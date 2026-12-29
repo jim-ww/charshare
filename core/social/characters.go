@@ -443,13 +443,20 @@ func (c *Client) PublishCharacter(ctx context.Context, id string) (*data.OwnChar
 
 // DeleteCharacter removes a local character. A published one is replaced by a
 // version marked as deleted, which RestoreCharacter can undo unless removeLocal
-// drops the user's copy as well. Others may still keep theirs.
+// drops the user's copy as well. Others may still keep theirs. One that is
+// marked already only loses the user's copy, and nothing is published.
 func (c *Client) DeleteCharacter(ctx context.Context, id string, removeLocal bool) (*data.OwnCharacter, error) {
 	own, err := c.Data.OwnCharacter(id)
 	if err != nil {
 		return nil, err
 	}
 	if own != nil && !own.Published {
+		return nil, c.Data.RemoveOwnCharacter(id)
+	}
+	if own != nil && own.Character != nil && own.Character.Deleted {
+		if !removeLocal {
+			return own, nil
+		}
 		return nil, c.Data.RemoveOwnCharacter(id)
 	}
 	own, err = c.revise(ctx, id, func(character *data.Character) {

@@ -387,7 +387,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 			a.Explain("character/keep", m("char_detail_keep_published_hint"))
 		}()
 	}
-	if mine && !character.Deleted {
+	if own := a.ownCharacter(p.id); own != nil && (mine || !own.Published) {
 		action("delete", m("char_detail_delete"), "", ui.Danger, p.delete)
 	}
 	flow.End()
@@ -423,14 +423,19 @@ func (p *characterPage) delete() {
 			} else {
 				a.own = slices.DeleteFunc(a.own, func(own *data.OwnCharacter) bool { return own.ID == p.id })
 				delete(a.cache, p.id)
+				a.browser.forget(p.id)
 			}
 			if a.page == p {
 				a.visit(route{page: "characters"})
 			}
 		})
 	}
-	if a.isLocalOnly(p.id) {
-		a.ask(m("char_detail_delete_confirm_title"), m("char_detail_delete_confirm_message_local"), m("char_detail_delete"), true, func() { remove(true) })
+	if local := a.isLocalOnly(p.id); local || p.character.Deleted {
+		message := m("char_detail_delete_confirm_message_local")
+		if !local {
+			message = m("tui_delete_unpublished_message")
+		}
+		a.ask(m("char_detail_delete_confirm_title"), message, m("char_detail_delete"), true, func() { remove(true) })
 		return
 	}
 	a.confirm(confirmation{

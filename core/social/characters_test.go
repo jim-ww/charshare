@@ -169,6 +169,19 @@ func TestDeleteAndRestoreCharacter(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	f.sync(t)
+	sent := len(f.relays[relayA].Received())
+	if again, err := f.DeleteCharacter(t.Context(), own.ID, false); err != nil || again == nil || !again.Character.Deleted {
+		t.Errorf("got %+v, %v", again, err)
+	}
+	if left, err := f.DeleteCharacter(t.Context(), own.ID, true); left != nil || err != nil || len(must(f.Data.OwnCharacters())) != 0 {
+		t.Errorf("got %+v, %v", left, err)
+	}
+	if got := len(f.relays[relayA].Received()); got != sent {
+		t.Error("deleting the remaining copy published something")
+	}
+	if err := f.Data.SaveOwnCharacter(deleted); err != nil {
+		t.Fatal(err)
+	}
 	restored, err := f.RestoreCharacter(t.Context(), own.ID)
 	if err != nil || restored.Character.Deleted || restored.Character.DeletedAt != nil || restored.Character.Version != 3 {
 		t.Fatalf("got %+v, %v", restored, err)

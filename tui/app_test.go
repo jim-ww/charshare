@@ -433,6 +433,36 @@ func TestPublish(t *testing.T) {
 	f.see("Aria") // as it's saved
 }
 
+// TestDeletePublished takes a character back, and then deletes what is left.
+func TestDeletePublished(t *testing.T) {
+	relay := &nostrtest.Relay{}
+	var id string
+	prepare(t, network.Full, func(s *api.Services) { id = addCharacter(t, s, "Aria").ID })
+	f := start(t, nostrtest.Network{testRelay: relay})
+	f.settings("account")
+	f.press("settings/create")
+	f.fill("settings/profile/username", "alice")
+	f.press("settings/profile/save")
+	f.see(m("account_tab_synced"))
+	f.do(func() { f.menu = nil })
+	f.visit(route{page: "character", id: id})
+	f.press("character/publish")
+	f.until(func() bool { return !f.isLocalOnly(id) })
+	f.press("character/delete")
+	f.press("confirm/yes")
+	f.until(func() bool { return f.route().page == "characters" && f.character(id).Deleted })
+
+	f.visit(route{page: "character", id: id})
+	f.focus("character/delete")
+	sent := len(relay.Received())
+	f.press("character/delete")
+	f.press("confirm/yes")
+	f.until(func() bool { return f.route().page == "characters" && len(f.own) == 0 && len(f.browser.results()) == 0 })
+	if got := len(relay.Received()); got != sent {
+		t.Error("deleting the remaining copy published something")
+	}
+}
+
 func TestOffline(t *testing.T) {
 	relay := &nostrtest.Relay{}
 	var hits int
