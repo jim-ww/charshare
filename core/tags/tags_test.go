@@ -21,3 +21,10 @@ func TestPick(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestSplit(t *testing.T) {
+	got := Split("botanist, Mystery ,cozy,, slice of life\nCozy, ")
+	if want := []string{"botanist", "mystery", "cozy", "slice-of-life"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

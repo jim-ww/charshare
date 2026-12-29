@@ -572,7 +572,7 @@ func (s *settings) drawContent(c *ui.Column) {
 	}
 	c.Collapse("settings/tags", label, false, func(c *ui.Column) {
 		c.Gap(1)
-		s.picker.draw(c, "settings/tag", blocked, func(tag string) { a.set("blockedTags", toggle(blocked, tag)) })
+		s.picker.draw(c, "settings/tag", blocked, func(tag string) { a.set("blockedTags", toggle(a.preferences.BlockedTags, tag)) })
 	})
 	if len(blocked) > 0 {
 		c.Label(strings.Join(blocked, ", "))

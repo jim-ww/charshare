@@ -13,6 +13,7 @@ import (
 	"charshare/core/jsonx"
 	"charshare/core/languages"
 	"charshare/core/social"
+	"charshare/core/tags"
 	"charshare/tui/ui"
 )
 
@@ -544,8 +545,8 @@ func (p *formPage) drawDetails(c *ui.Column) {
 		c.Faint(strings.Join(f.Tags, ", "))
 	}
 	p.drawWriter(c, "tags", func(text string) {
-		for tag := range strings.SplitSeq(text, ",") {
-			if tag != "" && !slices.Contains(f.Tags, tag) {
+		for _, tag := range tags.Split(text) {
+			if !slices.Contains(f.Tags, tag) {
 				f.Tags = append(f.Tags, tag)
 			}
 		}

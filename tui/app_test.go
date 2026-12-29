@@ -326,6 +326,8 @@ func TestCharacterForm(t *testing.T) {
 	f.see(m("char_form_unsaved_changes_title"))
 	f.press("confirm/no")
 	f.see("Builds things.")
+	f.press("form/tags")
+	f.enter("form/tag/custom", "botanist, Mystery,, slow burn, botanist")
 	f.press("form/submit")
 	f.unsee(m("char_new_heading"))
 	f.see("Bob")
@@ -333,6 +335,9 @@ func TestCharacterForm(t *testing.T) {
 	f.do(func() {
 		if len(f.own) != 1 || f.own[0].Published || f.own[0].Character.Description != "Builds things." {
 			t.Errorf("got %+v", f.own)
+		}
+		if got := strings.Join(f.own[0].Character.Tags, "|"); got != "botanist|mystery|slow-burn" {
+			t.Errorf("got tags %q", got)
 		}
 		id = f.own[0].ID
 	})

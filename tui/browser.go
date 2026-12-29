@@ -167,8 +167,8 @@ func (b *browser) loadMore() {
 	})
 }
 
-func (b *browser) toggleTag(tag string) {
-	b.tags = toggle(b.tags, tag)
+func (b *browser) setTags(tags []string) {
+	b.tags = tags
 	r := route{page: "characters", query: b.query, tags: strings.Join(b.tags, ",")}
 	b.shown = r
 	b.app.history[b.app.at] = r
@@ -308,9 +308,13 @@ func (b *browser) draw(r ui.Rect) {
 		if content := a.ScrollHeight("characters/picker"); content > 0 {
 			height = min(height, content)
 		}
+		tags := b.tags
 		a.Scroll("characters/picker", ui.Rect{X: top.X, Y: top.Y + 1, W: top.W, H: height}, false, func(c *ui.Column) {
-			b.picker.draw(c, "characters/tags", b.tags, b.toggleTag)
+			b.picker.draw(c, "characters/tags", b.tags, func(tag string) { tags = toggle(tags, tag) })
 		})
+		if !slices.Equal(tags, b.tags) {
+			b.setTags(tags)
+		}
 		top.Gap(height + 1)
 	}
 	top.Line()
@@ -435,7 +439,7 @@ func (b *browser) drawFilters(c *ui.Column) {
 	if len(b.tags) > 0 && !b.picking {
 		for _, tag := range b.tags {
 			if flow.Button("characters/chosen/"+tag, tag+" ✕", ui.Primary) {
-				b.toggleTag(tag)
+				b.setTags(toggle(b.tags, tag))
 			}
 		}
 		flow.End()

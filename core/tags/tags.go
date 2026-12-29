@@ -36,15 +36,22 @@ func Normalize(name string) string {
 	return spaces.ReplaceAllString(strings.ToLower(jsonx.TrimSpace(name)), "-")
 }
 
-// Pick returns the predefined tags found in text separated by commas or lines.
-func Pick(text string) []string {
-	picked := []string{}
-	predefined := Predefined()
+// Split returns the normalized tags in text separated by commas or lines,
+// each once.
+func Split(text string) []string {
+	names := []string{}
 	for name := range strings.FieldsFuncSeq(text, func(r rune) bool { return r == ',' || r == '\n' }) {
-		name = Normalize(name)
-		if slices.ContainsFunc(predefined, func(t Tag) bool { return t.Name == name }) && !slices.Contains(picked, name) {
-			picked = append(picked, name)
+		if name = Normalize(name); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
-	return picked
+	return names
+}
+
+// Pick returns the predefined tags found in text separated by commas or lines.
+func Pick(text string) []string {
+	predefined := Predefined()
+	return slices.DeleteFunc(Split(text), func(name string) bool {
+		return !slices.ContainsFunc(predefined, func(t Tag) bool { return t.Name == name })
+	})
 }

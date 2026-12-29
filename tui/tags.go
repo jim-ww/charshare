@@ -37,8 +37,10 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 			}
 		}
 	}
-	// Typing filters by name, or lists a category that is written out.
-	typed := strings.ToLower(strings.TrimSpace(p.custom))
+	// Typing filters by name, or lists a category that is written out. After a
+	// comma comes another tag.
+	typed := strings.ToLower(strings.TrimSpace(p.custom[strings.LastIndexByte(p.custom, ',')+1:]))
+	names := tags.Split(p.custom)
 	switch {
 	case slices.Contains(categories, typed):
 		filter(func(tag tags.Tag) bool { return tag.Type == typed })
@@ -116,12 +118,14 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 	field := flow.Next(min(24, c.W), 1)
 	_, entered := c.Edit(id+"/custom", field, &p.custom, ui.Field{Placeholder: m("tag_carousel_custom_placeholder"), Submit: true, Brief: true})
 	look := ui.Plain
-	if typed == "" {
+	if len(names) == 0 {
 		look = ui.Disabled
 	}
-	if (flow.Button(id+"/add", m("tag_carousel_custom_add"), look) || entered) && typed != "" {
-		if name := tags.Normalize(p.custom); !slices.Contains(selected, name) {
-			toggle(name)
+	if (flow.Button(id+"/add", m("tag_carousel_custom_add"), look) || entered) && len(names) > 0 {
+		for _, name := range names {
+			if !slices.Contains(selected, name) {
+				toggle(name)
+			}
 		}
 		p.custom = ""
 	}
