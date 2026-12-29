@@ -169,6 +169,9 @@ func (p *characterPage) shortcuts() []shortcut {
 	}
 	out := []shortcut{{"c", m("tui_key_chat"), a.press(chat), ""}}
 	if p.character.Author == a.pubkey() {
+		if !p.editable() {
+			return out
+		}
 		return append(out, shortcut{"e", m("tui_key_edit"), a.press("character/edit"), ""})
 	}
 	return append(out, shortcut{"f", m("tui_key_save"), a.press("character/save"), ""}, a.blockShortcut(p.character.Author))
@@ -352,7 +355,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 			a.visit(route{page: "edit", id: own.ID})
 		})
 	}
-	if mine {
+	if p.editable() {
 		action("edit", m("char_detail_edit"), "", ui.Plain, func() { a.visit(route{page: "edit", id: p.id}) })
 	}
 	action("fork", m("char_detail_fork"), "", ui.Plain, fork)
@@ -432,6 +435,12 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	}
 }
 
+// editable is whether the character is the user's and not deleted. Chats with
+// it may stay after that.
+func (p *characterPage) editable() bool {
+	return p.character.Author == p.app.pubkey() && !(p.character.Deleted && p.app.ownCharacter(p.id) == nil)
+}
+
 func (p *characterPage) unpublish() {
 	a := p.app
 	a.ask(m("tui_unpublish_title"), m("tui_unpublish_message"), m("tui_unpublish"), false, func() {
@@ -450,7 +459,19 @@ func (p *characterPage) delete() {
 	case p.character.Deleted:
 		message = m("tui_delete_unpublished_message")
 	}
-	a.ask(m("char_detail_delete_confirm_title"), message, m("char_detail_delete"), true, func() {
+	question := confirmation{title: m("char_detail_delete_confirm_title"), confirm: m("char_detail_delete"), danger: true}
+	switch chats := len(a.chatsWith(p.id)); {
+	case chats == 1:
+		message += "\n\n" + m("tui_delete_chats_stay_one")
+		question.extra = m("tui_delete_with_chats_one")
+	case chats > 1:
+		message += "\n\n" + m("tui_delete_chats_stay", "count", itoa(chats))
+		question.extra = m("tui_delete_with_chats")
+	}
+	question.message, question.then = message, func(answer answer) {
+		if answer == canceled {
+			return
+		}
 		p.busy = "delete"
 		fetched(a, func(ctx context.Context) (*data.OwnCharacter, error) {
 			return a.Social.DeleteCharacter(ctx, p.id, true)
@@ -462,12 +483,18 @@ func (p *characterPage) delete() {
 			a.own = slices.DeleteFunc(a.own, func(own *data.OwnCharacter) bool { return own.ID == p.id })
 			delete(a.cache, p.id)
 			a.browser.forget(p.id)
+			if answer == extra {
+				for _, chat := range a.chatsWith(p.id) {
+					a.deleteChat(chat.ID)
+				}
+			}
 			a.notify(m("tui_deleted", "name", p.character.Name), noticeSuccess, noticeTime)
 			if a.page == p {
 				a.visit(route{page: "characters"})
 			}
 		})
-	})
+	}
+	a.confirm(question)
 }
 
 // characterCard makes a PNG that other apps can read.

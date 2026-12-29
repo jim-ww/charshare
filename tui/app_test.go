@@ -534,6 +534,13 @@ func TestDeletePublished(t *testing.T) {
 	if got := len(relay.Received()); got != sent {
 		t.Error("deleting the remaining copy published something")
 	}
+	f.visit(route{page: "character", id: id}) // as from a chat with it
+	f.until(func() bool { return f.page.(*characterPage).character != nil })
+	f.do(func() {
+		if p := f.page.(*characterPage); !p.character.Deleted || p.editable() {
+			t.Errorf("the deleted character can be edited: %+v", p.character)
+		}
+	})
 }
 
 // publishOther puts a character of someone else on the relay.
@@ -1756,4 +1763,35 @@ func TestSelectionAfterSearch(t *testing.T) {
 	})
 	f.see("Other 0")
 	f.see("▎               O") // the bar next to the selected one
+}
+
+func TestDeleteWithChats(t *testing.T) {
+	var kept, gone string
+	prepare(t, network.Offline, func(s *api.Services) {
+		for i, id := range []*string{&kept, &gone} {
+			*id = addCharacter(t, s, []string{"Aria", "Bob"}[i]).ID
+			for range 2 {
+				chat, err := s.Data.CreateChat(*id, "Talk", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range 2 {
+					if _, _, err := s.Data.AddMessage(chat.ID, data.RoleUser, "Hi!"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
+	})
+	f := start(t, nil)
+	f.visit(route{page: "character", id: kept})
+	f.press("character/delete")
+	f.see(m("tui_delete_with_chats"))
+	f.see("2 chats with it stay")
+	f.press("confirm/yes")
+	f.until(func() bool { return f.route().page == "characters" && len(f.own) == 1 })
+	f.visit(route{page: "character", id: gone})
+	f.press("character/delete")
+	f.press("confirm/extra")
+	f.until(func() bool { return len(f.own) == 0 && len(f.chats) == 2 && len(f.chatsWith(kept)) == 2 })
 }
