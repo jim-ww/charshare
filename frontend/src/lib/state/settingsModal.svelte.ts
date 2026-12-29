@@ -14,8 +14,10 @@ let activeTab = $state<SettingsTab | null>(null);
 let ownsHistoryEntry = false;
 
 if (typeof window !== 'undefined') {
-	window.addEventListener('popstate', () => {
+	window.addEventListener('popstate', (event) => {
 		if (!isOpen) return;
+		// A dialog on top of the settings was closed.
+		if (event.state?.['sveltekit:states']?.settingsModal) return;
 		ownsHistoryEntry = false;
 		isOpen = false;
 	});
