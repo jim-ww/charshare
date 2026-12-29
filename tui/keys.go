@@ -252,6 +252,7 @@ func (a *App) drawHints(r ui.Rect) {
 			}
 		}
 		hint("Esc", label, escape)
+		hint("Alt+?", m("tui_key_help"), a.help)
 	}
 	if len(page) > 0 { // the most important one
 		if s := page[0]; !hint(s.name(typing), s.label, s.do) {
@@ -263,6 +264,9 @@ func (a *App) drawHints(r ui.Rect) {
 		return
 	}
 	for _, s := range append(page, everywhere[:min(3, len(everywhere))]...) {
+		if typing && s.key == "?" {
+			continue
+		}
 		if !hint(s.name(typing), s.label, s.do) {
 			return
 		}

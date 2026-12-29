@@ -906,6 +906,7 @@ func TestChatKeys(t *testing.T) {
 	f.combo("r")
 	f.see("2/2")
 	f.until(func() bool { return len(f.generating) == 0 })
+	f.see(m("tui_key_versions"))
 	f.send(tcell.KeyLeft, 0)
 	f.see("1/2")
 	f.send(tcell.KeyRight, 0)

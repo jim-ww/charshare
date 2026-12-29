@@ -212,6 +212,14 @@ func (a *App) anotherChat(chat *data.Chat) func() {
 	}
 }
 
+// switchVersion shows the version after this one, or the first one.
+func (p *chatPage) switchVersion(chat *data.Chat, messageID string) {
+	versions := chat.Siblings(messageID)
+	at := slices.IndexFunc(versions, func(m data.Message) bool { return m.ID == messageID })
+	next := versions[(at+1)%len(versions)].ID
+	p.app.changeChat(func() (*data.Chat, error) { return p.app.Data.SwitchBranch(chat.ID, next) })
+}
+
 func (p *chatPage) shortcuts() []shortcut {
 	a, out := p.app, p.otherShortcuts()
 	if a.chats[p.id] == nil || a.generating[p.id] == nil {
@@ -266,6 +274,9 @@ func (p *chatPage) otherShortcuts() []shortcut {
 	if message := p.message(chat.ActivePath()); message != nil {
 		if message.Role == data.RoleUser && unanswered(chat) && free {
 			out = append(out, shortcut{"R", m("tui_key_reply"), a.press("chat/reply"), "ctrl+r"})
+		}
+		if (!a.Focused(composerID) || chat.Draft == "") && len(chat.Siblings(message.ID)) > 1 {
+			out = append(out, shortcut{"← →", m("tui_key_versions"), func() { p.switchVersion(chat, message.ID) }, ""})
 		}
 		id := "chat/message/" + message.ID
 		out = append(out, shortcut{"e", m("tui_key_edit"), a.press(id + "/edit"), "ctrl+e"})
