@@ -380,6 +380,29 @@ inEachBrowser((t) => {
 		noErrors();
 	});
 
+	it('goes on with what needs an account after creating one', async () => {
+		const writer = key(nextKey++);
+		const { id } = await character(writer, 'Worth an account');
+		await publish(writer, { kind: 0, content: JSON.stringify({ name: 'writer' }), created_at: now() - 100 });
+		await seedPage(t.page, { 'charshare:preferences': { nostrRelays: [url] } });
+		await t.page.goto(`${origin}/characters/${id}`);
+		const settings = t.page.locator('dialog[open]');
+		await t.page.getByRole('button', { name: /^@/ }).click();
+		await settings.getByRole('button', { name: 'Follow', exact: true }).click();
+		await settings.getByRole('button', { name: 'Create account' }).waitFor();
+		await t.page.keyboard.press('Escape');
+		await settings.waitFor({ state: 'detached' });
+
+		await t.page.getByRole('button', { name: /^Like/ }).click();
+		await settings.getByRole('button', { name: 'Create account' }).click();
+		await settings.getByLabel('Username').fill(`liker${nextKey}`);
+		await settings.getByRole('button', { name: 'Create account' }).click();
+		await t.page.getByRole('button', { name: /^Liked\s*1$/ }).waitFor();
+		await settings.waitFor({ state: 'detached' });
+		assert.match(t.page.url(), /\/characters\/[^/]+$/);
+		noErrors();
+	});
+
 	it('comments and likes', async () => {
 		const [writer, reader, other] = [key(nextKey++), key(nextKey++), key(nextKey++)];
 		const { id, address } = await character(writer, 'Talkative', { comments_enabled: true });

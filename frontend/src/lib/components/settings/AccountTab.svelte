@@ -12,6 +12,7 @@
 	import { exportData } from '$lib/export/dataExport';
 	import { m } from '$lib/paraglide/messages.js';
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
+	import { takeAfterAccount } from '$lib/state/settingsModal.svelte';
 	import { dismissBackupNotice, showBackupNotice } from '$lib/state/backupNotice';
 	import { notify, notifyError } from '$lib/state/notifications.svelte';
 	import ConfirmDialog from '../ConfirmDialog.svelte';
@@ -64,6 +65,7 @@
 		try {
 			await registerAccount({ username, description, image_url: imageUrl.trim() || undefined });
 			showBackupNotice(handleExport);
+			takeAfterAccount()?.();
 		} catch (err) {
 			saveError = m.error_generic({
 				message: err instanceof Error ? err.message : String(err)
@@ -95,6 +97,12 @@
 			notifyError(error);
 			return false;
 		});
+	}
+
+	/** After signing in, the page the user came from may look different, so what
+	 *  they wanted to do there isn't done for them. */
+	function leadBack() {
+		if (takeAfterAccount()) notify(m.account_tab_signed_in(), { kind: 'success' });
 	}
 
 	/** Asks before another account replaces the current one, if there is any. */
@@ -140,6 +148,7 @@
 			await importAccount(text);
 			dismissBackupNotice();
 			imported = true;
+			leadBack();
 		} catch (err) {
 			importError = m.error_generic({
 				message: err instanceof Error ? err.message : String(err)
@@ -159,6 +168,7 @@
 			await importAccount(keyInput);
 			dismissBackupNotice();
 			keyInput = '';
+			leadBack();
 		} catch (err) {
 			keyError = m.error_generic({
 				message: err instanceof Error ? err.message : String(err)

@@ -10,7 +10,7 @@
 	import GenerateFieldButton from "./GenerateFieldButton.svelte";
 	import type { CharacterFieldContext } from "$lib/ai/characterFieldGenerate";
 	import { isAccountRegistered } from "$lib/state/auth.svelte";
-	import { openSettings } from "$lib/state/settingsModal.svelte";
+	import { openAccountSettings } from "$lib/state/settingsModal.svelte";
 	import { LANGUAGES } from "$lib/languages";
 	import defaults from "$lib/core/gen/defaults.json";
 	import { characterTokens } from "$lib/ai/tokens.svelte";
@@ -545,9 +545,7 @@
 							type="button"
 							class="link"
 							onclick={() =>
-								openSettings(
-									"account",
-								)}
+								openAccountSettings(() => {})}
 							>{m.char_form_guest_create_account()}</button
 						> {m.char_form_guest_notice_after()}
 					</p>

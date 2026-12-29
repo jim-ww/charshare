@@ -2,7 +2,8 @@
 	import { pushState } from "$app/navigation";
 	import type { PubKey, User } from "$lib/types";
 	import { getProfile } from "$lib/profiles";
-	import { getCurrentUser } from "$lib/state/auth.svelte";
+	import { getCurrentUser, isAccountRegistered } from "$lib/state/auth.svelte";
+	import { openAccountSettings } from "$lib/state/settingsModal.svelte";
 	import {
 		followAuthor,
 		isAuthorFollowed,
@@ -10,7 +11,7 @@
 		unfollowAuthor,
 	} from "$lib/state/contacts.svelte";
 	import { resolve } from "$app/paths";
-	import { gotoAfterDialog } from "$lib/dialogNavigation";
+	import { afterDialog, gotoAfterDialog } from "$lib/dialogNavigation";
 	import { blockAuthor, isAuthorBlocked, unblockAuthor } from "$lib/state/preferences.svelte";
 	import Avatar from "./Avatar.svelte";
 	import { m } from '$lib/paraglide/messages.js';
@@ -33,6 +34,12 @@
 
 	function toggleFollow() {
 		if (!pubkey) return;
+		if (!isAccountRegistered()) {
+			const author = pubkey;
+			afterDialog(() => openAccountSettings(() => void followAuthor(author)));
+			onclose();
+			return;
+		}
 		if (following) unfollowAuthor(pubkey);
 		else followAuthor(pubkey);
 	}

@@ -11,7 +11,7 @@
 		isAccountRegistered,
 	} from "$lib/state/auth.svelte";
 	import { notify, notifyError } from "$lib/state/notifications.svelte";
-	import { openSettings } from "$lib/state/settingsModal.svelte";
+	import { openAccountSettings } from "$lib/state/settingsModal.svelte";
 	import { confirmDialog, confirmDialogWithExtra } from "$lib/state/confirmDialog.svelte";
 	import { languageName } from "$lib/languages";
 	import { characterTokens } from "$lib/ai/tokens.svelte";
@@ -173,7 +173,7 @@
 	function toggleFollowAuthor() {
 		if (!character) return;
 		if (!isAccountRegistered()) {
-			openSettings("account");
+			openAccountSettings(() => toggleFollowAuthor());
 			return;
 		}
 		if (authorFollowed) unfollowAuthor(character.author);
@@ -334,7 +334,7 @@
 	async function handlePublish() {
 		if (!character) return;
 		if (!isAccountRegistered()) {
-			openSettings("account");
+			openAccountSettings(() => void handlePublish());
 			return;
 		}
 		publishing = true;
@@ -482,7 +482,7 @@
 		const content = newComment.trim();
 		if (!content) return;
 		if (!isAccountRegistered()) {
-			openSettings("account");
+			openAccountSettings(() => void handlePostComment(event));
 			return;
 		}
 		posting = true;
@@ -525,7 +525,7 @@
 		const content = replyDraft.trim();
 		if (!content) return;
 		if (!isAccountRegistered()) {
-			openSettings("account");
+			openAccountSettings(() => void handlePostReply(event));
 			return;
 		}
 		posting = true;
@@ -552,6 +552,10 @@
 
 	async function handleToggleLike() {
 		if (!character) return;
+		if (!isAccountRegistered()) {
+			openAccountSettings(() => void handleToggleLike());
+			return;
+		}
 		await toggleLike(character.id).catch(notifyError);
 	}
 </script>
