@@ -1,10 +1,12 @@
 package ai
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"charshare/core/data"
@@ -67,5 +69,23 @@ func TestCheck(t *testing.T) {
 	err = a.Check(t.Context(), data.ProviderConfig{Provider: data.Ollama, BaseURL: server.URL})
 	if problem, ok := errors.AsType[*CheckError](err); !ok || problem.Problem != Unreachable || network.IsBlocked(err) {
 		t.Errorf("closed: %v", err)
+	}
+}
+
+func TestReplyFromAnotherServer(t *testing.T) {
+	reply := "<html>welcome</html>"
+	fetch := func(context.Context, Request) (*Response, error) {
+		return &Response{Status: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	}
+	ask := func() error {
+		_, _, err := request(t.Context(), fetch, data.ProviderConfig{Provider: data.OpenAICompatible, BaseURL: "http://localhost", Model: "m"}, []Message{{"user", "Hi"}}, func(string) {})
+		return err
+	}
+	if err := ask(); err == nil || ProblemOf(err) != WrongAddress {
+		t.Errorf("got %v", err)
+	}
+	reply = `data: {"choices":[{"delta":{},"finish_reason":"stop"}]}`
+	if err := ask(); err != nil {
+		t.Errorf("an empty reply: %v", err)
 	}
 }

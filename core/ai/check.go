@@ -27,7 +27,7 @@ const (
 	OtherProblem Problem = "other"
 )
 
-// CheckError is what Check found.
+// CheckError is what is wrong with a server.
 type CheckError struct {
 	Problem Problem
 	Err     error // what the server or the system says
@@ -102,9 +102,9 @@ func (a *AI) Check(ctx context.Context, c data.ProviderConfig) error {
 		if _, err := parseLine(line); err != nil {
 			return &CheckError{ProblemOf(err), err}
 		}
-		answered = answered || bytes.Contains(line, []byte(`"choices"`))
+		answered = answered || isReply(line)
 		if readErr == io.EOF && !answered {
-			return &CheckError{WrongAddress, fmt.Errorf("no AI server answers at %s", r.URL)}
+			return notAnAI(r.URL)
 		}
 		if readErr == io.EOF {
 			return nil

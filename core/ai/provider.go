@@ -182,8 +182,10 @@ func request(ctx context.Context, fetch Fetch, c data.ProviderConfig, messages [
 
 	var raw strings.Builder
 	lines := bufio.NewReader(response.Body)
+	answered := false
 	for {
 		line, readErr := lines.ReadBytes('\n')
+		answered = answered || isReply(line)
 		part, err := parseLine(line)
 		if err != nil {
 			return stripThinking(raw.String()), finish, fmt.Errorf("%s request failed: %w", name, err)
@@ -202,6 +204,9 @@ func request(ctx context.Context, fetch Fetch, c data.ProviderConfig, messages [
 			raw.WriteString(delta)
 			onText(stripThinking(raw.String()))
 		}
+		if errors.Is(readErr, io.EOF) && !answered {
+			return "", "", notAnAI(r.URL)
+		}
 		if errors.Is(readErr, io.EOF) {
 			return stripThinking(raw.String()), finish, nil
 		}
@@ -209,6 +214,16 @@ func request(ctx context.Context, fetch Fetch, c data.ProviderConfig, messages [
 			return stripThinking(raw.String()), finish, fmt.Errorf("%s stopped responding: %w", name, readErr)
 		}
 	}
+}
+
+// isReply reports whether a line looks like a part of a reply, which other
+// servers than those for AI don't send.
+func isReply(line []byte) bool {
+	return bytes.Contains(line, []byte(`"choices"`)) || bytes.Contains(line, []byte(`"message"`)) || bytes.Contains(line, []byte("[DONE]"))
+}
+
+func notAnAI(address string) error {
+	return &CheckError{WrongAddress, fmt.Errorf("no AI server answers at %s", address)}
 }
 
 // parseLine reads a line of either an event stream or a list of JSON objects.
