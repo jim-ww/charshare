@@ -23,6 +23,8 @@ func (s shortcut) name(typing bool) string {
 	case s.key == "", typing && s.combo != "" && s.combo != "ctrl+h" && !strings.HasPrefix(s.combo, "ctrl+shift+"):
 		// Many terminals can't tell the others from different keys.
 		return caret(s.combo)
+	case typing && len(s.key) == 1 && s.key != strings.ToLower(s.key):
+		return "Alt+Shift+" + s.key
 	case typing && len(s.key) == 1:
 		return "Alt+" + s.key
 	}
@@ -60,7 +62,7 @@ func (a *App) shortcuts() (page, everywhere []shortcut) {
 		{"2", m("navbar_nav_chats"), func() { a.visit(route{page: "chats"}) }, ""},
 		{"\\", m("tui_key_chat_list"), a.focusChats, "ctrl+\\"},
 		{"n", m("tui_key_new"), func() { a.visit(route{page: "new"}) }, ""},
-		{"s", m("navbar_account_settings"), func() { a.openSettings("") }, "ctrl+a"},
+		{"s", m("navbar_account_settings"), func() { a.openSettings("") }, ""},
 		{"r", m("tui_key_refresh"), a.refresh, ""},
 	}
 	// The page comes first where both use a letter.
@@ -81,7 +83,7 @@ func (a *App) askToQuit() {
 func (a *App) combos() {
 	page, everywhere := a.shortcuts()
 	for _, s := range append(page, everywhere...) {
-		if s.combo != "" && a.Hit(s.combo) {
+		if s.combo != "" && a.Combo(s.combo) {
 			s.do()
 			return
 		}
@@ -188,7 +190,7 @@ func (d *helpDialog) draw() {
 			{"↑ ↓ ← →  h j k l", "tui_help_move"}, {"Tab  Shift+Tab", "tui_help_tab"}, {"Enter  Space", "tui_help_enter"},
 			{"Escape", "tui_help_escape"}, {"Page Up  Page Down", "tui_help_scroll"}, {"Ctrl+D  Ctrl+U", "tui_help_half"}, {"gg  G", "tui_help_ends"},
 			{"Alt+←  Alt+→  H  L", "tui_help_history"}, {"gt", "tui_help_tabs"},
-			{"Alt+Enter", "tui_help_line"}, {"^G", "tui_help_editor"}, {"^Shift+A  ^C  ^X", "tui_help_copy"}, {"^Z  ^Shift+Z", "tui_help_undo"},
+			{"Alt+Enter", "tui_help_line"}, {"^G", "tui_help_editor"}, {"^A  ^C  ^X", "tui_help_copy"}, {"^Z  ^Shift+Z", "tui_help_undo"},
 			{"^S", "tui_help_stop"}, {"^K  ^J", "tui_help_messages"}, {"^P  ^N", "tui_help_sent"}, {"^U  ^D  ^End", "tui_help_scroll_chat"}, {"^`  ^Space", "tui_help_expand"},
 			{"^Shift+E  ^Shift+Y", "tui_help_draft"}, {"^Shift+\\", "tui_help_sidebar"}, {"^C", "tui_help_quit"},
 		} {
@@ -236,6 +238,12 @@ func (a *App) drawHints(r ui.Rect) {
 		return true
 	}
 	typing := a.Typing()
+	name := func(s shortcut) string {
+		if a.Edits(s.combo) {
+			s.combo = ""
+		}
+		return s.name(typing)
+	}
 	if typing {
 		label, escape := m("tui_key_stop_typing"), a.Blur
 		switch mode := a.Mode(); mode {
@@ -255,7 +263,7 @@ func (a *App) drawHints(r ui.Rect) {
 		hint("Alt+?", m("tui_key_help"), a.help)
 	}
 	if len(page) > 0 { // the most important one
-		if s := page[0]; !hint(s.name(typing), s.label, s.do) {
+		if s := page[0]; !hint(name(s), s.label, s.do) {
 			return
 		}
 		page = page[1:]
@@ -267,7 +275,7 @@ func (a *App) drawHints(r ui.Rect) {
 		if typing && s.key == "?" {
 			continue
 		}
-		if !hint(s.name(typing), s.label, s.do) {
+		if !hint(name(s), s.label, s.do) {
 			return
 		}
 	}

@@ -73,22 +73,22 @@ func (p *chatPage) navigate(chat *data.Chat, r ui.Rect) {
 		return
 	}
 	switch {
-	case a.Hit("ctrl+k"):
+	case a.Combo("ctrl+k"):
 		p.choose(chat, -1)
-	case a.Hit("ctrl+j"):
+	case a.Combo("ctrl+j"):
 		p.choose(chat, 1)
-	case a.Hit("ctrl+u"):
+	case a.Combo("ctrl+u"):
 		a.ScrollBy(p.scrollID(), -max(r.H/2, 1))
-	case a.Hit("ctrl+d"):
+	case a.Combo("ctrl+d"):
 		a.ScrollBy(p.scrollID(), max(r.H/2, 1))
-	case a.Hit("ctrl+end"):
+	case a.Combo("ctrl+end"):
 		p.latest()
-	case a.Hit("ctrl+`", "ctrl+ "):
+	case a.Combo("ctrl+`", "ctrl+ "):
 		p.composer.tall = !p.composer.tall
-	case a.Hit("ctrl+shift+e"):
+	case a.Combo("ctrl+shift+e"):
 		a.Replace(composerID, &chat.Draft, "")
 		a.updateChatSoon(chat.ID, "draft", "")
-	case a.Hit("ctrl+shift+y"):
+	case a.Combo("ctrl+shift+y"):
 		a.copyText(chat.Draft)
 	}
 	writing := a.Focused(composerID)

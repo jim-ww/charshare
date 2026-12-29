@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
@@ -52,4 +53,19 @@ func (u *UI) Hit(names ...string) bool {
 		}
 	}
 	return false
+}
+
+// editingKeys are what people expect to work in any text field.
+var editingKeys = []string{"ctrl+a", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+y", "ctrl+z", "ctrl+u", "ctrl+w", "ctrl+home", "ctrl+end"}
+
+// Edits reports whether a key is for the text in the field with the keyboard.
+func (u *UI) Edits(name string) bool {
+	e := u.editors[u.focus]
+	return e != nil && e.filled && !u.Idle() && slices.Contains(editingKeys, name)
+}
+
+// Combo is like Hit, but leaves a text field the keys that edit its text. It's
+// for shortcuts that also work while typing.
+func (u *UI) Combo(names ...string) bool {
+	return u.in.key != nil && !u.Edits(keyName(u.in.key)) && u.Hit(names...)
 }

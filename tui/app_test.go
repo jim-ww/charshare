@@ -694,6 +694,51 @@ func TestFormInSmallTerminal(t *testing.T) {
 	})
 }
 
+// TestFormOrder goes through the form as it's read, with both columns.
+func TestFormOrder(t *testing.T) {
+	prepare(t, network.Offline, nil)
+	f := start(t, nil)
+	f.write("n")
+	f.until(func() bool { return f.Focused("form/name") })
+	var order []string
+	for range 30 {
+		f.send(tcell.KeyTab, 0)
+		f.do(func() { order = append(order, f.Current()) })
+	}
+	last := -1
+	for _, id := range []string{"form/language", "form/tags", "form/section/description", "form/description", "form/section/system_prompt", "form/submit", "form/cancel"} {
+		at := slices.Index(order, id)
+		if id == "form/submit" { // needs no name to be skipped
+			f.do(func() {
+				if f.Reachable(id) {
+					t.Error("can create it without a name")
+				}
+			})
+			continue
+		}
+		if at <= last {
+			t.Errorf("%s is at %d in %v", id, at, order)
+		}
+		last = at
+	}
+
+	// Opening a section shows the whole field.
+	f.term.SetSize(vt.Coord{X: 80, Y: 24})
+	f.until(func() bool { return f.Screen().W == 80 })
+	f.focus("form/section/first_message")
+	f.send(tcell.KeyEnter, 0)
+	f.until(func() bool { return f.Focused("form/first_message") })
+	field := 0
+	for _, row := range strings.Split(f.text(), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(row), "▎") {
+			field++
+		}
+	}
+	if field < 5 {
+		t.Errorf("only %d rows of fields are in view:\n%s", field, f.text())
+	}
+}
+
 func TestChatIsInView(t *testing.T) {
 	var id string
 	prepare(t, network.Offline, func(s *api.Services) {
@@ -1490,7 +1535,19 @@ func TestChatKeys(t *testing.T) {
 	f.send(tcell.KeyRight, 0)
 	on(composerID)
 
-	f.combo("a")
+	f.write("draft")
+	f.combo("a") // selects all
+	f.write("x")
+	f.until(func() bool { return f.chats[f.route().id].Draft == "x" && f.menu == nil })
+	f.combo("y") // nothing to redo, but not for the message either
+	f.do(func() {
+		if len(f.notices) > 0 {
+			t.Errorf("got %q", f.notices[0].text)
+		}
+	})
+	f.send(tcell.KeyBackspace, 0)
+	f.see("Alt+Shift+D " + m("tui_key_delete"))
+	f.do(func() { f.Handle(tcell.NewEventKey(tcell.KeyRune, "s", tcell.ModAlt), f.App.draw) })
 	f.see(m("settings_tab_personas"))
 	f.send(tcell.KeyEscape, 0)
 	f.combo("/")
