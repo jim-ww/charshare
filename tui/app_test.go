@@ -978,7 +978,9 @@ func TestChatKeys(t *testing.T) {
 
 func TestChatSettings(t *testing.T) {
 	var id string
+	server := newFakeAI(t)
 	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
 		chat, err := s.Data.CreateChat(addCharacter(t, s, "Aria").ID, "Aria", "")
 		if err != nil {
 			t.Fatal(err)
@@ -989,6 +991,21 @@ func TestChatSettings(t *testing.T) {
 	f.visit(route{page: "chats", id: id})
 	f.see("I'm Aria.")
 	f.tap("chat/options")
+	f.press("chat/persona")
+	f.fill("persona/name", "Wren")
+	f.fill("persona/description", "Keeps a lighthouse.")
+	f.press("persona/create")
+	f.see("Hi Wren, I'm Aria.")
+	f.tap("chat/reply")
+	f.see("Answer 1.")
+	if !strings.Contains(server.prompts[0], "Keeps a lighthouse.") {
+		t.Errorf("the AI doesn't know the persona: %s", server.prompts[0])
+	}
+	f.do(func() {
+		if f.selectedPersona(f.chats[id].CharacterID).ID == string(f.chats[id].PersonaID) {
+			t.Error("changed who the user plays as in other chats")
+		}
+	})
 	f.press("chat/settings/ai")
 	f.see(m("ai_tab_provider_label"))
 	f.send(tcell.KeyEscape, 0)

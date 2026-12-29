@@ -186,8 +186,8 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 		switch {
 		case !user:
 			a.visit(route{page: "character", id: in.character.ID})
-		case !in.readonly && a.registered():
-			a.showProfile(a.pubkey())
+		case !in.readonly:
+			a.chooseChatPersona(chat.ID)
 		}
 	}
 

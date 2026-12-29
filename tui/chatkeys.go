@@ -281,7 +281,8 @@ func (p *chatPage) otherShortcuts() []shortcut {
 	if free {
 		out = append(out, shortcut{"w", m("chat_composer_generate_for_me"), a.press("chat/draft"), "ctrl+l"})
 	}
-	out = append(out, shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},
+	out = append(out, shortcut{"p", m("tui_key_persona"), func() { a.chooseChatPersona(chat.ID) }, ""},
+		shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},
 		shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""},
 		shortcut{"v", m("chat_sidebar_view_character"), func() { a.visit(route{page: "character", id: chat.CharacterID}) }, ""})
 	if failure == nil {

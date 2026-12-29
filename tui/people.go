@@ -9,17 +9,35 @@ import (
 	"charshare/tui/ui"
 )
 
-// personaDialog lets the user choose who they play as with a character.
+// personaDialog lets the user choose who they play as.
 type personaDialog struct {
 	app               *App
-	characterID       string
+	selected          func() *data.Persona
+	pick              func(id string)
 	search            string
 	name, description string
 }
 
+// choosePersona is for new chats with a character.
 func (a *App) choosePersona(characterID string) {
 	a.Forget("persona/")
-	a.dialogs = append(a.dialogs, &personaDialog{app: a, characterID: characterID})
+	a.dialogs = append(a.dialogs, &personaDialog{
+		app: a, selected: func() *data.Persona { return a.selectedPersona(characterID) },
+		pick: func(id string) { a.selectPersona(characterID, id) },
+	})
+}
+
+func (a *App) chooseChatPersona(chatID string) {
+	a.Forget("persona/")
+	a.dialogs = append(a.dialogs, &personaDialog{
+		app: a, selected: func() *data.Persona {
+			if chat := a.chats[chatID]; chat != nil {
+				return a.persona(string(chat.PersonaID))
+			}
+			return nil
+		},
+		pick: func(id string) { a.updateChat(chatID, map[string]any{"persona_id": data.Ref(id)}) },
+	})
 }
 
 func (d *personaDialog) draw() {
@@ -33,7 +51,7 @@ func (d *personaDialog) draw() {
 		c.Gap(2)
 		a.Edit("persona/search", c.Row(1), &d.search, ui.Field{Placeholder: m("persona_selector_search_placeholder")})
 		c.Gap(1)
-		selected, found := a.selectedPersona(d.characterID), false
+		selected, found := d.selected(), false
 		for _, p := range a.personas {
 			name := a.personaName(p)
 			if !strings.Contains(strings.ToLower(name), strings.ToLower(strings.TrimSpace(d.search))) {
@@ -45,7 +63,7 @@ func (d *personaDialog) draw() {
 				look = ui.Primary
 			}
 			if a.Button("persona/pick/"+p.ID, c.Row(1), name, look) {
-				a.selectPersona(d.characterID, p.ID)
+				d.pick(p.ID)
 				a.close(d)
 			}
 		}
@@ -74,7 +92,7 @@ func (d *personaDialog) draw() {
 					a.notifyError(err)
 					return
 				}
-				a.selectPersona(d.characterID, created.ID)
+				d.pick(created.ID)
 				a.close(d)
 			})
 		}

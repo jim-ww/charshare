@@ -305,6 +305,8 @@
 	"chat_settings_background_delete": "Delete background",
 	"chat_settings_background_placeholder": "https://…",
 	"chat_settings_background_add": "Add",
+	"tui_chat_persona_label": "You play as",
+	"tui_key_persona": "Change who you play as",
 	"tui_chat_ai_label": "AI that writes the replies",
 	"tui_chat_ai_model": "Model: {model}",
 	"tui_background_invalid": "That isn't the web address of an image. It starts with https:// or http://.",
