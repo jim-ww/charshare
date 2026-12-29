@@ -85,8 +85,19 @@ func toggle[T comparable](list []T, entry T) []T {
 	return append(slices.Clone(list), entry)
 }
 
-func (a *App) toggleHidden(id string) {
-	a.set("hiddenCharacterIds", toggle(a.preferences.HiddenCharacterIDs, id))
+func (a *App) toggleHidden(c *data.Character) {
+	a.set("hiddenCharacterIds", toggle(a.preferences.HiddenCharacterIDs, c.ID))
+	isHidden := func() bool { return slices.Contains(a.preferences.HiddenCharacterIDs, c.ID) }
+	if name := ui.OneLine(c.Name); isHidden() {
+		n := a.notify(m("tui_hidden", "name", name), noticeSuccess, noticeTime)
+		n.label, n.do = m("tui_undo"), func() {
+			if isHidden() {
+				a.toggleHidden(c)
+			}
+		}
+	} else {
+		a.notify(m("tui_unhidden", "name", name), noticeSuccess, noticeTime)
+	}
 }
 
 func (a *App) isBlocked(author string) bool {

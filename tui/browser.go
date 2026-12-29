@@ -583,7 +583,7 @@ func (b *browser) actions(c *data.Character) (save, others []cardAction) {
 		}
 		save = append(save, action)
 	}
-	hide := cardAction{id + "/hide", m("tui_key_hide"), func() { a.toggleHidden(c.ID) }}
+	hide := cardAction{id + "/hide", m("tui_key_hide"), func() { a.toggleHidden(c) }}
 	if b.hidden(c) {
 		hide.label = m("char_detail_comment_unhide")
 	}

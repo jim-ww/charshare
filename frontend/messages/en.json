@@ -915,6 +915,8 @@
 	"tui_key_block": "Block author",
 	"tui_blocked_author": "Blocked {name}. You won't see their characters and comments anymore. You can undo this later in Settings > Content.",
 	"tui_unblocked_author": "Unblocked {name}.",
+	"tui_hidden": "{name} is hidden from the list. \"Show hidden\" above it brings it back.",
+	"tui_unhidden": "{name} is in the list again.",
 	"tui_author_is_blocked": "You have blocked {name}, so their characters and comments aren't shown.",
 	"tui_profile_characters": "Their characters",
 	"tui_copy_link": "Copy link",

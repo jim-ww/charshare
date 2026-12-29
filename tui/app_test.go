@@ -595,6 +595,13 @@ func TestBlock(t *testing.T) {
 	f.press("notice/0/do")
 	shown("Aria", "Mine")
 
+	f.do(func() { f.browser.selected = f.browser.results()[0].ID })
+	f.write("x")
+	f.see(m("tui_undo"))
+	f.until(func() bool { return len(f.browser.results()) == 1 })
+	f.do(func() { f.notices[len(f.notices)-1].do() })
+	shown("Aria", "Mine")
+
 	f.do(func() { f.set("blockedTags", []string{}); f.showProfile(author) })
 	f.see("@bob")
 	f.press("profile/block")
