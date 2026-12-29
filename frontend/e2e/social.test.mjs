@@ -62,7 +62,7 @@ inEachBrowser((t) => {
 		const name = `jo${nextKey++}`;
 		await t.page.getByLabel('Username').fill(name);
 		await t.page.getByRole('button', { name: 'Create account' }).click();
-		await t.page.getByText('Synced', { exact: true }).waitFor();
+		await t.page.getByText('Your profile is up to date').waitFor();
 		const claim = await published({ kinds: [31334], '#d': [name] });
 		const own = { kinds: [0], authors: [claim.pubkey] };
 		assert.equal(JSON.parse((await published(own)).content).name, name);
