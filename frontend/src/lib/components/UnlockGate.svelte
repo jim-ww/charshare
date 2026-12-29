@@ -11,11 +11,12 @@
 	let { onunlock }: Props = $props();
 
 	let passphrase = $state('');
-	let remember = $state(true);
+	let remember = $state(false);
 	let canRemember = $state(false);
 	$effect(() => {
 		if (isWailsDesktop()) secretServiceEnabled().then((enabled) => (canRemember = enabled), () => {});
 	});
+	let inputEl: HTMLInputElement | undefined;
 	let error = $state('');
 	let unlocking = $state(false);
 
@@ -32,7 +33,10 @@
 			}
 			onunlock();
 		} catch (err) {
-			error = err instanceof CoreUnavailableError ? err.message : m.unlock_gate_wrong_passphrase();
+			const unavailable = err instanceof CoreUnavailableError;
+			error = unavailable ? err.message : m.unlock_gate_wrong_passphrase();
+			if (!unavailable) passphrase = '';
+			inputEl?.focus();
 		} finally {
 			unlocking = false;
 		}
@@ -44,6 +48,7 @@
 		<h2 class="text-lg font-semibold">{m.unlock_gate_title()}</h2>
 		<p class="mt-1 text-sm opacity-70">{m.unlock_gate_body()}</p>
 		<input
+			bind:this={inputEl}
 			type="password"
 			class="input input-bordered mt-4 w-full"
 			bind:value={passphrase}
@@ -62,5 +67,6 @@
 		<button class="btn btn-primary mt-4" type="submit" disabled={!passphrase || unlocking}>
 			{m.unlock_gate_unlock()}
 		</button>
+		<p class="mt-3 text-sm opacity-70">{m.unlock_gate_forgotten()}</p>
 	</form>
 </div>

@@ -47,6 +47,7 @@ inEachBrowser((t) => {
 		await t.page.getByPlaceholder('Passphrase').fill('wrong');
 		await button('Unlock').click();
 		await seen('Incorrect passphrase.');
+		assert.equal(await t.page.getByPlaceholder('Passphrase').inputValue(), '');
 		assert.equal(await t.page.getByText('Secret chat').count(), 0);
 		await t.page.getByPlaceholder('Passphrase').fill(PASSPHRASE);
 		await button('Unlock').click();
@@ -59,7 +60,13 @@ inEachBrowser((t) => {
 		await seen('My chat');
 		await openSettings('Data');
 		await button('Encrypt local data').click();
-		await t.page.locator('dialog[open] input[type=password]').first().fill(PASSPHRASE);
+		await t.page.locator('dialog[open]').getByPlaceholder('Enter a new passphrase').fill(PASSPHRASE);
+		const repeated = t.page.locator('dialog[open]').getByPlaceholder('Enter the new passphrase again');
+		await repeated.fill('typo');
+		await t.page.locator('dialog[open] form button[type=submit]:enabled').click();
+		await seen('The new passphrases are not the same.');
+		assert.equal((await stored())['charshare:encryption-meta'], undefined);
+		await repeated.fill(PASSPHRASE);
 		await t.page.locator('dialog[open] form button[type=submit]:enabled').click();
 		await seen('Local data is now encrypted.');
 		const encrypted = await stored();

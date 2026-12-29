@@ -11,9 +11,8 @@
 	 *  Wails, hiding after the first step). One dialog with all the fields
 	 *  needed for a given operation avoids reopening the dialog at all.
 	 *
-	 *  No separate "confirm passphrase" field — a reveal ("eye") toggle per
-	 *  field catches the same typos a retyped-confirmation would, with one
-	 *  less field to fill in. */
+	 *  The new passphrase is asked for twice, as a typo would make all data
+	 *  unreadable for good. */
 	interface Props {
 		open: boolean;
 		title: string;
@@ -27,6 +26,8 @@
 	let dialogEl: HTMLDialogElement | undefined;
 	let current = $state('');
 	let next = $state('');
+	let repeated = $state('');
+	let mismatch = $state(false);
 	let showCurrent = $state(false);
 	let showNext = $state(false);
 	let currentInputEl: HTMLInputElement | undefined;
@@ -37,6 +38,8 @@
 			untrack(() => {
 				current = '';
 				next = '';
+				repeated = '';
+				mismatch = false;
 				showCurrent = false;
 				showNext = false;
 			});
@@ -80,6 +83,8 @@
 		event.preventDefault();
 		if (requireCurrent && !current.trim()) return;
 		if (!next.trim()) return;
+		mismatch = next !== repeated;
+		if (mismatch) return;
 		suppressNextClose = true;
 		onconfirm(requireCurrent ? { current, next } : { next });
 	}
@@ -92,7 +97,7 @@
 		oncancel();
 	}
 
-	const canSubmit = $derived((!requireCurrent || current.trim() !== '') && next.trim() !== '');
+	const canSubmit = $derived((!requireCurrent || current.trim() !== '') && next.trim() !== '' && repeated !== '');
 </script>
 
 {#snippet eyeIcon(shown: boolean)}
@@ -152,6 +157,18 @@
 					{@render eyeIcon(showNext)}
 				</button>
 			</label>
+			<input
+				type={showNext ? 'text' : 'password'}
+				class="input input-bordered w-full"
+				bind:value={repeated}
+				oninput={() => (mismatch = false)}
+				placeholder={m.passphrase_repeat()}
+				onkeydown={(e) => e.key === 'Escape' && oncancel()}
+			/>
+			{#if mismatch}
+				<p class="text-error text-sm">{m.passphrase_mismatch()}</p>
+			{/if}
+			<p class="text-sm opacity-70">{m.passphrase_forgotten()}</p>
 			<div class="modal-action">
 				<button class="btn btn-sm" type="button" onclick={oncancel}>{m.prompt_dialog_cancel()}</button>
 				<button class="btn btn-sm btn-primary" type="submit" disabled={!canSubmit}>

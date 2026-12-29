@@ -78,8 +78,13 @@
 	"user_profile_block": "ブロック",
 	"user_profile_unblock": "ブロック解除",
 	"user_profile_blocked": "この人をブロックしているため、キャラクターは表示されません。",
+	"passphrase_repeat": "新しいパスフレーズをもう一度入力",
+	"passphrase_mismatch": "新しいパスフレーズが一致しません。目のアイコンで確認できます。",
+	"passphrase_forgotten": "忘れたパスフレーズは、誰にも復元やリセットができません。パスフレーズがないと、ここにあるデータはすべて失われます。",
 	"content_tab_blocked_tags_hint": "これらのタグが付いたキャラクターは、自分のものを除いて表示されません。",
 	"content_tab_blocked_authors_label": "ブロックした作者",
 	"content_tab_blocked_authors_hint": "これらの人のキャラクターは表示されません。自分だけの設定で、相手には通知されません。ブロックするには、相手のプロフィールを開くか、キャラクターのカードにあるボタンを使ってください。",
-	"content_tab_no_blocked_authors": "誰もブロックしていません。"
+	"content_tab_no_blocked_authors": "誰もブロックしていません。",
+	"unlock_gate_wrong_passphrase": "パスフレーズが正しくありません。もう一度入力してください。",
+	"unlock_gate_forgotten": "忘れたパスフレーズは、誰にも復元やリセットができません。"
 }
