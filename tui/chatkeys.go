@@ -213,6 +213,18 @@ func (a *App) anotherChat(chat *data.Chat) func() {
 }
 
 func (p *chatPage) shortcuts() []shortcut {
+	a, out := p.app, p.otherShortcuts()
+	if a.chats[p.id] == nil || a.generating[p.id] == nil {
+		return out
+	}
+	stop := shortcut{"s", m("tui_key_stop"), func() { a.stopGenerating(p.id) }, "ctrl+s"}
+	if a.Focused(editID) {
+		stop.combo = "" // it saves
+	}
+	return append([]shortcut{stop}, out...)
+}
+
+func (p *chatPage) otherShortcuts() []shortcut {
 	a := p.app
 	if chat, row := p.listed(); chat != nil {
 		out := []shortcut{
@@ -266,8 +278,10 @@ func (p *chatPage) shortcuts() []shortcut {
 	if free && !unanswered(chat) {
 		out = append(out, shortcut{"a", m("tui_key_another"), a.press("chat/reply"), ""})
 	}
-	out = append(out, shortcut{"w", m("chat_composer_generate_for_me"), a.press("chat/draft"), "ctrl+l"},
-		shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},
+	if free {
+		out = append(out, shortcut{"w", m("chat_composer_generate_for_me"), a.press("chat/draft"), "ctrl+l"})
+	}
+	out = append(out, shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},
 		shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""},
 		shortcut{"v", m("chat_sidebar_view_character"), func() { a.visit(route{page: "character", id: chat.CharacterID}) }, ""})
 	if failure == nil {

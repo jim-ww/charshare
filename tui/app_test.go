@@ -244,6 +244,51 @@ func TestAIProblems(t *testing.T) {
 	f.see("Answer")
 }
 
+func TestStopReply(t *testing.T) {
+	var id string
+	server := newFakeAI(t)
+	server.hold = make(chan struct{})
+	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
+		chat, err := s.Data.CreateChat(addCharacter(t, s, "Aria").ID, "Aria", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = chat.ID
+	})
+	f := start(t, nil)
+	f.visit(route{page: "chats", id: id})
+	f.see("I'm Aria.")
+	stopped := func(stop func()) {
+		t.Helper()
+		f.see(m("tui_key_stop"))
+		stop()
+		f.until(func() bool { return f.generating[id] == nil })
+		f.unsee(m("tui_key_stop"))
+	}
+	f.enter(composerID, "Hello")
+	stopped(func() { f.write("More"); f.combo("s") })
+	f.do(func() {
+		if draft := f.chats[id].Draft; draft != "More" {
+			t.Errorf("the draft is %q", draft)
+		}
+	})
+	f.tap("chat/reply")
+	stopped(func() { f.do(f.Blur); f.write("s") })
+	f.tap("chat/reply")
+	stopped(func() { f.do(f.focusChats); f.write("s") })
+	f.focus(composerID)
+	f.combo("e")
+	f.until(func() bool { return f.Focused(editID) })
+	f.tap("chat/reply")
+	stopped(func() { f.do(func() { f.Handle(tcell.NewEventKey(tcell.KeyRune, "s", tcell.ModAlt), f.App.draw) }) })
+	f.do(func() {
+		if !f.Focused(editID) {
+			t.Error("stopped editing")
+		}
+	})
+}
+
 func TestQuitWhileAnswering(t *testing.T) {
 	var id string
 	server := newFakeAI(t)

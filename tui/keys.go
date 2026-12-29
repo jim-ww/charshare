@@ -185,7 +185,7 @@ func (d *helpDialog) draw() {
 			{"Escape", "tui_help_escape"}, {"Page Up  Page Down", "tui_help_scroll"}, {"Ctrl+D  Ctrl+U", "tui_help_half"}, {"gg  G", "tui_help_ends"},
 			{"Alt+←  Alt+→  H  L", "tui_help_history"}, {"gt", "tui_help_tabs"},
 			{"Alt+Enter", "tui_help_line"}, {"^G", "tui_help_editor"}, {"^Shift+A  ^C  ^X", "tui_help_copy"}, {"^Z  ^Shift+Z", "tui_help_undo"},
-			{"^K  ^J", "tui_help_messages"}, {"^P  ^N", "tui_help_sent"}, {"^U  ^D  ^End", "tui_help_scroll_chat"}, {"^`  ^Space", "tui_help_expand"},
+			{"^S", "tui_help_stop"}, {"^K  ^J", "tui_help_messages"}, {"^P  ^N", "tui_help_sent"}, {"^U  ^D  ^End", "tui_help_scroll_chat"}, {"^`  ^Space", "tui_help_expand"},
 			{"^Shift+E  ^Shift+Y", "tui_help_draft"}, {"^Shift+\\", "tui_help_sidebar"}, {"^C", "tui_help_quit"},
 		} {
 			a.Print(c.X+2, c.Y, line.keys, ui.Style{Color: a.Theme.BaseContent, Bold: true})
@@ -248,6 +248,12 @@ func (a *App) drawHints(r ui.Rect) {
 			}
 		}
 		hint("Esc", label, escape)
+	}
+	if len(page) > 0 { // the most important one
+		if s := page[0]; !hint(s.name(typing), s.label, s.do) {
+			return
+		}
+		page = page[1:]
 	}
 	if !hint("Tab", m("tui_key_next_area"), a.NextGroup) {
 		return
