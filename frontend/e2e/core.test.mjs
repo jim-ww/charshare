@@ -147,7 +147,7 @@ inEachBrowser((t) => {
 		await t.page.getByRole('button', { name: 'Settings' }).click();
 		await t.page.locator('dialog[open]').getByText('Account', { exact: true }).first().click();
 		await t.page.getByRole('button', { name: 'Log in' }).click();
-		await t.page.getByLabel('Private key').fill(` ${NSEC}\n`);
+		await t.page.getByLabel('Secret key').fill(` ${NSEC}\n`);
 		await t.page.getByRole('button', { name: 'Log in' }).click();
 		const [download] = await Promise.all([
 			t.page.waitForEvent('download', { timeout: 40_000 }),
