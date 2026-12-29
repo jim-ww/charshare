@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"strings"
 
 	"charshare/core/ai"
 	"charshare/core/data"
@@ -29,6 +30,7 @@ type chatPage struct {
 	manual   bool      // the user wants to
 	settings bool
 	newURL   string // of a background
+	badURL   bool
 	messageList
 }
 
@@ -490,7 +492,11 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 			use(url)
 		}
 		a.Explain(id, m("chat_settings_background_use")+": "+url)
-		a.Image(ui.Rect{X: r.X + 1, Y: r.Y, W: r.W - 5, H: r.H}, a.pictures.get(url).Picture, true, a.Theme.Base300)
+		if picture := a.pictures.get(url); picture.err != nil {
+			a.Print(r.X+2, r.Y, ui.Truncate("⚠ "+url, r.W-7), ui.Style{Color: a.Theme.Faint()})
+		} else {
+			a.Image(ui.Rect{X: r.X + 1, Y: r.Y, W: r.W - 5, H: r.H}, picture.Picture, true, a.Theme.Base300)
+		}
 		if a.Button(id+"/delete", ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}, "✕", ui.Danger) {
 			a.changeChat(func() (*data.Chat, error) { return a.Data.RemoveBackground(chat.ID, url) })
 		}
@@ -499,11 +505,18 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 	c.Gap(1)
 	r := c.Row(1)
 	add := ui.ButtonWidth(m("chat_settings_background_add"))
-	_, entered := a.Edit("chat/background/url", ui.Rect{X: r.X, Y: r.Y, W: r.W - add - 1, H: 1}, &p.newURL, ui.Field{Placeholder: m("chat_settings_background_placeholder"), Submit: true})
-	if (a.Button("chat/background/add", ui.Rect{X: r.X + r.W - add, Y: r.Y, W: add, H: 1}, m("chat_settings_background_add"), ui.Plain) || entered) && p.newURL != "" {
-		url := p.newURL
-		p.newURL = ""
-		a.changeChat(func() (*data.Chat, error) { return a.Data.AddBackground(chat.ID, url) })
+	changed, entered := a.Edit("chat/background/url", ui.Rect{X: r.X, Y: r.Y, W: r.W - add - 1, H: 1}, &p.newURL, ui.Field{Placeholder: m("chat_settings_background_placeholder"), Submit: true})
+	p.badURL = p.badURL && !changed
+	if (a.Button("chat/background/add", ui.Rect{X: r.X + r.W - add, Y: r.Y, W: add, H: 1}, m("chat_settings_background_add"), ui.Plain) || entered) && strings.TrimSpace(p.newURL) != "" {
+		if address := strings.TrimSpace(p.newURL); isImageAddress(address) {
+			p.newURL = ""
+			a.changeChat(func() (*data.Chat, error) { return a.Data.AddBackground(chat.ID, address) })
+		} else {
+			p.badURL = true
+		}
+	}
+	if p.badURL {
+		c.Error(m("tui_background_invalid"))
 	}
 }
 

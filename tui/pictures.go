@@ -173,6 +173,15 @@ func loadBytes(ctx context.Context, client *http.Client, address string) ([]byte
 	return content, err
 }
 
+// isImageAddress reports whether a text can be the address of an image.
+func isImageAddress(text string) bool {
+	if strings.HasPrefix(text, "data:image/") {
+		return strings.Contains(text, ",")
+	}
+	address, err := url.Parse(text)
+	return err == nil && (address.Scheme == "http" || address.Scheme == "https") && address.Hostname() != "" && !strings.ContainsAny(text, " \n\t")
+}
+
 func firstImage(media []data.Media) string {
 	for _, m := range media {
 		if m.Type != "video" {

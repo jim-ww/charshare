@@ -305,6 +305,7 @@
 	"chat_settings_background_delete": "Delete background",
 	"chat_settings_background_placeholder": "https://…",
 	"chat_settings_background_add": "Add",
+	"tui_background_invalid": "That isn't the web address of an image. It starts with https:// or http://.",
 	"chat_settings_tts_toggle_label": "Read aloud for this chat",
 	"chat_settings_tts_provider_label": "Provider",
 	"chat_settings_tts_provider_local": "Local (Supertonic)",

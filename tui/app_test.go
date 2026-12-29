@@ -875,3 +875,31 @@ func TestChatKeys(t *testing.T) {
 	f.combo("c")
 	<-f.ended
 }
+
+func TestChatSettings(t *testing.T) {
+	var id string
+	prepare(t, network.Offline, func(s *api.Services) {
+		chat, err := s.Data.CreateChat(addCharacter(t, s, "Aria").ID, "Aria", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = chat.ID
+	})
+	f := start(t, nil)
+	f.visit(route{page: "chats", id: id})
+	f.see("I'm Aria.")
+	f.tap("chat/options")
+	for _, wrong := range []string{"beach", "://example.com/a.png", "ftp://example.com/a.png", "https://", "https://a b/c.png"} {
+		f.enter("chat/background/url", wrong)
+		f.see("That isn't the web")
+		f.do(func() {
+			if got := f.page.(*chatPage).newURL; got != wrong {
+				t.Errorf("%q became %q", wrong, got)
+			}
+		})
+		f.fill("chat/background/url", "x")
+		f.unsee("That isn't the web")
+	}
+	f.enter("chat/background/url", "https://example.com/a.png")
+	f.until(func() bool { return len(f.chats[id].Backgrounds) == 1 && f.page.(*chatPage).newURL == "" })
+}
