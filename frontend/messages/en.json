@@ -789,6 +789,8 @@
 	"tui_key_write": "Write",
 	"tui_key_regenerate": "Regenerate",
 	"tui_key_continue": "Continue",
+	"tui_key_reply": "Get a reply",
+	"tui_key_another": "Another message",
 	"tui_key_options": "Chat settings",
 	"tui_key_previous_chat": "Previous chat",
 	"tui_key_next_chat": "Next chat",

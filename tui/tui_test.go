@@ -305,6 +305,7 @@ type fakeAI struct {
 	mu      sync.Mutex
 	prompts []string
 	hold    chan struct{} // if set, answers stop halfway until it's closed
+	failure int           // if set, the status of all answers
 }
 
 func newFakeAI(t *testing.T) *fakeAI {
@@ -322,8 +323,12 @@ func newFakeAI(t *testing.T) *fakeAI {
 			all += message.Content + "\n"
 		}
 		f.prompts = append(f.prompts, all)
-		n, hold := len(f.prompts), f.hold
+		n, hold, failure := len(f.prompts), f.hold, f.failure
 		f.mu.Unlock()
+		if failure != 0 {
+			http.Error(w, "broken", failure)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		for i, part := range []string{"Answer ", fmt.Sprint(n, ".")} {
 			if i == 1 && hold != nil {
@@ -340,6 +345,12 @@ func newFakeAI(t *testing.T) *fakeAI {
 	}))
 	t.Cleanup(f.Close)
 	return f
+}
+
+func (f *fakeAI) fail(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failure = status
 }
 
 func (f *fakeAI) use(t *testing.T, s *api.Services) {

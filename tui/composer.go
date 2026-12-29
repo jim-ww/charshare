@@ -90,6 +90,21 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 		send = "■ " + m("chat_composer_stop")
 	}
 	sendX := x + width - ui.ButtonWidth(send)
+	icon, label, replyLook := "+", m("tui_key_another"), ui.Plain
+	if unanswered(chat) {
+		icon, label, replyLook = "↻", m("tui_key_reply"), ui.Primary
+	}
+	if g != nil {
+		replyLook = ui.Disabled
+	}
+	left, reply := x+ui.ButtonWidth(draft)+1, icon+" "+label
+	if left+ui.ButtonWidth(reply) >= sendX {
+		reply = icon
+	}
+	if a.Button("chat/reply", ui.Rect{X: left, Y: bar, W: ui.ButtonWidth(reply), H: 1}, reply, replyLook) {
+		c.next(a, chat, character)
+	}
+	left += ui.ButtonWidth(reply) + 1
 	if a.Button("chat/send", ui.Rect{X: sendX, Y: bar, W: ui.ButtonWidth(send), H: 1}, send, ui.Primary) || submitted {
 		if g != nil {
 			g.cancel()
@@ -104,7 +119,9 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 		if used > size {
 			color = t.Warning
 		}
-		a.Print(sendX-ui.Width(text)-2, bar, text, ui.Style{Color: color})
+		if at := sendX - ui.Width(text) - 2; at > left {
+			a.Print(at, bar, text, ui.Style{Color: color})
+		}
 	}
 	for i, line := range failure {
 		a.PrintLine(x, bar+1+i, line)
@@ -148,22 +165,43 @@ func (c *composer) browseHistory(a *App, chat *data.Chat) {
 
 func (c *composer) send(a *App, chat *data.Chat, character *data.Character) {
 	id, backup, text := chat.ID, chat.Draft, strings.TrimSpace(chat.Draft)
-	if text != "" {
-		c.set(a, chat, "")
+	if text == "" {
+		c.next(a, chat, character)
+		return
 	}
+	c.set(a, chat, "")
 	c.history = 0
 	a.ScrollToEnd("chat/messages/" + id)
+	added := false
 	a.generate(id, func(ctx context.Context, emit func(ai.Event)) error {
-		if text == "" {
-			return a.AI.Continue(ctx, id, prompt(character), emit)
+		if _, _, err := a.Data.AddMessage(id, data.RoleUser, text); err != nil {
+			return err
 		}
-		return a.AI.Send(ctx, id, prompt(character), text, emit)
+		added = true
+		return a.AI.Continue(ctx, id, prompt(character), emit)
 	}, func(err error) {
-		// It comes back, unless the user has started another message.
-		if chat := a.chats[id]; err != nil && chat != nil && chat.Draft == "" {
+		// It comes back if it isn't in the chat, unless the user has started
+		// another message.
+		if chat := a.chats[id]; err != nil && !added && chat != nil && chat.Draft == "" {
 			c.set(a, chat, backup)
 		}
 	})
+}
+
+// unanswered reports whether the last message is the user's.
+func unanswered(chat *data.Chat) bool {
+	path := chat.ActivePath()
+	return len(path) > 0 && path[len(path)-1].Role == data.RoleUser
+}
+
+// next has the character write, after the user's message or another one of
+// their own.
+func (c *composer) next(a *App, chat *data.Chat, character *data.Character) {
+	id := chat.ID
+	a.ScrollToEnd("chat/messages/" + id)
+	a.generate(id, func(ctx context.Context, emit func(ai.Event)) error {
+		return a.AI.Continue(ctx, id, prompt(character), emit)
+	}, nil)
 }
 
 // generate writes the user's next message for them.

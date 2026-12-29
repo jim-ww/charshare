@@ -241,10 +241,14 @@ func (p *chatPage) shortcuts() []shortcut {
 	if !a.Focused(composerID) {
 		out = append(out, shortcut{"i", m("tui_key_write"), func() { a.Focus(composerID) }, ""})
 	}
+	free := a.generating[chat.ID] == nil
 	if message := p.message(chat.ActivePath()); message != nil {
+		if message.Role == data.RoleUser && unanswered(chat) && free {
+			out = append(out, shortcut{"R", m("tui_key_reply"), a.press("chat/reply"), "ctrl+r"})
+		}
 		id := "chat/message/" + message.ID
 		out = append(out, shortcut{"e", m("tui_key_edit"), a.press(id + "/edit"), "ctrl+e"})
-		if message.Role == data.RoleCharacter {
+		if message.Role == data.RoleCharacter && free {
 			out = append(out, shortcut{"R", m("tui_key_regenerate"), a.press(id + "/again"), "ctrl+r"},
 				shortcut{"c", m("tui_key_continue"), a.press(id + "/continue"), "ctrl+t"})
 		}
@@ -255,6 +259,9 @@ func (p *chatPage) shortcuts() []shortcut {
 			shortcut{"D", m("tui_key_delete"), func() {
 				a.ask(m("chat_bubble_delete_message"), ui.Truncate(ui.OneLine(message.Content), 200), m("chat_sidebar_delete"), true, a.press(id+"/delete"))
 			}, "ctrl+shift+d"})
+	}
+	if free && !unanswered(chat) {
+		out = append(out, shortcut{"a", m("tui_key_another"), a.press("chat/reply"), ""})
 	}
 	out = append(out, shortcut{"w", m("chat_composer_generate_for_me"), a.press("chat/draft"), "ctrl+l"},
 		shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},

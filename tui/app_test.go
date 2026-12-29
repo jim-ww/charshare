@@ -141,6 +141,52 @@ func TestChat(t *testing.T) {
 	f.see("Unfinished")
 }
 
+func TestFailedReply(t *testing.T) {
+	var id string
+	server := newFakeAI(t)
+	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
+		own := addCharacter(t, s, "Aria")
+		chat, err := s.Data.CreateChat(own.ID, "Aria", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = chat.ID
+	})
+	const greeting = "Hi {{user}}, I'm Aria."
+	f := start(t, nil)
+	f.visit(route{page: "chats", id: id})
+	f.see("I'm Aria.")
+	server.fail(http.StatusInternalServerError)
+	f.enter(composerID, "Hello")
+	f.see("broken")
+	f.expect(greeting + "|Hello")
+	f.do(func() {
+		if draft := f.chats[id].Draft; draft != "" {
+			t.Errorf("%q is also still being written", draft)
+		}
+	})
+	server.fail(0)
+	f.combo("r")
+	f.expect(greeting + "|Hello|Answer 2.")
+	f.unsee("broken")
+
+	// The old reply stays when another one fails.
+	server.fail(http.StatusInternalServerError)
+	f.combo("r")
+	f.see("broken")
+	f.expect(greeting + "|Hello|Answer 2.")
+	server.fail(0)
+	f.tap("chat/reply")
+	f.expect(greeting + "|Hello|Answer 2.|Answer 4.")
+
+	// Text that can't be stored isn't lost.
+	f.do(func() { f.save(func() error { return f.Data.DeleteChat(id) }, nil) })
+	f.enter(composerID, "Bye")
+	f.see(data.ErrChatNotFound.Error())
+	f.until(func() bool { return f.chats[id].Draft == "Bye" })
+}
+
 func TestQuitWhileAnswering(t *testing.T) {
 	var id string
 	server := newFakeAI(t)
