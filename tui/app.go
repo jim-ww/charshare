@@ -69,7 +69,7 @@ type App struct {
 	unsavedTimer  *time.Timer
 	streaming     map[string]string // the text so far of messages being written
 	generating    map[string]*generation
-	chatErrors    map[string]string
+	chatErrors    map[string]*aiProblem
 	expandedChats map[string]bool // characters with all their chats shown
 	bubbles       map[bubbleKey]*bubble
 
@@ -136,7 +136,7 @@ func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 		UI: ui.New(screen), platform: platform, policy: platform.Network, keychain: keychain,
 		preferences: data.DefaultPreferences(), history: []route{{}},
 		chats: map[string]*data.Chat{}, unsaved: map[string]map[string]any{}, streaming: map[string]string{},
-		generating: map[string]*generation{}, chatErrors: map[string]string{}, expandedChats: map[string]bool{}, bubbles: map[bubbleKey]*bubble{},
+		generating: map[string]*generation{}, chatErrors: map[string]*aiProblem{}, expandedChats: map[string]bool{}, bubbles: map[bubbleKey]*bubble{},
 		cache: map[string]*data.Character{}, loads: map[string]*characterLoad{}, names: map[string]string{},
 		followed: map[string]bool{}, likes: map[string]social.Likes{}, counts: map[*data.Character]characterTokens{},
 	}

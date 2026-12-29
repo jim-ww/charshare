@@ -241,7 +241,10 @@ func (p *chatPage) shortcuts() []shortcut {
 	if !a.Focused(composerID) {
 		out = append(out, shortcut{"i", m("tui_key_write"), func() { a.Focus(composerID) }, ""})
 	}
-	free := a.generating[chat.ID] == nil
+	free, failure := a.generating[chat.ID] == nil, a.problemIn(chat.ID)
+	if failure != nil {
+		out = append(out, shortcut{"S", failure.settings(), func() { failure.open(a) }, ""})
+	}
 	if message := p.message(chat.ActivePath()); message != nil {
 		if message.Role == data.RoleUser && unanswered(chat) && free {
 			out = append(out, shortcut{"R", m("tui_key_reply"), a.press("chat/reply"), "ctrl+r"})
@@ -267,6 +270,9 @@ func (p *chatPage) shortcuts() []shortcut {
 		shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},
 		shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""},
 		shortcut{"v", m("chat_sidebar_view_character"), func() { a.visit(route{page: "character", id: chat.CharacterID}) }, ""})
+	if failure == nil {
+		out = append(out, shortcut{"S", m("tui_key_ai_settings"), func() { a.openSettings("ai") }, ""})
+	}
 	if len(a.chatsWith(chat.CharacterID)) > 1 {
 		out = append(out, shortcut{"[", m("tui_key_previous_chat"), a.press("chat/previous"), ""}, shortcut{"]", m("tui_key_next_chat"), a.press("chat/next"), ""})
 	}

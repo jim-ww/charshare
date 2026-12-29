@@ -189,6 +189,61 @@ func TestFailedReply(t *testing.T) {
 	f.until(func() bool { return f.chats[id].Draft == "Bye" })
 }
 
+func TestAIProblems(t *testing.T) {
+	var id string
+	server := newFakeAI(t)
+	prepare(t, network.Offline, func(s *api.Services) {
+		chat, err := s.Data.CreateChat(addCharacter(t, s, "Aria").ID, "Aria", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = chat.ID
+		server.use(t, s)
+	})
+	f := start(t, nil)
+	f.visit(route{page: "chats", id: id})
+	f.see("I'm Aria.")
+	fails := func(fields map[string]any, status int, key string) {
+		t.Helper()
+		server.fail(status)
+		f.do(func() {
+			for name, value := range fields {
+				f.setProvider(name, value)
+			}
+		})
+		f.until(func() bool { return f.preferenceEdits == 0 && f.problemIn(id) == nil })
+		f.tap("chat/reply")
+		f.until(func() bool { return f.problemIn(id) != nil })
+		f.do(func() {
+			got := f.problemIn(id)
+			want, _, _ := strings.Cut(m(key), "{")
+			if !strings.HasPrefix(got.text, want) || key != "error_generic" && got.details == "" {
+				t.Errorf("%s: got %+v", key, got)
+			}
+		})
+	}
+	good := server.URL + "/v1"
+	fails(map[string]any{"baseUrl": "http://localhost:1"}, 0, "tui_ai_unreachable")
+	fails(map[string]any{"baseUrl": "http://192.0.2.1"}, 0, "tui_ai_blocked")
+	fails(map[string]any{"baseUrl": good}, http.StatusUnauthorized, "tui_ai_no_key")
+	fails(map[string]any{"apiKey": "x"}, http.StatusUnauthorized, "tui_ai_wrong_key")
+	fails(map[string]any{"apiKey": "y"}, http.StatusNotFound, "tui_ai_wrong_address")
+	fails(map[string]any{"model": ""}, http.StatusBadRequest, "tui_ai_model_missing")
+	fails(map[string]any{"model": "x"}, http.StatusInternalServerError, "error_generic")
+	fails(map[string]any{"baseUrl": "http://localhost:1"}, 0, "tui_ai_unreachable")
+
+	f.press("chat/problem/details")
+	f.see("localhost:1/chat/completions")
+	f.press("chat/problem/settings")
+	f.fill("settings/ai/baseUrl", good)
+	f.send(tcell.KeyEscape, 0)
+	f.send(tcell.KeyEscape, 0)
+	f.unsee(m("tui_ai_details"))
+	f.until(func() bool { return f.menu == nil && f.Focused(composerID) })
+	f.enter(composerID, "Hello")
+	f.see("Answer")
+}
+
 func TestQuitWhileAnswering(t *testing.T) {
 	var id string
 	server := newFakeAI(t)

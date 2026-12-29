@@ -225,7 +225,7 @@ func (a *App) reply(chatID string, run func(ctx context.Context, emit func(ai.Ev
 				refresh()
 			}
 			if err != nil && !errors.Is(err, context.Canceled) {
-				a.chatErrors[chatID] = problem(err)
+				a.chatErrors[chatID] = a.aiProblem(err)
 			}
 			if done != nil {
 				done(err)

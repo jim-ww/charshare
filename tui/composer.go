@@ -52,12 +52,9 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 	if c.tall {
 		field = max(r.H/2, 3)
 	}
-	failure := ui.Wrap([]ui.Span{{Text: a.chatErrors[chat.ID], Style: ui.Style{Color: t.Error}}}, width)
-	height := field + 1
-	if a.chatErrors[chat.ID] != "" {
-		height += len(failure)
-	} else {
-		failure = nil
+	height, failure := field+1, a.problemIn(chat.ID)
+	if failure != nil {
+		height += failure.height(t, width)
 	}
 	top := r.Y + r.H - height
 
@@ -70,8 +67,12 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 		a.updateChatSoon(chat.ID, "draft", chat.Draft)
 	}
 
-	defer a.MouseOnly()()
 	bar := top + field
+	if failure != nil {
+		failure.draw(a, a.Column(ui.Rect{X: x, Y: bar + 1, W: width}))
+	}
+
+	defer a.MouseOnly()()
 	draft, look := "✳ "+m("chat_composer_generate_for_me"), ui.Plain
 	if g != nil && g.draft {
 		draft = "■ " + m("chat_composer_stop")
@@ -124,9 +125,6 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 		if at := sendX - ui.Width(text) - 2; at > left {
 			a.Print(at, bar, text, ui.Style{Color: color})
 		}
-	}
-	for i, line := range failure {
-		a.PrintLine(x, bar+1+i, line)
 	}
 	return height
 }
@@ -208,7 +206,7 @@ func (c *composer) next(a *App, chat *data.Chat, character *data.Character) {
 // generate writes the user's next message for them.
 func (c *composer) generate(a *App, chat *data.Chat, character *data.Character) {
 	if err := a.policy.Allow(network.AI); err != nil {
-		a.chatErrors[chat.ID] = problem(err)
+		a.chatErrors[chat.ID] = a.aiProblem(err)
 		return
 	}
 	id := chat.ID
@@ -221,7 +219,7 @@ func (c *composer) generate(a *App, chat *data.Chat, character *data.Character) 
 		delete(a.generating, id)
 		switch chat := a.chats[id]; {
 		case err != nil && !stopped:
-			a.chatErrors[id] = problem(err)
+			a.chatErrors[id] = a.aiProblem(err)
 		case err == nil && chat != nil:
 			c.history = 0
 			c.set(a, chat, text)

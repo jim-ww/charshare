@@ -41,6 +41,17 @@ type Fetch func(ctx context.Context, r Request) (*Response, error)
 
 const maxErrorBody = 4 << 10
 
+// StatusError is an answer that says that a request failed.
+type StatusError struct {
+	Name   string // of the service
+	Status int
+	Body   string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%s request failed: %d %s", e.Name, e.Status, e.Body)
+}
+
 type openAIRequest struct {
 	Model             string     `json:"model"`
 	Messages          []Message  `json:"messages"`
@@ -166,7 +177,7 @@ func request(ctx context.Context, fetch Fetch, c data.ProviderConfig, messages [
 	defer response.Body.Close()
 	if response.Status < 200 || response.Status > 299 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
-		return "", "", fmt.Errorf("%s request failed: %d %s", name, response.Status, bytes.TrimSpace(body))
+		return "", "", &StatusError{name, response.Status, string(bytes.TrimSpace(body))}
 	}
 
 	var raw strings.Builder

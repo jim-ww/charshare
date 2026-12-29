@@ -523,7 +523,7 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 // generate runs a reply of the AI in a chat, unless one is being written.
 func (a *App) generate(chatID string, run func(context.Context, func(ai.Event)) error, done func(error)) {
 	if err := a.policy.Allow(network.AI); err != nil {
-		a.chatErrors[chatID] = problem(err)
+		a.chatErrors[chatID] = a.aiProblem(err)
 		if done != nil {
 			done(err)
 		}
