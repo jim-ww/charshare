@@ -25,6 +25,7 @@ type settings struct {
 	numbers  map[string]string // as typed
 	picker   tagPicker
 	authors  string
+	check    *aiCheck
 
 	relays         string
 	ownRelays      string
@@ -52,7 +53,7 @@ var settingsTabs = []string{"account", "personas", "general", "network", "ai", "
 // openSettings shows a tab, or the one shown last for "".
 func (a *App) openSettings(tab string) {
 	if a.menu == nil {
-		a.menu = &settings{app: a, tab: "account", numbers: map[string]string{}, savedAt: map[string]time.Time{}, data: dataForm{everything: true}}
+		a.menu = &settings{app: a, tab: "account", numbers: map[string]string{}, savedAt: map[string]time.Time{}, data: dataForm{everything: true}, check: &aiCheck{}}
 		if a.settingsTab != "" {
 			a.menu.tab = a.settingsTab
 		}
@@ -287,6 +288,8 @@ func (s *settings) drawPersonas(c *ui.Column) {
 
 func (s *settings) drawGeneral(c *ui.Column) {
 	a, p := s.app, s.app.preferences
+	c.Faint(m("tui_saved_automatically"))
+	c.Gap(1)
 	names := ui.ThemeNames()
 	labels, selected := make([]string, len(names)), 0
 	for i, name := range names {
@@ -455,7 +458,13 @@ func (s *settings) drawAI(c *ui.Column) {
 	names := make([]string, len(providers))
 	for i, provider := range providers {
 		names[i] = m("ai_tab_provider_" + string(provider))
+		if provider == data.OpenAICompatible {
+			names[i] = m("tui_ai_provider_other")
+		}
 	}
+	c.Faint(m("tui_ai_about"))
+	c.Faint(m("tui_saved_automatically"))
+	c.Gap(1)
 	selected := slices.Index(providers, p.Provider)
 	c.Label(m("ai_tab_provider_label"))
 	r := c.Row(1)
@@ -465,13 +474,7 @@ func (s *settings) drawAI(c *ui.Column) {
 	})
 	c.Gap(1)
 	if p.Provider != data.Ollama && !p.TOSAgreed {
-		name := string(p.Provider)
-		if selected >= 0 {
-			name = names[selected]
-		}
-		if s.button(c, "tos", m("ai_tab_tos_agree_button", "provider", name), ui.Primary) {
-			a.setProvider("tosAgreed", true)
-		}
+		s.drawTerms(c, p.Provider)
 		return
 	}
 	text := func(name, label, hint, placeholder string, value string, password bool) {
@@ -490,12 +493,12 @@ func (s *settings) drawAI(c *ui.Column) {
 	case data.HuggingFace:
 		text("apiKey", "ai_tab_huggingface_key_label", "ai_tab_stored_locally", "", p.APIKey, true)
 	case data.Ollama:
-		text("baseUrl", "ai_tab_ollama_url_label", "ai_tab_ollama_hint", "", p.BaseURL, false)
-		s.drawNumber(c, "keep_alive_minutes", "ai_tab_ollama_keep_alive_label", p.KeepAliveMinutes, true)
+		text("baseUrl", "ai_tab_ollama_url_label", "tui_ai_ollama_hint", "", p.BaseURL, false)
+		s.drawNumber(c, "keep_alive_minutes", "ai_tab_ollama_keep_alive_label", p.KeepAliveMinutes, "", true)
 		c.Faint(m("ai_tab_ollama_keep_alive_hint"))
 		c.Gap(1)
 	default:
-		text("baseUrl", "ai_tab_openai_compatible_url_label", "ai_tab_openai_compatible_url_hint", "https://api.example.com/v1", p.BaseURL, false)
+		text("baseUrl", "ai_tab_openai_compatible_url_label", "tui_ai_other_url_hint", "https://api.example.com/v1", p.BaseURL, false)
 		text("apiKey", "ai_tab_openai_compatible_key_label", "ai_tab_openai_compatible_key_hint", "", p.APIKey, true)
 	}
 	text("model", "ai_tab_model_label", "", "", p.Model, false)
@@ -503,6 +506,9 @@ func (s *settings) drawAI(c *ui.Column) {
 	if c.Checkbox("settings/ai/thinking", m("ai_tab_disable_thinking_label"), &quick) {
 		a.setProvider("disable_thinking", quick)
 	}
+	c.Faint(m("tui_ai_thinking_hint"))
+	c.Gap(1)
+	s.drawCheck(c)
 	c.Gap(1)
 	c.Collapse("settings/advanced", m("ai_tab_advanced_heading"), false, func(c *ui.Column) {
 		c.Gap(1)
@@ -525,26 +531,66 @@ func (s *settings) drawAI(c *ui.Column) {
 				left.Y = max(left.Y, right.Y)
 				right.Y = left.Y
 			}
-			s.drawNumber(into, field.name, "ai_tab_"+field.label+"_label", field.value, field.name != "frequency_penalty" || p.Provider != data.Ollama)
+			hint := "tui_ai_" + field.label + "_hint"
+			if field.name == "request_timeout_seconds" {
+				hint = "ai_tab_request_timeout_hint"
+			}
+			s.drawNumber(into, field.name, "ai_tab_"+field.label+"_label", field.value, hint, usable(field.name, p.Provider))
 			into.Gap(1)
 		}
 		c.Y = max(left.Y, right.Y)
-		c.Faint(m("ai_tab_request_timeout_hint"))
-		c.Gap(1)
 		if s.button(c, "reset", m("ai_tab_reset_defaults"), ui.Plain) {
 			s.changeProvider(a.Data.ResetSampling)
 		}
 	})
 }
 
+// termsOf has the terms of the companies among the providers.
+var termsOf = map[data.Provider]string{
+	data.OpenRouter:  "https://openrouter.ai/terms",
+	data.HuggingFace: "https://huggingface.co/terms-of-service",
+}
+
+// drawTerms says who gets the conversations, which the user has to agree to.
+func (s *settings) drawTerms(c *ui.Column, provider data.Provider) {
+	a, terms := s.app, termsOf[provider]
+	name, agree := m("ai_tab_provider_"+string(provider)), m("tui_ai_understood")
+	if terms == "" {
+		c.Label(m("tui_ai_sent_to_server"))
+	} else {
+		c.Label(m("tui_ai_sent_to_company", "provider", name))
+		if s.button(c, "terms", terms, ui.Plain) {
+			a.openURL(terms)
+		}
+		agree = m("ai_tab_tos_agree_button", "provider", name)
+	}
+	c.Gap(1)
+	if s.button(c, "tos", agree, ui.Primary) {
+		a.setProvider("tosAgreed", true)
+	}
+}
+
+// usable is whether a setting is sent to a provider.
+func usable(name string, provider data.Provider) bool {
+	switch name {
+	case "top_k":
+		return provider == data.Ollama
+	case "repetition_penalty":
+		return provider == data.Ollama || provider == data.OpenRouter
+	case "frequency_penalty":
+		return provider != data.Ollama
+	}
+	return true
+}
+
 // drawNumber keeps text that isn't a number while it's being typed.
-func (s *settings) drawNumber(c *ui.Column, name, label string, value float64, usable bool) {
+func (s *settings) drawNumber(c *ui.Column, name, label string, value float64, hint string, usable bool) {
 	a, id := s.app, "settings/ai/"+name
 	c.Label(m(label))
 	if !usable {
 		a.Print(c.X+1, c.Y, number(value), ui.Style{Color: a.Theme.Border()})
 		c.Gap(1)
-		c.Faint(m("ai_tab_frequency_penalty_unsupported"))
+		c.Faint(m("tui_ai_not_used"))
 		return
 	}
 	text, known := s.numbers[name]
@@ -559,6 +605,9 @@ func (s *settings) drawNumber(c *ui.Column, name, label string, value float64, u
 		}
 	}
 	s.numbers[name] = text
+	if hint != "" {
+		c.Faint(m(hint))
+	}
 }
 
 // Content.

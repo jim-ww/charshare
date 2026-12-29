@@ -2,8 +2,6 @@ package tui
 
 import (
 	"errors"
-	"net/http"
-	"net/url"
 	"reflect"
 	"strings"
 
@@ -32,31 +30,26 @@ func (a *App) aiProblem(err error) *aiProblem {
 	if service {
 		place = m("ai_tab_provider_" + string(p.Provider))
 	}
-	var answer *ai.StatusError
-	var unreachable *url.Error
-	status := 0
-	if errors.As(err, &answer) {
-		status = answer.Status
-	}
-	switch text := strings.ToLower(err.Error()); {
+	found, answer := ai.ProblemOf(err), (*ai.StatusError)(nil)
+	switch {
 	case out.blocked:
 		out.text = m("tui_ai_blocked", "mode", m("tui_network_"+string(a.network.Mode)), "address", place)
-	case status == http.StatusUnauthorized && p.APIKey == "":
+	case found == ai.Unauthorized && p.APIKey == "":
 		out.text = m("tui_ai_no_key", "address", place)
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+	case found == ai.Unauthorized:
 		out.text = m("tui_ai_wrong_key", "address", place)
-	case strings.TrimSpace(p.Model) == "" && status != 0:
+	case strings.TrimSpace(p.Model) == "" && errors.As(err, &answer):
 		out.text = m("tui_ai_model_missing")
-	case strings.Contains(text, "model") && (strings.Contains(text, "not found") || strings.Contains(text, "not exist")):
+	case found == ai.NoModel:
 		out.text = m("tui_ai_model_unknown", "address", place, "model", p.Model)
 		if p.Provider == data.Ollama {
 			out.text += " " + m("tui_ai_model_install", "model", p.Model)
 		}
-	case status == http.StatusNotFound:
+	case found == ai.WrongAddress:
 		out.text = m("tui_ai_wrong_address", "address", place)
-	case errors.As(err, &unreachable) && service:
+	case found == ai.Unreachable && service:
 		out.text = m("tui_ai_service_unreachable", "address", place)
-	case errors.As(err, &unreachable):
+	case found == ai.Unreachable:
 		out.text = m("tui_ai_unreachable", "address", place)
 	default:
 		out.text, out.details = problem(err), ""

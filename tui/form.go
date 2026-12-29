@@ -374,7 +374,7 @@ func (p *formPage) write(field string, done func(string)) {
 	instructions := w.instructions
 	fetched(a, func(ctx context.Context) (string, error) { return a.AI.Field(ctx, field, about, instructions) }, func(text string, err error) {
 		if w.busy = false; err != nil {
-			w.failure = problem(err)
+			w.failure = a.aiProblem(err).text
 			return
 		}
 		w.open, w.instructions = false, ""

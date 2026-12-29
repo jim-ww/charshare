@@ -1068,6 +1068,26 @@ func TestAISettings(t *testing.T) {
 	})
 }
 
+func TestAICheck(t *testing.T) {
+	server := newFakeAI(t)
+	prepare(t, network.Offline, func(s *api.Services) { server.use(t, s) })
+	f := start(t, nil)
+	f.settings("ai")
+	f.press("settings/ai/test")
+	f.see(m("tui_ai_test_ok"))
+	f.do(func() { f.setProvider("baseUrl", "http://192.0.2.1/v1") })
+	f.unsee(m("tui_ai_test_ok"))
+	f.press("settings/ai/test")
+	f.see("The network setting")
+	f.press("settings/ai/network")
+	f.see(m("tui_network_heading"))
+	server.Close()
+	f.do(func() { f.setProvider("baseUrl", server.URL+"/v1") })
+	f.settings("ai")
+	f.press("settings/ai/test")
+	f.see("couldn't reach one at")
+}
+
 func TestImageBackup(t *testing.T) {
 	gone := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
