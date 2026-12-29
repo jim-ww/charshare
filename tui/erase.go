@@ -33,6 +33,20 @@ func (d *eraseDialog) draw() {
 		c.Label(m("tui_erase_body"))
 		c.Gap(1)
 		c.Label(m("tui_erase_stays"))
+		if a.registered() {
+			flow := c.Flow()
+			if flow.Button("erase/characters", m("tui_erase_characters"), ui.Plain) {
+				a.close(d)
+				a.menu = nil
+				a.browser.filter = "published"
+				a.visit(route{page: "characters"})
+			}
+			if flow.Button("erase/comments", m("tui_erase_comments"), ui.Plain) {
+				a.close(d)
+				a.openSettings("comments")
+			}
+			flow.End()
+		}
 		c.Gap(1)
 		if a.registered() {
 			c.Error(m("tui_erase_account", "name", ui.OneLine(a.accountName())))

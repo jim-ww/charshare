@@ -149,7 +149,7 @@ func (a *App) switchAccount(account data.Account) {
 
 func (s *settings) drawLogin(c *ui.Column) {
 	a, f := s.app, &s.account
-	c.Label(m("account_tab_login_key_label"))
+	c.Label(m("tui_secret_key_label"))
 	_, entered := a.Edit("settings/key", c.Row(1), &f.key, ui.Field{Placeholder: m("account_tab_login_key_placeholder"), Password: true, Submit: true})
 	c.Gap(1)
 	label, usable := m("account_tab_login_button"), !f.busy && strings.TrimSpace(f.key) != ""

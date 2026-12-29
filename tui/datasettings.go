@@ -98,7 +98,32 @@ func (s *settings) drawData(c *ui.Column) {
 	}
 	c.Heading(m("tui_data_local_heading"))
 	c.Faint(m("tui_data_local_body"))
+	divide()
+
+	c.Heading(m("tui_encryption_heading"))
+	if f.encrypted {
+		c.Faint(m("data_tab_encryption_enabled_body"))
+		flow := c.Flow()
+		if flow.Button("settings/encryption/change", m("data_tab_encryption_change_passphrase_button"), enabled(ui.Plain, !f.busy)) {
+			s.changePassphrase()
+		}
+		if flow.Button("settings/encryption/disable", m("data_tab_encryption_disable_button"), enabled(ui.Danger, !f.busy)) {
+			s.disableEncryption()
+		}
+		flow.End()
+	} else {
+		c.Faint(m("data_tab_encryption_body"))
+		if s.button(c, "encryption/enable", m("data_tab_encryption_enable_button"), enabled(ui.Primary, !f.busy)) {
+			s.enableEncryption()
+		}
+	}
 	c.Gap(1)
+	keychain := !a.keychainOff
+	if c.Checkbox("settings/encryption/keychain", m("data_tab_keychain_label"), &keychain) && !f.busy {
+		s.useKeychain(keychain)
+	}
+	c.Faint(m("data_tab_keychain_body"))
+	divide()
 
 	c.Heading(m("data_tab_export_heading"))
 	if c.Radio("settings/export/everything", m("data_tab_export_everything"), f.everything) {
@@ -133,7 +158,11 @@ func (s *settings) drawData(c *ui.Column) {
 			chosen = append(chosen, category)
 		}
 		about := &ui.Column{UI: a.UI, X: inside.X + 4, Y: inside.Y, W: inside.W - 4}
-		about.Faint(m("data_category_" + string(category) + "_description"))
+		if category == backup.Account {
+			about.Faint(m("tui_data_account_description"))
+		} else {
+			about.Faint(m("data_category_" + string(category) + "_description"))
+		}
 		inside.Y = about.Y
 	}
 	c.Y = inside.Y + 1
@@ -174,31 +203,6 @@ func (s *settings) drawData(c *ui.Column) {
 	if blocked {
 		c.Faint(m("tui_image_blocked"))
 	}
-	divide()
-
-	c.Heading(m("data_tab_encryption_heading"))
-	if f.encrypted {
-		c.Faint(m("data_tab_encryption_enabled_body"))
-		flow := c.Flow()
-		if flow.Button("settings/encryption/change", m("data_tab_encryption_change_passphrase_button"), enabled(ui.Plain, !f.busy)) {
-			s.changePassphrase()
-		}
-		if flow.Button("settings/encryption/disable", m("data_tab_encryption_disable_button"), enabled(ui.Danger, !f.busy)) {
-			s.disableEncryption()
-		}
-		flow.End()
-	} else {
-		c.Faint(m("data_tab_encryption_body"))
-		if s.button(c, "encryption/enable", m("data_tab_encryption_enable_button"), enabled(ui.Primary, !f.busy)) {
-			s.enableEncryption()
-		}
-	}
-	c.Gap(1)
-	keychain := !a.keychainOff
-	if c.Checkbox("settings/encryption/keychain", m("data_tab_keychain_label"), &keychain) && !f.busy {
-		s.useKeychain(keychain)
-	}
-	c.Faint(m("data_tab_keychain_body"))
 	divide()
 
 	c.Text(m("data_tab_danger_heading"), ui.Style{Color: a.Theme.Error, Bold: true})
