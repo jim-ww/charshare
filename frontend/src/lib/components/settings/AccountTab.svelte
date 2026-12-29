@@ -445,6 +445,7 @@
 			<h3 class="font-semibold">{m.account_tab_logout_heading()}</h3>
 			<p class="text-sm opacity-70">
 				{m.account_tab_logout_body()}
+				{m.account_tab_logout_stays()}
 			</p>
 			<button class="btn btn-sm btn-error mt-2" type="button" onclick={handleLogout}>
 				{m.account_tab_logout_button()}
@@ -456,7 +457,7 @@
 <ConfirmDialog
 	open={confirmingLogout}
 	title={m.account_tab_logout_heading()}
-	message={m.account_tab_logout_confirm()}
+	message={`${m.account_tab_logout_confirm()} ${m.account_tab_logout_stays()}`}
 	danger
 	onconfirm={confirmLogout}
 	oncancel={() => (confirmingLogout = false)}

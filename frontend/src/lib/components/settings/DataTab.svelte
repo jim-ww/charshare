@@ -278,7 +278,8 @@
 	async function handleDeleteAllChats() {
 		const confirmed = await confirmDialog({
 			title: m.data_tab_delete_all_chats_heading(),
-			message: m.data_tab_delete_all_chats_confirm(),
+			message: `${m.data_tab_delete_all_chats_confirm()} ${m.data_tab_delete_all_chats_stays()}`,
+			confirmLabel: m.data_tab_delete_all_chats_button(),
 			danger: true
 		});
 		if (!confirmed) return;
@@ -510,6 +511,7 @@
 			<h4 class="font-semibold">{m.data_tab_delete_all_chats_heading()}</h4>
 			<p class="text-sm opacity-70">
 				{m.data_tab_delete_all_chats_body()}
+				{m.data_tab_delete_all_chats_stays()}
 			</p>
 			<button
 				class="btn btn-sm btn-error mt-2"
