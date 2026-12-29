@@ -13,13 +13,13 @@
 	} from "$lib/state/savedCharacters.svelte";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
 	import {
-		blockAuthor,
 		hideCharacter,
 		isAuthorBlocked,
 		isCharacterHidden,
 		unblockAuthor,
 		unhideCharacter,
 	} from "$lib/state/preferences.svelte";
+	import { blockWithUndo } from "$lib/state/blocking";
 	import { confirmDialog } from "$lib/state/confirmDialog.svelte";
 	import { characterTokens, formatTokenCount } from "$lib/ai/tokens.svelte";
 	import { getPreferences } from "$lib/state/preferences.svelte";
@@ -121,7 +121,7 @@
 		if (authorBlocked) {
 			unblockAuthor(character.author);
 		} else {
-			blockAuthor(character.author);
+			void blockWithUndo(character.author);
 		}
 	}
 

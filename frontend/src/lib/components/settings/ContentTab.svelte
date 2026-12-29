@@ -1,29 +1,28 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { getPreferences, updatePreferences } from '$lib/state/preferences.svelte';
+	import { getPreferences, unblockAuthor, updatePreferences } from '$lib/state/preferences.svelte';
+	import { getProfile } from '$lib/profiles';
+	import type { PubKey } from '$lib/types';
 	import { m } from '$lib/paraglide/messages.js';
 	import TagCollapse from '$lib/components/TagCollapse.svelte';
 
 	const preferences = $derived(getPreferences());
 	const blockedTags = $derived(new Set(preferences.blockedTags));
-	let authorsText = $state(untrack(() => preferences.blockedAuthors.join(', ')));
+	let names = $state<Record<PubKey, string>>({});
 
-	// Unlike the authors field below, tags persist immediately on toggle —
-	// same as the browse-page carousel's own behavior — since a checkbox
-	// click is itself the "submit" action, not something to batch.
+	$effect(() => {
+		for (const author of preferences.blockedAuthors) {
+			if (untrack(() => author in names)) continue;
+			names[author] = '';
+			getProfile(author).then((profile) => (names[author] = profile?.username ?? ''), () => {});
+		}
+	});
+
 	function handleToggleTag(tag: string) {
 		const tags = blockedTags.has(tag)
 			? preferences.blockedTags.filter((t) => t !== tag)
 			: [...preferences.blockedTags, tag];
 		updatePreferences({ blockedTags: tags });
-	}
-
-	function handleSave() {
-		const authors = authorsText
-			.split(',')
-			.map((a) => a.trim())
-			.filter(Boolean);
-		updatePreferences({ blockedAuthors: authors });
 	}
 </script>
 
@@ -32,10 +31,21 @@
 	<p class="text-sm opacity-70">{m.content_tab_blocked_tags_hint()}</p>
 
 	<span class="label-text mt-2">{m.content_tab_blocked_authors_label()}</span>
-	<input class="input input-bordered w-full" bind:value={authorsText} />
+	<ul class="flex flex-col gap-1">
+		{#each preferences.blockedAuthors as author (author)}
+			<li class="flex items-center justify-between gap-2 rounded-box bg-base-200 px-3 py-1">
+				<span class="min-w-0 truncate" title={author}>
+					{names[author] ? `@${names[author]}` : `${author.slice(0, 8)}…`}
+				</span>
+				<button class="btn btn-sm btn-ghost" type="button" onclick={() => unblockAuthor(author)}>
+					{m.user_profile_unblock()}
+				</button>
+			</li>
+		{:else}
+			<li class="text-sm opacity-60">{m.content_tab_no_blocked_authors()}</li>
+		{/each}
+	</ul>
 	<p class="text-sm opacity-70">
 		{m.content_tab_blocked_authors_hint()}
 	</p>
-
-	<button class="btn btn-sm self-start" type="button" onclick={handleSave}>{m.content_tab_save()}</button>
 </div>

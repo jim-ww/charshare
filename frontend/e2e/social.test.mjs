@@ -263,6 +263,39 @@ inEachBrowser((t) => {
 		noErrors();
 	});
 
+	it('leads to the characters of an author, blocks and unblocks them', async () => {
+		const secret = key(nextKey++);
+		const { id } = await character(secret, 'Blockable One');
+		await character(secret, 'Blockable Two');
+		await seedPage(t.page, { 'charshare:preferences': { nostrRelays: [url] } });
+		await t.page.goto(`${origin}/characters/${id}`);
+		const card = (name) => t.page.getByRole('link', { name: new RegExp(name) });
+		const press = (name) => t.page.getByRole('button', { name, exact: true }).click();
+		await t.page.getByRole('button', { name: /^@/ }).click();
+		await press('Their characters');
+		await card('Blockable Two').first().waitFor();
+		await card('Blockable One').first().getByTitle('Block author').click();
+		await card('Blockable').first().waitFor({ state: 'detached' });
+		await press('Undo');
+		await card('Blockable Two').first().getByTitle('Block author').click();
+		await card('Blockable').first().waitFor({ state: 'detached' });
+
+		await t.page.reload();
+		await t.page.getByText('You have blocked this author').waitFor();
+		await press('See what you have blocked');
+		await press('Unblock');
+		await t.page.getByText("You haven't blocked anyone.").waitFor();
+		await t.page.reload();
+		await card('Blockable Two').first().waitFor();
+
+		await t.page.goto(`${origin}/characters`);
+		await card('Blockable Two').first().waitFor();
+		await t.page.getByPlaceholder(/^Search by name/).first().fill('@nobody');
+		await t.page.getByText('Press Enter to search the network for "@nobody".').waitFor();
+		assert.equal(await t.page.getByText('No characters found.').count(), 0);
+		noErrors();
+	});
+
 	it('comments and likes', async () => {
 		const [writer, reader, other] = [key(nextKey++), key(nextKey++), key(nextKey++)];
 		const { id, address } = await character(writer, 'Talkative', { comments_enabled: true });

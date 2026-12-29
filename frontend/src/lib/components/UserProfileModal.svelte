@@ -9,6 +9,9 @@
 		loadFollowedAuthors,
 		unfollowAuthor,
 	} from "$lib/state/contacts.svelte";
+	import { resolve } from "$app/paths";
+	import { gotoAfterDialog } from "$lib/dialogNavigation";
+	import { blockAuthor, isAuthorBlocked, unblockAuthor } from "$lib/state/preferences.svelte";
 	import Avatar from "./Avatar.svelte";
 	import { m } from '$lib/paraglide/messages.js';
 
@@ -32,6 +35,18 @@
 		if (!pubkey) return;
 		if (following) unfollowAuthor(pubkey);
 		else followAuthor(pubkey);
+	}
+
+	const blocked = $derived(pubkey !== null && isAuthorBlocked(pubkey));
+
+	function toggleBlocked() {
+		if (!pubkey) return;
+		void (blocked ? unblockAuthor(pubkey) : blockAuthor(pubkey));
+	}
+
+	function showCharacters() {
+		gotoAfterDialog(`${resolve("/characters")}?q=${encodeURIComponent(`@${pubkey}`)}`);
+		onclose();
 	}
 
 	$effect(() => {
@@ -87,6 +102,22 @@
 	});
 </script>
 
+{#snippet actions()}
+	{#if pubkey}
+		<div class="mt-3 flex flex-wrap gap-2">
+			<button class="btn btn-sm" type="button" onclick={showCharacters}>{m.user_profile_characters()}</button>
+			{#if !isSelf}
+				<button class="btn btn-sm btn-ghost" type="button" onclick={toggleBlocked}>
+					{blocked ? m.user_profile_unblock() : m.user_profile_block()}
+				</button>
+			{/if}
+		</div>
+		{#if blocked}
+			<p class="mt-2 text-sm opacity-70">{m.user_profile_blocked()}</p>
+		{/if}
+	{/if}
+{/snippet}
+
 <dialog bind:this={dialogEl} class="modal" onclose={onclose}>
 	<div class="modal-box max-h-[90vh] overflow-y-auto">
 		<h2 class="mb-3 text-xs font-semibold tracking-wide opacity-50 uppercase">
@@ -96,6 +127,7 @@
 			<p class="text-sm opacity-60">{m.user_profile_loading()}</p>
 		{:else if open && (notFound || !pubkey)}
 			<p class="text-sm opacity-60">{m.user_profile_not_found()}</p>
+			{@render actions()}
 		{:else if profile}
 			<div class="flex items-center gap-4">
 				<Avatar
@@ -127,6 +159,8 @@
 					</button>
 				{/if}
 			</div>
+
+			{@render actions()}
 
 			<div class="divider my-3"></div>
 

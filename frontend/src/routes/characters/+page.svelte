@@ -12,11 +12,13 @@
 	} from "$lib/state/characters.svelte";
 	import { getSavedCharacters } from "$lib/state/savedCharacters.svelte";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
+	import { openSettings } from "$lib/state/settingsModal.svelte";
 	import CharacterCard from "$lib/components/CharacterCard.svelte";
 	import PullToRefresh from "$lib/components/PullToRefresh.svelte";
 	import TagCarousel from "$lib/components/TagCarousel.svelte";
 	import {
 		getPreferences,
+		isCharacterBlocked,
 		isCharacterHidden,
 		isOfflineMode,
 		updatePreferences,
@@ -37,6 +39,7 @@
 		isNetworkExhausted,
 		isNetworkLoading,
 		isNetworkLoadingMore,
+		isSearching,
 		loadMoreNetwork,
 		matchesQuery,
 		refreshNetwork,
@@ -122,6 +125,19 @@
 		runSearch();
 	}
 
+	// What a search would look for, if it isn't what was searched last.
+	const unsearchedQuery = $derived.by(() => {
+		const query = getSearchQuery().trim();
+		const wanted = /^(@|fork:)/.test(query) ? query : effectiveQuery();
+		return query && wanted !== getSearchedQuery() ? query : "";
+	});
+	const blockedAuthorSearched = $derived(
+		getPreferences().blockedAuthors.some((author) => getSearchedQuery().toLowerCase() === `@${author}`),
+	);
+	const blocksAnything = $derived(
+		getPreferences().blockedAuthors.length > 0 || getPreferences().blockedTags.length > 0,
+	);
+
 	const results = $derived.by(() => {
 		const remoteResults = getRemoteResults();
 		const searchedQuery = getSearchedQuery();
@@ -175,7 +191,7 @@
 			);
 		}
 		if (!showHidden) {
-			list = list.filter((c) => !isCharacterHidden(c.id));
+			list = list.filter((c) => !isCharacterHidden(c.id) && (c.author === me || !isCharacterBlocked(c)));
 		}
 		if (!showNsfw) {
 			list = list.filter((c) => !c.nsfw);
@@ -378,6 +394,8 @@
 		     network truly has nothing, so don't claim "no characters found"
 		     ahead of that actually being known. -->
 		<p>{m.char_list_loading()}</p>
+	{:else if results.length === 0 && isSearching()}
+		<p>{m.char_list_loading()}</p>
 	{:else if results.length === 0}
 		<p class="opacity-70">
 			{#if (listFilter === "all" || listFilter === "network") && isOfflineMode()}
@@ -386,10 +404,20 @@
 				{m.error_generic({ message: getNetworkError() ?? "" })}
 			{:else if listFilter === "mine" && !getSearchQuery().trim()}
 				{m.char_list_empty_mine()}
+			{:else if unsearchedQuery}
+				{m.char_list_search_hint({ query: unsearchedQuery })}
+			{:else if blockedAuthorSearched}
+				{m.char_list_empty_blocked_author()}
 			{:else}
 				{m.char_list_empty_all()}
+				{#if blocksAnything}{m.char_list_empty_blocked()}{/if}
 			{/if}
 		</p>
+		{#if blocksAnything && listFilter !== "mine" && !unsearchedQuery}
+			<button class="btn btn-sm mt-2" type="button" onclick={() => openSettings("content")}>
+				{m.char_list_open_blocked()}
+			</button>
+		{/if}
 	{:else}
 		<div
 			class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6"

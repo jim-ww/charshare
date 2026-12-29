@@ -18,6 +18,10 @@
 	"ai_error_refused": "{provider} は返信を書けませんでした。技術的な詳細に理由が書かれている場合があります。",
 	"ai_error_open_settings": "AI設定を開く",
 	"ai_error_details": "技術的な詳細",
+	"char_list_search_hint": "Enterキーを押すと「{query}」をネットワークで検索します。",
+	"char_list_empty_blocked_author": "この作者をブロックしているため、キャラクターは表示されません。",
+	"char_list_empty_blocked": "ブロックした作者やタグのキャラクターは表示されません。",
+	"char_list_open_blocked": "ブロックしたものを見る",
 	"char_import_exists": "{name} という名前のキャラクターはすでにあります。もう1つ追加されます。",
 	"char_detail_unpublished_badge": "公開終了",
 	"char_detail_deleted_badge": "作者により削除済み",
@@ -66,5 +70,15 @@
 	"char_form_image_preview_hint": "入力欄を離れるとプレビューが読み込まれます。",
 	"char_form_unsaved_changes_confirm": "ここでの変更は保存されていません。ページを離れると失われます。",
 	"char_form_unsaved_changes_leave": "破棄して離れる",
-	"navbar_account": "アカウント"
+	"author_blocked_notice": "ブロックしました。この作者のキャラクターは表示されなくなります。後で「設定 > コンテンツ」から元に戻せます。",
+	"author_blocked_undo": "元に戻す",
+	"navbar_account": "アカウント",
+	"user_profile_characters": "この人のキャラクター",
+	"user_profile_block": "ブロック",
+	"user_profile_unblock": "ブロック解除",
+	"user_profile_blocked": "この人をブロックしているため、キャラクターは表示されません。",
+	"content_tab_blocked_tags_hint": "これらのタグが付いたキャラクターは、自分のものを除いて表示されません。",
+	"content_tab_blocked_authors_label": "ブロックした作者",
+	"content_tab_blocked_authors_hint": "これらの人のキャラクターは表示されません。自分だけの設定で、相手には通知されません。ブロックするには、相手のプロフィールを開くか、キャラクターのカードにあるボタンを使ってください。",
+	"content_tab_no_blocked_authors": "誰もブロックしていません。"
 }

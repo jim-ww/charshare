@@ -1,7 +1,7 @@
 import { browser } from "$app/environment";
 import defaults from "$lib/core/gen/defaults.json";
 import { run, save } from "$lib/storage";
-import type { Preferences, ProviderConfig } from "$lib/types";
+import type { Character, Preferences, ProviderConfig } from "$lib/types";
 
 /** Shown until the saved preferences are loaded. */
 export const DEFAULT_PREFERENCES = defaults.preferences as unknown as Preferences;
@@ -139,8 +139,14 @@ export function isAuthorBlocked(authorPubkey: string): boolean {
 	return preferences.blockedAuthors.includes(authorPubkey);
 }
 
-/** Blocks an author locally — their characters stop showing up in Browse for
- *  this browser only. Not a network action: the author
+/** Whether to keep a character of someone else out of lists (see Blocked in
+ *  core/social/browse.go). */
+export function isCharacterBlocked(character: Character): boolean {
+	return isAuthorBlocked(character.author) || character.tags.some((tag) => preferences.blockedTags.includes(tag));
+}
+
+/** Blocks an author locally — their characters stop showing up for this user
+ *  only. Not a network action: the author
  *  isn't notified and can still publish; nothing prevents them from being
  *  unblocked and reappearing later. */
 export async function blockAuthor(authorPubkey: string): Promise<void> {
