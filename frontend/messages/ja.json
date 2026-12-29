@@ -17,5 +17,8 @@
 	"ai_error_interrupted": "{provider} からの返信が途中で止まりました。もう一度お試しください。",
 	"ai_error_refused": "{provider} は返信を書けませんでした。技術的な詳細に理由が書かれている場合があります。",
 	"ai_error_open_settings": "AI設定を開く",
-	"ai_error_details": "技術的な詳細"
+	"ai_error_details": "技術的な詳細",
+	"chat_composer_unanswered": "{name} はまだ返信していません。",
+	"chat_composer_get_reply": "返信をもらう",
+	"chat_composer_another_message": "{name} にもう一度書いてもらう"
 }

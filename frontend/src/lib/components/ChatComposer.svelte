@@ -7,7 +7,7 @@
 		generateUserDraft,
 		promptFields,
 	} from "$lib/ai/chat";
-	import { setChatDraft, getActivePath } from "$lib/state/chats.svelte";
+	import { setChatDraft, getActivePath, getChat } from "$lib/state/chats.svelte";
 	import { countTokens, formatTokenCount } from "$lib/ai/tokens.svelte";
 	import { getPersona } from "$lib/state/personas.svelte";
 	import { run } from "$lib/storage";
@@ -138,28 +138,36 @@
 		untrack(() => setChatDraft(chat.id, text));
 	});
 
+	// The Send button takes the place of Stop when a reply ends, so a click
+	// meant for Stop could send what's in the box.
+	let endedAt = 0;
+	$effect(() => {
+		if (!sending) endedAt = Date.now();
+	});
+
+	const lastMessage = $derived(getActivePath(chat).at(-1));
+	const unanswered = $derived(!sending && lastMessage?.role === "user");
+
 	async function handleSend(event: SubmitEvent) {
 		event.preventDefault();
-		if (sending) {
-			stopChatGeneration(chat.id);
-			return;
-		}
-		const trimmed = content.trim();
-		// Clear the box the moment the send goes out, so it doesn't sit there
-		// while the AI replies — restored below if the send doesn't pan out.
-		const backup = content;
-		if (trimmed) content = "";
-		const done = await runChatGeneration(chat.id, (signal) =>
-			trimmed
-				? sendMessage(chat, character, trimmed, { signal })
-				: continueChat(chat, character, { signal }),
-		);
-		if (done) {
-			historyIndex = -1;
-			draftBackup = "";
-		} else {
-			content = backup;
-		}
+		const text = content.trim();
+		if (!text || sending) return;
+		const { id } = chat;
+		const messageCount = chat.messages.length;
+		content = "";
+		historyIndex = -1;
+		draftBackup = "";
+		const done = await runChatGeneration(id, (signal) => sendMessage(chat, character, text, { signal }));
+		// The chat keeps the message even if there's no reply, so it only goes
+		// back to the box if it couldn't be added.
+		if (done || (getChat(id)?.messages.length ?? 0) > messageCount) return;
+		if (chat.id !== id) setChatDraft(id, text);
+		else if (!content) content = text;
+	}
+
+	/** Lets the character write without a new message from the user. */
+	function requestReply() {
+		return runChatGeneration(chat.id, (signal) => continueChat(chat, character, { signal }));
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
@@ -333,6 +341,17 @@
 	class="flex flex-col gap-2 p-3"
 	onsubmit={handleSend}
 >
+	{#if problem}
+		<AiErrorMessage {problem} />
+	{/if}
+	{#if unanswered}
+		<div class="flex flex-wrap items-center gap-2 text-sm">
+			<span class="opacity-70">{m.chat_composer_unanswered({ name: character.name })}</span>
+			<button class="btn btn-sm btn-primary btn-soft" type="button" onclick={requestReply}>
+				{m.chat_composer_get_reply()}
+			</button>
+		</div>
+	{/if}
 	<div class="relative">
 		<textarea
 			class="textarea textarea-bordered w-full pb-14 md:pb-10"
@@ -430,28 +449,26 @@
 				{/if}
 			</button>
 		{/if}
-		<button
-			class="btn btn-md btn-primary btn-soft btn-circle absolute right-2 bottom-2 md:btn-sm"
-			type="submit"
-			aria-label={sending ? m.chat_composer_stop() : m.chat_composer_send()}
-		>
-			{#if sending}
-				<svg
-					viewBox="0 0 24 24"
-					width="16"
-					height="16"
-					fill="currentColor"
-					aria-hidden="true"
-				>
-					<rect
-						x="6"
-						y="6"
-						width="12"
-						height="12"
-						rx="1.5"
-					/>
+		{#if sending}
+			<button
+				class="btn btn-md btn-primary btn-soft absolute right-2 bottom-2 md:btn-sm"
+				type="button"
+				onclick={() => stopChatGeneration(chat.id)}
+			>
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+					<rect x="6" y="6" width="12" height="12" rx="1.5" />
 				</svg>
-			{:else}
+				{m.chat_composer_stop()}
+			</button>
+		{:else}
+			<button
+				class="btn btn-md btn-primary btn-soft btn-circle absolute right-2 bottom-2 md:btn-sm"
+				type="submit"
+				disabled={!content.trim()}
+				aria-label={m.chat_composer_send()}
+				title={m.chat_composer_send()}
+				onclick={(event) => Date.now() - endedAt < 500 && event.preventDefault()}
+			>
 				<svg
 					viewBox="0 0 24 24"
 					width="16"
@@ -466,26 +483,30 @@
 					<path d="M12 19V5" />
 					<path d="M5 12l7-7 7 7" />
 				</svg>
-			{/if}
-		</button>
+			</button>
+		{/if}
 	</div>
-	{#if contextSize > 0 && historyTokens > 0}
-		<p
-			class="text-right text-xs opacity-50"
-			class:text-warning={promptTokens > contextSize}
-			title={m.chat_composer_token_usage_hint()}
-		>
-			{m.chat_composer_token_usage({
-				used: formatTokenCount(promptTokens),
-				total: formatTokenCount(contextSize),
-			})}
-		</p>
-	{/if}
+	<div class="flex items-center gap-2">
+		{#if !sending && lastMessage?.role === "character" && !content.trim()}
+			<button class="btn btn-xs btn-ghost" type="button" onclick={requestReply}>
+				{m.chat_composer_another_message({ name: character.name })}
+			</button>
+		{/if}
+		{#if contextSize > 0 && historyTokens > 0}
+			<p
+				class="ml-auto text-right text-xs opacity-50"
+				class:text-warning={promptTokens > contextSize}
+				title={m.chat_composer_token_usage_hint()}
+			>
+				{m.chat_composer_token_usage({
+					used: formatTokenCount(promptTokens),
+					total: formatTokenCount(contextSize),
+				})}
+			</p>
+		{/if}
+	</div>
 	{#if error}
 		<p class="text-error text-sm">{error}</p>
-	{/if}
-	{#if problem}
-		<AiErrorMessage {problem} />
 	{/if}
 </form>
 
