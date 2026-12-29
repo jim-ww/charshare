@@ -20,12 +20,14 @@ type settings struct {
 	app *App
 	tab string
 
-	account  accountForm
-	personas personaForm
-	numbers  map[string]string // as typed
-	picker   tagPicker
-	authors  string
-	check    *aiCheck
+	account    accountForm
+	personas   personaForm
+	numbers    map[string]string // as typed
+	picker     tagPicker
+	author     string // to block
+	blocking   bool
+	blockError string
+	check      *aiCheck
 
 	relays         string
 	ownRelays      string
@@ -58,7 +60,6 @@ func (a *App) openSettings(tab string) {
 			a.menu.tab = a.settingsTab
 		}
 		a.Forget("settings/")
-		a.menu.authors = strings.Join(a.preferences.BlockedAuthors, ", ")
 		a.menu.relays = strings.Join(a.preferences.Relays, "\n")
 	}
 	if tab != "" {
@@ -643,18 +644,74 @@ func (s *settings) drawContent(c *ui.Column) {
 		s.picker.draw(c, "settings/tag", blocked, func(tag string) { a.set("blockedTags", toggle(a.preferences.BlockedTags, tag)) })
 	})
 	if len(blocked) > 0 {
-		c.Label(strings.Join(blocked, ", "))
+		c.Gap(1)
+		flow := c.Flow()
+		for _, tag := range blocked {
+			if flow.Button("settings/blocked-tag/"+tag, tag+" ✕", ui.Plain) {
+				a.set("blockedTags", toggle(blocked, tag))
+			}
+			a.Explain("settings/blocked-tag/"+tag, m("tui_unblock_tag"))
+		}
+		flow.End()
 	}
-	c.Faint(m("content_tab_blocked_tags_hint"))
+	c.Faint(m("tui_blocked_tags_hint"))
 	c.Gap(1)
-	c.Label(m("content_tab_blocked_authors_label"))
-	s.area(c, "authors", &s.authors, "", 2)
-	c.Faint(m("content_tab_blocked_authors_hint"))
+	c.Line()
 	c.Gap(1)
-	if s.saveButton(c, "authors-save", m("content_tab_save"), ui.Plain) {
-		a.set("blockedAuthors", trimmed(strings.Split(s.authors, ",")))
-		s.savedAt["authors-save"] = time.Now()
+
+	c.Label(m("tui_blocked_authors_label"))
+	c.Faint(m("tui_blocked_authors_hint"))
+	c.Gap(1)
+	for _, author := range a.preferences.BlockedAuthors {
+		label := m("tui_unblock")
+		button := ui.Rect{X: c.X + c.W - ui.ButtonWidth(label) - 1, Y: c.Y, W: ui.ButtonWidth(label), H: 1}
+		name := ui.Truncate(ui.OneLine(a.browser.author(author)), max(button.X-c.X-20, 8))
+		x := c.X + a.Print(c.X, c.Y, name, ui.Style{Color: a.Theme.BaseContent, Bold: true})
+		if key := author[:min(8, len(author))] + "…"; key != name {
+			a.Print(x+2, c.Y, key, ui.Style{Color: a.Theme.Faint()})
+		}
+		if a.Button("settings/unblock/"+author, button, label, ui.Plain) {
+			a.toggleBlocked(author)
+		}
+		c.Gap(1)
 	}
+	a.browser.loadNames()
+	if len(a.preferences.BlockedAuthors) == 0 {
+		c.Faint(m("tui_no_blocked_authors"))
+	}
+	c.Gap(1)
+	r := c.Row(1)
+	block := m("tui_card_block")
+	button := ui.Rect{X: r.X + r.W - ui.ButtonWidth(block) - 1, Y: r.Y, W: ui.ButtonWidth(block), H: 1}
+	r.W = button.X - r.X - 1
+	_, entered := a.Edit("settings/block", r, &s.author, ui.Field{Placeholder: m("tui_block_author_placeholder"), Submit: true, Brief: true})
+	usable := !s.blocking && strings.TrimSpace(s.author) != ""
+	if (a.Button("settings/block/add", button, block, enabled(ui.Plain, usable)) || entered) && usable {
+		s.blockAuthor()
+	}
+	c.Error(s.blockError)
+}
+
+// blockAuthor blocks who was typed in, by name or key.
+func (s *settings) blockAuthor() {
+	a, typed := s.app, strings.TrimPrefix(strings.TrimSpace(s.author), "@")
+	s.blocking, s.blockError = true, ""
+	fetched(a, func(ctx context.Context) (string, error) {
+		return a.Social.FindAuthor(ctx, typed)
+	}, func(author string, err error) {
+		s.blocking = false
+		switch {
+		case err != nil:
+			s.blockError = problem(err)
+		case author == "":
+			s.blockError = m("tui_block_author_unknown", "name", typed)
+		default:
+			s.author = ""
+			if !slices.Contains(a.preferences.BlockedAuthors, author) {
+				a.toggleBlocked(author)
+			}
+		}
+	})
 }
 
 // Comments.

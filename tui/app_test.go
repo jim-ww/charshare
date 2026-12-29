@@ -985,6 +985,27 @@ func TestEncryption(t *testing.T) {
 	f.until(func() bool { return f.phase == ready })
 }
 
+func TestBlocked(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	prepare(t, network.Offline, func(s *api.Services) {
+		if _, err := s.Data.UpdatePreferences(patch(map[string]any{"blockedAuthors": []string{key}, "blockedTags": []string{"male", "smut"}})); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, nil)
+	f.do(func() { f.names[key] = "oldoak" })
+	f.settings("content")
+	f.see("oldoak  abababab…")
+	f.press("settings/unblock/" + key)
+	f.see(m("tui_no_blocked_authors"))
+	f.press("settings/blocked-tag/male")
+	f.until(func() bool { return len(f.preferences.BlockedTags) == 1 && len(f.preferences.BlockedAuthors) == 0 })
+	f.enter("settings/block", "@"+strings.ToUpper(key))
+	f.see("oldoak")
+	f.enter("settings/block", "nobody") // can't be looked up offline
+	f.until(func() bool { return f.menu.blockError != "" && f.menu.author == "nobody" })
+}
+
 func TestErase(t *testing.T) {
 	var before string
 	prepare(t, network.Offline, func(s *api.Services) {
