@@ -634,7 +634,7 @@ type notice struct {
 	kind  noticeKind
 	label string // of the action, if there is one
 	do    func()
-	stays bool // when the action is used
+	stays bool // when the action is used, but not above dialogs
 }
 
 // notify shows a message until time is over, or until the user closes it if
@@ -664,6 +664,9 @@ func (a *App) notifyError(err error) {
 func (a *App) drawNotices() {
 	screen, y := a.Screen(), 2
 	for i, n := range slices.Clone(a.notices) {
+		if n.stays && len(a.dialogs) > 0 { // it can wait
+			continue
+		}
 		t := a.Theme
 		color, fill := t.InfoContent, t.Info
 		switch n.kind {

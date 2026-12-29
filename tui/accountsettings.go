@@ -192,7 +192,7 @@ func (s *settings) drawProfile(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 	c.Heading(m("account_tab_backup_heading"))
-	c.Faint(m("account_tab_backup_body"))
+	c.Faint(m("tui_account_backup_body"))
 	if s.button(c, "account-export", m("account_tab_download_backup"), ui.Plain) {
 		a.exportData(backup.Account)
 	}

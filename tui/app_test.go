@@ -884,6 +884,7 @@ func TestNotices(t *testing.T) {
 	f.until(func() bool { return f.menu == nil })
 	f.settings("account")
 	f.press("settings/account-export")
+	f.see("This file contains the secret key")
 	f.press("file/no")
 	f.see("Back it up")
 	f.press("settings/account-export")

@@ -38,11 +38,19 @@ func (a *App) exportData(chosen ...backup.Category) {
 			a.notify(m("data_tab_export_failed", "message", err.Error()), noticeError, 0)
 			return
 		}
-		a.saveFile(file.Name, func() ([]byte, error) { return file.Data, nil }, func() {
+		d := a.saveFile(file.Name, func() ([]byte, error) { return file.Data, nil }, func() {
 			if a.backupNotice != nil && slices.Contains(chosen, backup.Account) {
 				a.dismiss(a.backupNotice)
 			}
 		})
+		switch {
+		case slices.Contains(chosen, backup.Account):
+			d.hint = m("tui_export_account_readable")
+		case slices.Contains(chosen, backup.Preferences):
+			d.hint = m("tui_export_preferences_readable")
+		default:
+			d.hint = m("tui_export_readable")
+		}
 	})
 }
 
@@ -132,7 +140,7 @@ func (s *settings) drawData(c *ui.Column) {
 	if s.button(c, "export", m("data_tab_download"), enabled(ui.Primary, len(chosen) > 0)) {
 		a.exportData(chosen...)
 	}
-	c.Faint(m("data_tab_download_hint"))
+	c.Faint(m("data_tab_download_hint") + " " + m("tui_export_not_encrypted"))
 	divide()
 
 	c.Heading(m("data_tab_import_heading"))
