@@ -783,6 +783,11 @@ func TestBackup(t *testing.T) {
 	f.fill("settings/persona-name", "Knight")
 	f.press("settings/persona-create")
 	f.until(func() bool { return len(f.personas) == 2 })
+	var edit string
+	f.do(func() { edit = "settings/persona/" + f.personas[1].ID })
+	f.press(edit + "/edit")
+	f.press(edit + "/cancel")
+	f.until(func() bool { return f.Focused(edit + "/edit") })
 	f.noticed(m("tui_persona_created", "name", "Knight"))
 
 	f.settings("data")

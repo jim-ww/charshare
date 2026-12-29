@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/gdamore/tcell/v3"
@@ -55,6 +56,34 @@ func (t *Theme) Faint() Color { return t.BaseContent.Mix(t.Base100, 0.4) }
 
 // Border is for lines around things.
 func (t *Theme) Border() Color { return t.BaseContent.Mix(t.Base100, 0.75) }
+
+// Readable returns a color for text on a background: the given one, mixed with
+// that of normal text as far as it takes to make it stand out.
+func (t *Theme) Readable(c, background Color) Color {
+	for part := 0.0; part < 1; part += 0.1 {
+		if mixed := c.Mix(t.BaseContent, part); contrast(mixed, background) >= minContrast {
+			return mixed
+		}
+	}
+	return t.BaseContent
+}
+
+const minContrast = 4.5 // as WCAG recommends
+
+func contrast(a, b Color) float64 {
+	luminance := func(c Color) float64 {
+		linear := func(v uint8) float64 {
+			if s := float64(v) / 255; s > 0.04045 {
+				return math.Pow((s+0.055)/1.055, 2.4)
+			} else {
+				return s / 12.92
+			}
+		}
+		return 0.2126*linear(c.R) + 0.7152*linear(c.G) + 0.0722*linear(c.B)
+	}
+	x, y := luminance(a), luminance(b)
+	return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+}
 
 //go:embed themes.json
 var packedThemes []byte

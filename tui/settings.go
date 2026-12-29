@@ -91,7 +91,7 @@ func (s *settings) load() {
 func (s *settings) draw() {
 	a := s.app
 	screen := a.Screen()
-	width, height := min(104, screen.W), min(40, screen.H)
+	width, height := min(104, screen.W), min(40, screen.H-1) // the footer has the key to close it
 	if a.Modal("settings", width, height, func(c *ui.Column) {
 		draw := map[string]func(*ui.Column){
 			"account": s.drawAccount, "personas": s.drawPersonas, "general": s.drawGeneral, "network": s.drawNetwork,
@@ -208,6 +208,10 @@ func (s *settings) drawPersonas(c *ui.Column) {
 	for i, p := range a.personas {
 		id := "settings/persona/" + p.ID
 		if f.editing == p.ID {
+			stop := func() {
+				f.editing = ""
+				a.Focus(id + "/edit")
+			}
 			a.Edit(id+"/name", c.Row(1), &f.name, ui.Field{Placeholder: m("personas_tab_name_placeholder")})
 			c.Gap(1)
 			s.area(c, "persona/"+p.ID+"/description", &f.description, m("personas_tab_description_placeholder"), 3)
@@ -220,11 +224,11 @@ func (s *settings) drawPersonas(c *ui.Column) {
 					a.changePersonas(func() error {
 						_, err := a.Data.UpdatePersona(p.ID, name, description)
 						return err
-					}, done(func() { f.editing = "" }))
+					}, done(stop))
 				}
 			}
 			if flow.Button(id+"/cancel", m("personas_tab_cancel"), ui.Plain) {
-				f.editing = ""
+				stop()
 			}
 			flow.End()
 			c.Gap(1)
@@ -345,6 +349,9 @@ func (s *settings) drawGeneral(c *ui.Column) {
 	if c.Checkbox("settings/vim", m("tui_vim_label"), &vim) {
 		a.changeView(func(v *viewSettings) { v.PlainKeys = !vim })
 	}
+	hint := &ui.Column{UI: a.UI, X: c.X + 4, Y: c.Y, W: c.W - 4}
+	hint.Faint(m("tui_vim_hint"))
+	c.Y = hint.Y
 	if c.Checkbox("settings/blocks", m("tui_blocks_label"), &blocks) {
 		a.changeView(func(v *viewSettings) { v.MovingBlocks = blocks })
 	}

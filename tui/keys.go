@@ -227,8 +227,8 @@ func (a *App) drawHints(r ui.Rect) {
 			return false
 		}
 		place := ui.Rect{X: x, Y: r.Y, W: w, H: 1}
-		at := x + a.Print(x, r.Y, key, ui.Style{Color: a.Theme.Primary, Bold: true})
-		a.Print(at, r.Y, label, ui.Style{Color: a.Theme.Faint()})
+		at := x + a.Print(x, r.Y, key, ui.Style{Color: a.Theme.Readable(a.Theme.Primary, a.Theme.Base200), Bold: true})
+		a.Print(at, r.Y, label, ui.Style{Color: a.Theme.Readable(a.Theme.Faint(), a.Theme.Base200)})
 		x += w + 2
 		if a.Clicked(place) {
 			do()
@@ -240,7 +240,7 @@ func (a *App) drawHints(r ui.Rect) {
 		label, escape := m("tui_key_stop_typing"), a.Blur
 		switch mode := a.Mode(); mode {
 		case "normal", "visual":
-			x += a.Print(x, r.Y, m("tui_mode_"+mode), ui.Style{Color: a.Theme.Accent, Bold: true}) + 2
+			x += a.Print(x, r.Y, m("tui_mode_"+mode), ui.Style{Color: a.Theme.Readable(a.Theme.Accent, a.Theme.Base200), Bold: true}) + 2
 			if mode == "visual" {
 				label, escape = m("tui_key_normal_mode"), a.Normal
 			} else {

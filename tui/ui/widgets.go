@@ -48,7 +48,7 @@ func (c *Column) Heading(text string) {
 
 func (c *Column) Error(text string) {
 	if text != "" {
-		c.Text(text, Style{Color: c.Theme.Error})
+		c.Text(text, Style{Color: c.Theme.Readable(c.Theme.Error, c.Theme.Base100)})
 	}
 }
 
@@ -144,13 +144,14 @@ func (u *UI) Button(id string, r Rect, label string, look Look) bool {
 	}
 	s := Style{Color: color, Bold: look == Primary || look == Selected}
 	if focused {
-		s.Color, background, s.Bold = background, color, true
-		if look == Ghost {
-			s.Color, background = t.Base100, t.BaseContent
-		}
+		// Not in the color of any look, as that would seem to have the keyboard.
+		s.Color, background, s.Bold = t.Base100, t.BaseContent, true
 	}
 	u.Fill(r, background)
 	label = Truncate(OneLine(label), r.W)
+	if focused && ButtonWidth(label) <= r.W {
+		label = "[" + label + "]"
+	}
 	u.Print(r.X+max(r.W-Width(label), 0)/2, r.Y+r.H/2, label, s)
 	return pressed
 }
@@ -467,6 +468,9 @@ func (u *UI) scrollbar(id string, r Rect, s *scroll, bottom int) {
 		u.Print(track.X, y, "▐", Style{Color: color})
 	}
 }
+
+// InModal reports whether something covers the page and takes all keys.
+func (u *UI) InModal() bool { return len(u.modalsBefore) > 0 }
 
 // Modal draws a box in the middle of the screen. It returns whether the user
 // wants to close it, with Escape or a click outside.

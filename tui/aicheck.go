@@ -49,7 +49,7 @@ func (s *settings) drawCheck(c *ui.Column) {
 		return
 	}
 	if check.err == nil {
-		c.Text("✓ "+m("tui_ai_test_ok"), ui.Style{Color: a.Theme.Success})
+		c.Text("✓ "+m("tui_ai_test_ok"), ui.Style{Color: a.Theme.Readable(a.Theme.Success, a.Theme.Base100)})
 		return
 	}
 	failure := a.aiProblem(check.err) // as in chats

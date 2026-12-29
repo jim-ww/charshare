@@ -497,7 +497,7 @@ func (a *App) drawStatus(r ui.Rect) {
 		}
 		x -= ui.Width(mode)
 		place := ui.Rect{X: x, Y: r.Y, W: ui.Width(mode), H: 1}
-		a.Print(x, r.Y, mode, ui.Style{Color: look, Bold: true})
+		a.Print(x, r.Y, mode, ui.Style{Color: t.Readable(look, t.Base200), Bold: true})
 		if a.Clicked(place) {
 			a.openSettings("network")
 		}
@@ -506,7 +506,7 @@ func (a *App) drawStatus(r ui.Rect) {
 	if tip := a.Tip(); tip != "" {
 		left += a.Print(left, r.Y, ui.Truncate(ui.OneLine(tip), x-2), ui.Style{Color: t.BaseContent}) + 3
 	}
-	if space := (ui.Rect{X: left, Y: r.Y, W: x - left - 1, H: 1}); a.phase == ready && (a.menu != nil || len(a.dialogs) > 0) {
+	if space := (ui.Rect{X: left, Y: r.Y, W: x - left - 1, H: 1}); a.phase == ready && (a.menu != nil || len(a.dialogs) > 0 || a.InModal()) {
 		a.drawDialogHints(space)
 	} else if a.phase == ready {
 		a.drawHints(space)
@@ -530,14 +530,14 @@ func (a *App) drawDialogHints(r ui.Rect) {
 	}
 	x := r.X
 	if mode := a.Mode(); a.Typing() && (mode == "normal" || mode == "visual") {
-		x += a.Print(x, r.Y, m("tui_mode_"+mode), ui.Style{Color: a.Theme.Accent, Bold: true}) + 2
+		x += a.Print(x, r.Y, m("tui_mode_"+mode), ui.Style{Color: a.Theme.Readable(a.Theme.Accent, a.Theme.Base200), Bold: true}) + 2
 	}
 	for _, hint := range hints {
 		if x+ui.Width(hint[0])+1+ui.Width(hint[1]) > r.X+r.W {
 			return
 		}
-		x += a.Print(x, r.Y, hint[0], ui.Style{Color: a.Theme.Primary, Bold: true}) + 1
-		x += a.Print(x, r.Y, hint[1], ui.Style{Color: a.Theme.Faint()}) + 2
+		x += a.Print(x, r.Y, hint[0], ui.Style{Color: a.Theme.Readable(a.Theme.Primary, a.Theme.Base200), Bold: true}) + 1
+		x += a.Print(x, r.Y, hint[1], ui.Style{Color: a.Theme.Readable(a.Theme.Faint(), a.Theme.Base200)}) + 2
 	}
 }
 
