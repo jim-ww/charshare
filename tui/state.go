@@ -235,13 +235,15 @@ func (a *App) pubkey() string {
 	return a.account.Keyring.PublicKey
 }
 
-// needAccount sends guests to where they can make an account.
-func (a *App) needAccount() bool {
+// withAccount does something that guests can't. They get to where they can make
+// an account, after which it's done.
+func (a *App) withAccount(do func()) {
 	if a.registered() {
-		return false
+		do()
+		return
 	}
 	a.openSettings("account")
-	return true
+	a.menu.then = do
 }
 
 func (a *App) showAccount(account data.Account) {

@@ -69,3 +69,10 @@ func (u *UI) Edits(name string) bool {
 func (u *UI) Combo(names ...string) bool {
 	return u.in.key != nil && !u.Edits(keyName(u.in.key)) && u.Hit(names...)
 }
+
+// Enters reports whether Enter does something in the field with the keyboard,
+// other than breaking the line.
+func (u *UI) Enters() bool {
+	e := u.editors[u.focus]
+	return e != nil && e.enter
+}

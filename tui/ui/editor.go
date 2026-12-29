@@ -41,6 +41,7 @@ type editor struct {
 	typed  bool // so that a word is undone as a whole
 	reveal bool // the cursor, as it was moved
 	filled bool // there is text
+	enter  bool // is for more than a new line
 
 	// For vim keys.
 	plain       bool
@@ -312,7 +313,7 @@ func (u *UI) Edit(id string, r Rect, value *string, f Field) (changed, submitted
 		e.show(*value, lines, inner, f)
 		u.focusMoved = u.focusMoved || focused
 	}
-	e.reveal, e.filled = false, *value != ""
+	e.reveal, e.filled, e.enter = false, *value != "", f.Submit
 	e.escape = focused && u.Vim && !f.plain() && *value != "" && (!u.normal || e.visual || e.keys != "")
 	u.drawEdit(e, r, inner, *value, lines, focused, f)
 	return *value != before, submitted

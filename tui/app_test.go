@@ -411,11 +411,10 @@ func TestPublish(t *testing.T) {
 	f.press("character/publish")
 	f.press("settings/create") // guests can't
 	f.fill("settings/profile/username", "alice")
+	f.send(tcell.KeyEnter, 0)
+	f.until(func() bool { return f.Focused("settings/profile/description") })
 	f.press("settings/profile/save")
-	f.see(m("tui_profile_current"))
-	f.do(func() { f.menu = nil })
-	f.press("character/publish")
-	f.see(m("char_detail_published"))
+	f.see(m("char_detail_published")) // as that goes on
 	f.until(func() bool { return !f.isLocalOnly(id) })
 	f.do(func() { id = f.route().id })
 	f.quit()
@@ -427,7 +426,8 @@ func TestPublish(t *testing.T) {
 	f.press("characters/card/" + id)
 	f.see("@alice")
 	f.press("character/like")
-	f.noticed(data.ErrNoAccount.Error())
+	f.see(m("account_tab_choice_heading"))
+	f.do(func() { f.menu = nil }) // gives up
 
 	f.settings("network")
 	f.press("network/" + string(network.Full))

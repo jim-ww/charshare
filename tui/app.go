@@ -522,7 +522,12 @@ func (a *App) drawStatus(r ui.Rect) {
 
 // drawDialogHints shows the keys for what is above the page.
 func (a *App) drawDialogHints(r ui.Rect) {
-	hints := [][2]string{{"Tab", m("tui_key_next_area")}, {"Enter", m("tui_key_choose")}}
+	hints := [][2]string{{"Tab", m("tui_key_next_area")}}
+	if !a.Typing() {
+		hints = append(hints, [2]string{"Enter", m("tui_key_choose")})
+	} else if a.Enters() {
+		hints = append(hints, [2]string{"Enter", m("tui_network_continue")})
+	}
 	escape := m("user_profile_close")
 	if a.EscapeStays() {
 		escape = m("tui_key_normal_mode")

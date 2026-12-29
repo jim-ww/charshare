@@ -82,6 +82,19 @@ func (p *characterPage) loadLikes() {
 	})
 }
 
+func (p *characterPage) like() {
+	a := p.app
+	fetched(a, func(ctx context.Context) (social.Likes, error) {
+		return a.Social.ToggleLike(ctx, social.LikeTarget{ID: p.id})
+	}, func(likes social.Likes, err error) {
+		if err != nil {
+			a.notifyError(err)
+			return
+		}
+		a.likes[p.id] = likes
+	})
+}
+
 func (p *characterPage) loadComments() {
 	a := p.app
 	p.loadingComments++
@@ -251,8 +264,8 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 		if a.followed[character.Author] {
 			label, look = m("char_detail_unfollow_author"), ui.Plain
 		}
-		if flow.Button("character/follow", label, look) && !a.needAccount() {
-			a.toggleFollow(character.Author)
+		if flow.Button("character/follow", label, look) {
+			a.withAccount(func() { a.toggleFollow(character.Author) })
 		}
 	}
 	flow.End()
@@ -272,15 +285,7 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 		}
 		c.Gap(1)
 		if c.Flow().Button("character/like", label, look) {
-			fetched(a, func(ctx context.Context) (social.Likes, error) {
-				return a.Social.ToggleLike(ctx, social.LikeTarget{ID: p.id})
-			}, func(likes social.Likes, err error) {
-				if err != nil {
-					a.notifyError(err)
-					return
-				}
-				a.likes[p.id] = likes
-			})
+			a.withAccount(p.like)
 		}
 		c.Gap(1)
 	}
@@ -371,9 +376,9 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	case own == nil:
 	case !own.Published:
 		action("publish", m("char_detail_publish"), m("char_detail_publishing"), ui.Primary, func() {
-			if !a.needAccount() {
+			a.withAccount(func() {
 				p.change("publish", "tui_published", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
-			}
+			})
 		})
 	case character.Deleted:
 		action("restore", m("tui_publish_again"), m("char_detail_publishing"), ui.Primary, func() {
@@ -574,14 +579,15 @@ func (p *characterPage) drawComments(c *ui.Column) {
 	if p.posting {
 		label = m("char_detail_posting")
 	}
-	if p.drawCommentField(c, "character/comment", m("char_detail_comment_placeholder"), label, &p.comment, nil) && !a.needAccount() {
-		content := strings.TrimSpace(p.comment)
-		p.post(content, "", func(err error) {
-			if err != nil {
-				a.notifyError(err)
-				return
-			}
-			p.comment = ""
+	if p.drawCommentField(c, "character/comment", m("char_detail_comment_placeholder"), label, &p.comment, nil) {
+		a.withAccount(func() {
+			p.post(strings.TrimSpace(p.comment), "", func(err error) {
+				if err != nil {
+					a.notifyError(err)
+					return
+				}
+				p.comment = ""
+			})
 		})
 	}
 	if !a.registered() {
@@ -658,15 +664,17 @@ func (p *characterPage) drawComments(c *ui.Column) {
 				inside.Error(p.replyFailure)
 			}
 			cancel := func() { p.replyRoot, p.replyTo, p.replyFailure = "", "", "" }
-			if p.drawCommentField(inside, "character/reply", m("char_detail_reply_placeholder"), m("char_detail_post_comment"), &p.reply, cancel) && !a.needAccount() {
-				p.replyFailure = ""
-				p.post(strings.TrimSpace(p.reply), p.replyTo, func(err error) {
-					if err != nil {
-						p.replyFailure = problem(err)
-						return
-					}
-					p.reply = ""
-					cancel()
+			if p.drawCommentField(inside, "character/reply", m("char_detail_reply_placeholder"), m("char_detail_post_comment"), &p.reply, cancel) {
+				a.withAccount(func() {
+					p.replyFailure = ""
+					p.post(strings.TrimSpace(p.reply), p.replyTo, func(err error) {
+						if err != nil {
+							p.replyFailure = problem(err)
+							return
+						}
+						p.reply = ""
+						cancel()
+					})
 				})
 			}
 		}

@@ -63,6 +63,13 @@ func (s *settings) drawAccount(c *ui.Column) {
 					n := a.notify(m("tui_account_created_notice"), noticeWarning, 0)
 					n.label, n.do = m("tui_save_account_backup"), func() { a.exportData(backup.Account) }
 					n.stays, a.backupNotice = true, n
+					if s.then != nil {
+						if a.menu == s {
+							a.menu = nil
+						}
+						s.then()
+						s.then = nil
+					}
 				})
 			})
 			return
@@ -80,19 +87,22 @@ func (s *settings) drawAccount(c *ui.Column) {
 func (s *settings) drawProfileForm(c *ui.Column, submit, working string, cancel func(), save func(identity.ProfileFields)) {
 	a, f := s.app, &s.account
 	c.Label(m("account_tab_username_label"))
-	a.Edit("settings/profile/username", c.Row(1), &f.fields.Username, ui.Field{})
+	if _, entered := a.Edit("settings/profile/username", c.Row(1), &f.fields.Username, ui.Field{Submit: true}); entered {
+		a.Focus("settings/profile/description")
+	}
 	c.Gap(1)
 	c.Label(m("account_tab_description_label"))
 	s.area(c, "profile/description", &f.fields.Description, "", 3)
 	c.Gap(1)
 	c.Label(m("account_tab_image_url_label"))
-	a.Edit("settings/profile/image", c.Row(1), &f.fields.ImageURL, ui.Field{Placeholder: m("account_tab_image_url_placeholder")})
+	_, entered := a.Edit("settings/profile/image", c.Row(1), &f.fields.ImageURL, ui.Field{Placeholder: m("account_tab_image_url_placeholder"), Submit: true})
 	c.Gap(1)
 	if f.saving {
 		submit = working
 	}
 	flow := c.Flow()
-	if flow.Button("settings/profile/save", submit, enabled(ui.Primary, !f.saving && strings.TrimSpace(f.fields.Username) != "")) {
+	usable := !f.saving && strings.TrimSpace(f.fields.Username) != ""
+	if (flow.Button("settings/profile/save", submit, enabled(ui.Primary, usable)) || entered) && usable {
 		f.saving, f.failure = true, ""
 		fields := f.fields
 		fields.ImageURL = strings.TrimSpace(fields.ImageURL)
@@ -116,6 +126,11 @@ func (s *settings) signIn(secret string) {
 		}
 		f.key, f.imported, f.editing = "", true, false
 		a.switchAccount(account)
+		if s.then != nil && a.menu == s { // back to what needs one, which may look different now
+			a.menu = nil
+			a.notify(m("account_tab_switched"), noticeSuccess, noticeTime)
+		}
+		s.then = nil
 	})
 }
 

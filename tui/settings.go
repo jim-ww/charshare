@@ -39,6 +39,8 @@ type settings struct {
 	loadingComments bool
 
 	data dataForm
+
+	then func() // once there is an account, if the user came for that
 }
 
 type ownRelaysState int

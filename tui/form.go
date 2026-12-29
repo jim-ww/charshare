@@ -671,7 +671,7 @@ func (p *formPage) drawDetails(c *ui.Column) {
 	c.Faint(m("char_form_guest_notice_before"))
 	flow = c.Flow()
 	if flow.Button("form/account", m("char_form_guest_create_account"), ui.Plain) {
-		a.openSettings("account")
+		a.withAccount(func() {}) // which leads back here
 	}
 	flow.End()
 	c.Faint(m("char_form_guest_notice_after"))

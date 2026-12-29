@@ -164,8 +164,11 @@ func (d *profileDialog) draw() {
 				if a.followed[d.pubkey] {
 					label, look = m("user_profile_unfollow"), ui.Plain
 				}
-				if flow.Button("profile/follow", label, look) && !a.needAccount() {
-					a.toggleFollow(d.pubkey)
+				if flow.Button("profile/follow", label, look) {
+					if !a.registered() {
+						a.close(d) // as it covers the settings
+					}
+					a.withAccount(func() { a.toggleFollow(d.pubkey) })
 				}
 			}
 			flow.End()
