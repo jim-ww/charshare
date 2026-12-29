@@ -14,7 +14,8 @@
 	}
 </script>
 
-<div class="toast toast-top toast-end z-[60]">
+<!-- Below the navigation and the bar of a chat, which stay usable that way. -->
+<div class="toast toast-top toast-end top-34! z-[60] max-w-[calc(100vw-2rem)] whitespace-normal sm:top-28! sm:max-w-md">
 	{#each getNotifications() as notification (notification.id)}
 		<div class="alert {kindToAlertClass[notification.kind]} shadow-lg">
 			<span>{notification.message}</span>

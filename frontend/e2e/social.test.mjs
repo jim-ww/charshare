@@ -338,7 +338,9 @@ inEachBrowser((t) => {
 		await card('Blockable').first().waitFor({ state: 'detached' });
 		await press('Undo');
 		await card('Blockable Two').first().getByTitle('Hide character').click();
-		await t.page.getByText(/^Blockable Two is hidden from the list/).waitFor();
+		const notice = await t.page.getByText(/^Blockable Two is hidden from the list/).boundingBox();
+		const navigation = await t.page.locator('nav').first().boundingBox();
+		assert.ok(notice.y > navigation.y + navigation.height, 'the notice covers the navigation');
 		await card('Blockable Two').first().waitFor({ state: 'detached' });
 		await press('Undo');
 		await card('Blockable Two').first().getByTitle('Block author').click();
