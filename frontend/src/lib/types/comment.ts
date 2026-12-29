@@ -12,4 +12,9 @@ export interface CommentFields {
   parent_id: CommentId | null; // null = top-level comment, otherwise the comment being replied to
 }
 
-export type Comment = CommentFields & Signed & Tombstonable;
+export type Comment = CommentFields &
+  Signed &
+  Tombstonable & {
+    /** Whether the user has blocked the author. */
+    blocked: boolean;
+  };

@@ -468,7 +468,7 @@ func TestPublish(t *testing.T) {
 	})
 	f.unsee("Nice elf!")
 	f.unsee(m("char_detail_all_comments_hidden"))
-	f.see(m("tui_comments_blocked_one"))
+	f.see(m("char_detail_comments_blocked_one"))
 	f.press("character/blocked-comments")
 	f.see("Nice elf!")
 	f.settings("comments")

@@ -625,15 +625,15 @@ func (p *characterPage) drawComments(c *ui.Column) {
 	}
 	if blocked > 0 {
 		flow := c.Flow()
-		label := m("tui_comments_blocked", "count", itoa(blocked))
+		label := m("char_detail_comments_blocked", "count", itoa(blocked))
 		if blocked == 1 {
-			label = m("tui_comments_blocked_one")
+			label = m("char_detail_comments_blocked_one")
 		}
 		place := flow.Next(ui.Width(label), 1)
 		a.Print(place.X, place.Y, label, ui.Style{Color: a.Theme.Faint()})
-		button := m("tui_show_text")
+		button := m("text_show")
 		if p.showBlocked {
-			button = m("tui_hide_text")
+			button = m("text_hide")
 		}
 		if flow.Button("character/blocked-comments", button, ui.Plain) {
 			p.showBlocked = !p.showBlocked
@@ -647,7 +647,7 @@ func (p *characterPage) drawComments(c *ui.Column) {
 			continue
 		}
 		if hides(comment) && slices.ContainsFunc(p.comments, func(reply *social.Comment) bool { return reply.ParentID == data.Ref(comment.ID) && shown(reply) }) {
-			c.Text(m("tui_comment_blocked"), ui.Style{Color: a.Theme.Faint(), Italic: true})
+			c.Text(m("char_detail_comment_blocked"), ui.Style{Color: a.Theme.Faint(), Italic: true})
 			c.Gap(1)
 		} else if !shown(comment) {
 			any = any || hides(comment) // which is said above

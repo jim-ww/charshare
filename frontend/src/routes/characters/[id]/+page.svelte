@@ -62,6 +62,7 @@
 	} from "$lib/state/comments.svelte";
 	import {
 		hideComment,
+		getPreferences,
 		isCommentHidden,
 		unhideComment,
 	} from "$lib/state/preferences.svelte";
@@ -145,6 +146,19 @@
 	});
 
 	const comments = $derived(getCommentsFor(id));
+	const blockedComments = $derived(comments.filter((comment) => comment.blocked).length);
+	let showBlockedComments = $state(false);
+	const isShown = (comment: Comment) =>
+		(showBlockedComments || !comment.blocked) && (showHiddenComments || !isCommentHidden(comment.id));
+	const repliesTo = (comment: Comment) => comments.filter((c) => c.parent_id === comment.id && isShown(c));
+
+	// Which comments are by blocked people changes when the user blocks someone.
+	$effect(() => {
+		const blocked = getPreferences().blockedAuthors;
+		if (untrack(() => comments.some((c) => c.blocked !== (blocked.includes(c.author) && c.author !== getCurrentUser())))) {
+			untrack(() => void loadComments(id));
+		}
+	});
 	const commentsLoading = $derived(isLoadingComments(id));
 	const isMine = $derived(
 		character !== null && getCurrentUser() === character.author,
@@ -1099,7 +1113,7 @@
 							{@const visibleComments = comments.filter(
 								(c) =>
 									!c.parent_id &&
-									(showHiddenComments || !isCommentHidden(c.id)),
+									(isShown(c) || (c.blocked && repliesTo(c).length > 0)),
 							)}
 							<label class="label cursor-pointer justify-start gap-2 py-0">
 								<input
@@ -1109,25 +1123,40 @@
 								/>
 								<span class="label-text text-xs">{m.char_detail_show_hidden()}</span>
 							</label>
-							{#if visibleComments.length === 0}
-								<p class="text-sm opacity-60">
-									{m.char_detail_all_comments_hidden()}
+							{#if blockedComments > 0}
+								<p class="my-1 flex items-center gap-2 text-sm">
+									<span class="opacity-60">
+										{blockedComments === 1
+											? m.char_detail_comments_blocked_one()
+											: m.char_detail_comments_blocked({ count: String(blockedComments) })}
+									</span>
+									<button
+										class="btn btn-xs"
+										type="button"
+										onclick={() => (showBlockedComments = !showBlockedComments)}
+									>
+										{showBlockedComments ? m.text_hide() : m.text_show()}
+									</button>
 								</p>
+							{/if}
+							{#if visibleComments.length === 0}
+								{#if comments.some((c) => !c.blocked)}
+									<p class="text-sm opacity-60">
+										{m.char_detail_all_comments_hidden()}
+									</p>
+								{/if}
 							{:else}
 								<ul
 									class="flex flex-col gap-3"
 								>
 									{#each visibleComments as comment (comment.id)}
 										{@const hidden = isCommentHidden(comment.id)}
-										{@const replies = comments.filter(
-											(c) =>
-												c.parent_id === comment.id &&
-												(showHiddenComments || !isCommentHidden(c.id)),
-										)}
+										{@const replies = repliesTo(comment)}
 										<li
 											class="rounded-box bg-base-200 p-3"
 											class:opacity-50={hidden}
 										>
+											{#if isShown(comment)}
 											<div
 												class="flex items-center justify-between gap-2"
 											>
@@ -1198,6 +1227,9 @@
 											</p>
 											{#if comment.deleted}
 												<p class="mt-1 text-xs italic opacity-70">{m.char_detail_comment_delete_requested()}</p>
+											{/if}
+											{:else}
+											<p class="text-sm italic opacity-60">{m.char_detail_comment_blocked()}</p>
 											{/if}
 
 											{#if replies.length > 0}

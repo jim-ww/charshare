@@ -386,6 +386,21 @@ inEachBrowser((t) => {
 		assert.deepEqual(reply.tags.find(([name]) => name === 'A').slice(0, 2), ['A', address]);
 		await t.page.getByText('my reply').waitFor();
 
+		// Blocking someone hides what they wrote, but not the replies to it.
+		await t.page.getByRole('button', { name: 'Settings', exact: true }).click();
+		const settings = t.page.locator('dialog[open]');
+		await settings.getByText('Content', { exact: true }).first().click();
+		await settings.getByPlaceholder('@name or public key').fill(getPublicKey(other));
+		await settings.getByRole('button', { name: 'Block', exact: true }).click();
+		await settings.getByRole('button', { name: 'Unblock', exact: true }).waitFor();
+		await t.page.keyboard.press('Escape');
+		await t.page.getByText('A comment by someone you blocked', { exact: true }).waitFor();
+		await t.page.getByText('my reply').waitFor();
+		assert.equal(await t.page.getByText('their comment').count(), 0);
+		await t.page.getByText('1 comment by someone you blocked').waitFor();
+		await t.page.getByRole('button', { name: 'Show', exact: true }).click();
+		await t.page.getByText('their comment').waitFor();
+
 		await t.page.getByRole('button', { name: /^Like/ }).click();
 		const like = await published(mine(7));
 		assert.equal(like.content, '+');

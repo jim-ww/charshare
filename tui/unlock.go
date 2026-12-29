@@ -19,9 +19,9 @@ type unlockForm struct {
 // revealLabel is for the button next to a passphrase.
 func revealLabel(shown bool) string {
 	if shown {
-		return m("tui_hide_text")
+		return m("text_hide")
 	}
-	return m("tui_show_text")
+	return m("text_show")
 }
 
 func (a *App) drawUnlock() {
