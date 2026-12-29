@@ -955,6 +955,7 @@
 	"tui_help_draft": "Erase or copy what you're writing",
 	"tui_help_sidebar": "Show or hide the chat list",
 	"tui_help_quit": "Quit, if there is nothing to copy",
+	"tui_key_choose": "Choose",
 	"tui_key_next_area": "Next area",
 	"tui_key_tags": "Tags",
 	"tui_about": "About Charshare",

@@ -388,10 +388,11 @@ func (s *settings) drawNetwork(c *ui.Column) {
 	a := s.app
 	c.Heading(m("tui_network_heading"))
 	c.Gap(1)
-	mode := a.network.Mode
-	a.drawNetworkChoice(c)
-	if a.network.Mode != mode && s.ownRelaysError != "" {
-		s.loadOwnRelays()
+	if choice := a.network; a.drawNetworkChoice(c, &choice) {
+		a.setNetwork(choice.Settings)
+		if s.ownRelaysError != "" {
+			s.loadOwnRelays()
+		}
 	}
 	c.Gap(1)
 	c.Line()

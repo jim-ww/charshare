@@ -345,7 +345,7 @@ func (a *App) load(fail func(error)) {
 		a.showAccount(l.account)
 		a.syncCharacters()
 		if !l.network.Chosen {
-			a.dialogs = append(a.dialogs, &networkDialog{a})
+			a.dialogs = append(a.dialogs, &networkDialog{app: a, choice: l.network})
 		}
 		if form, ok := a.page.(*formPage); !ok || !form.ready { // which may have unsaved changes
 			a.showRoute()
@@ -506,8 +506,38 @@ func (a *App) drawStatus(r ui.Rect) {
 	if tip := a.Tip(); tip != "" {
 		left += a.Print(left, r.Y, ui.Truncate(ui.OneLine(tip), x-2), ui.Style{Color: t.BaseContent}) + 3
 	}
-	if a.phase == ready {
-		a.drawHints(ui.Rect{X: left, Y: r.Y, W: x - left - 1, H: 1})
+	if space := (ui.Rect{X: left, Y: r.Y, W: x - left - 1, H: 1}); a.phase == ready && (a.menu != nil || len(a.dialogs) > 0) {
+		a.drawDialogHints(space)
+	} else if a.phase == ready {
+		a.drawHints(space)
+	}
+}
+
+// drawDialogHints shows the keys for what is above the page.
+func (a *App) drawDialogHints(r ui.Rect) {
+	hints := [][2]string{{"Tab", m("tui_key_next_area")}, {"Enter", m("tui_key_choose")}}
+	escape := m("user_profile_close")
+	if a.EscapeStays() {
+		escape = m("tui_key_normal_mode")
+	}
+	if len(a.dialogs) > 0 {
+		if _, ok := a.dialogs[len(a.dialogs)-1].(*networkDialog); ok {
+			escape = "" // it has to be answered
+		}
+	}
+	if escape != "" {
+		hints = append([][2]string{{"Esc", escape}}, hints...)
+	}
+	x := r.X
+	if mode := a.Mode(); a.Typing() && (mode == "normal" || mode == "visual") {
+		x += a.Print(x, r.Y, m("tui_mode_"+mode), ui.Style{Color: a.Theme.Accent, Bold: true}) + 2
+	}
+	for _, hint := range hints {
+		if x+ui.Width(hint[0])+1+ui.Width(hint[1]) > r.X+r.W {
+			return
+		}
+		x += a.Print(x, r.Y, hint[0], ui.Style{Color: a.Theme.Primary, Bold: true}) + 1
+		x += a.Print(x, r.Y, hint[1], ui.Style{Color: a.Theme.Faint()}) + 2
 	}
 }
 

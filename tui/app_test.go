@@ -37,7 +37,15 @@ func TestFirstStart(t *testing.T) {
 	})
 	f.click(m("tui_network_continue"))
 	f.see(m("tui_network_heading")) // as nothing is chosen
-	f.click(m("tui_network_download") + "  ")
+	f.see(m("tui_key_choose"))
+	f.unsee("t " + m("tui_key_tags"))
+	f.click("Browse characters, comments") // the text about it
+	f.see("(●) " + m("tui_network_download"))
+	f.do(func() {
+		if f.policy.Allow(network.Read) == nil {
+			t.Error("goes online before the user continues")
+		}
+	})
 	f.click(m("tui_network_continue"))
 	f.unsee(m("tui_network_heading"))
 	f.quit()
