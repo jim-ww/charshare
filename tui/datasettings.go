@@ -191,9 +191,15 @@ func (s *settings) drawData(c *ui.Column) {
 
 	c.Text(m("data_tab_danger_heading"), ui.Style{Color: a.Theme.Error, Bold: true})
 	c.Label(m("data_tab_delete_all_chats_heading"))
-	c.Faint(m("data_tab_delete_all_chats_body"))
+	c.Faint(m("tui_delete_all_chats_body"))
 	if s.button(c, "delete-chats", m("data_tab_delete_all_chats_button"), ui.Danger) {
-		a.ask(m("data_tab_delete_all_chats_heading"), m("data_tab_delete_all_chats_confirm"), "", true, a.deleteAllChats)
+		a.ask(m("data_tab_delete_all_chats_heading"), m("tui_delete_all_chats_confirm"), "", true, a.deleteAllChats)
+	}
+	c.Gap(1)
+	c.Label(m("tui_erase_heading"))
+	c.Faint(m("tui_erase_hint"))
+	if s.button(c, "erase", m("tui_erase_button")+"…", ui.Danger) {
+		a.askToErase()
 	}
 }
 

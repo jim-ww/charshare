@@ -228,6 +228,9 @@ func (u *UI) Forget(prefix string) {
 	maps.DeleteFunc(u.editors, func(id string, _ *editor) bool { return strings.HasPrefix(id, prefix) })
 	maps.DeleteFunc(u.scrolls, func(id string, _ *scroll) bool { return strings.HasPrefix(id, prefix) })
 	maps.DeleteFunc(u.open, func(id string, _ bool) bool { return strings.HasPrefix(id, prefix) })
+	if prefix == "" {
+		u.register = register{}
+	}
 }
 
 // CursorToEnd is for after changing the text of a field.

@@ -137,17 +137,10 @@ type route struct {
 func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 	a := &App{
 		UI: ui.New(screen), platform: platform, policy: platform.Network, keychain: keychain,
-		preferences: data.DefaultPreferences(), history: []route{{}},
-		chats: map[string]*data.Chat{}, unsaved: map[string]map[string]any{}, streaming: map[string]string{},
-		generating: map[string]*generation{}, chatErrors: map[string]*aiProblem{}, expandedChats: map[string]bool{}, bubbles: map[bubbleKey]*bubble{},
-		cache: map[string]*data.Character{}, loads: map[string]*characterLoad{}, names: map[string]string{},
-		followed: map[string]bool{}, likes: map[string]social.Likes{}, counts: map[*data.Character]characterTokens{},
 	}
-	a.ctx, a.stop = context.WithCancel(context.Background())
+	a.reset()
 	a.changes.wake = sync.NewCond(&a.changes.mu)
 	go a.changes.run()
-	a.browser.unnamed = map[string]bool{}
-	a.browser.app, a.pictures.app, a.imageBackup.app = a, a, a
 	return a
 }
 
@@ -246,8 +239,9 @@ func (a *App) save(change func() error, done func()) {
 
 // fetched works in the background without holding up anything else.
 func fetched[T any](a *App, work func(context.Context) (T, error), done func(T, error)) {
+	ctx := a.ctx
 	go func() {
-		out, err := work(a.ctx)
+		out, err := work(ctx)
 		a.Do(func() { done(out, err) })
 	}()
 }

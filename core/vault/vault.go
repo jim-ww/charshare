@@ -304,6 +304,23 @@ func (v *Vault) ChangePassphrase(old, new string) error {
 	return nil
 }
 
+// Erase deletes everything, also while locked, and leaves the vault empty and
+// not encrypted.
+func (v *Vault) Erase() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	keys, err := v.store.Keys()
+	if err != nil {
+		return err
+	}
+	if err := v.store.Write(store.Batch{Delete: keys}); err != nil {
+		return err
+	}
+	clear(v.key)
+	v.meta, v.key = nil, nil
+	return nil
+}
+
 func (v *Vault) unlock(passphrase string) error {
 	if err := v.refresh(); err != nil {
 		return err

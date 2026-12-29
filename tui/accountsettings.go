@@ -217,9 +217,9 @@ func (s *settings) drawProfile(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 	c.Heading(m("account_tab_logout_heading"))
-	c.Faint(m("account_tab_logout_body"))
+	c.Faint(m("tui_logout_body"))
 	if s.button(c, "logout", m("account_tab_logout_button"), ui.Danger) {
-		a.ask(m("account_tab_logout_heading"), m("account_tab_logout_confirm"), "", true, func() {
+		a.ask(m("account_tab_logout_heading"), m("tui_logout_confirm"), "", true, func() {
 			stored(a, a.Data.LogOut, func(account data.Account, err error) {
 				if err != nil {
 					a.notifyError(err)

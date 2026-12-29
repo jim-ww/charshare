@@ -940,6 +940,72 @@ func TestEncryption(t *testing.T) {
 	f.until(func() bool { return f.phase == ready })
 }
 
+func TestErase(t *testing.T) {
+	var before string
+	prepare(t, network.Offline, func(s *api.Services) {
+		own := addCharacter(t, s, "Aria")
+		if _, err := s.Data.CreateChat(own.ID, "Talk", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Data.Register(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Data.UpdateProvider(patch(map[string]any{"model": "mine"})); err != nil {
+			t.Fatal(err)
+		}
+		account, _ := s.Data.Identity()
+		before = account.Keyring.PublicKey
+	})
+	if err := writeImageBackup("https://example.com/a.png", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	f := start(t, nil)
+	f.do(func() {
+		if err := f.Vault.Enable("one"); err != nil {
+			t.Error(err)
+		}
+		f.secret = "one"
+		f.changeView(func(v *viewSettings) { v.PlainKeys = true })
+		f.chatErrors["x"], f.browser.unnamed["x"], f.names["x"] = &aiProblem{}, true, "Jo"
+		f.browser.query, f.browser.found = "elf", []*data.Character{{}}
+	})
+	f.settings("data")
+	f.press("settings/erase")
+	f.see(m("tui_erase_heading"))
+	f.write("eras")
+	f.do(func() {
+		if f.Reachable("erase/yes") {
+			t.Error("can erase without the whole word")
+		}
+	})
+	f.write("e")
+	f.press("erase/yes")
+	f.see(m("tui_network_heading")) // as at the first start
+	f.do(func() {
+		if len(f.own) > 0 || len(f.chats) > 0 || len(f.personas) != 1 || f.registered() || f.pubkey() == before || f.preferences.Provider.Model == "mine" {
+			t.Errorf("still has %d characters, %d chats, %+v", len(f.own), len(f.chats), f.account)
+		}
+		if status, err := f.Vault.Status(); err != nil || status.Encrypted {
+			t.Errorf("got %+v, %v", status, err)
+		}
+		if f.secret != "" || f.policy.Allow(network.Read) == nil {
+			t.Error("still remembers the passphrase or is online")
+		}
+		if !f.Vim {
+			t.Error("the vim keys aren't back on")
+		}
+		if len(f.chatErrors)+len(f.browser.unnamed)+len(f.browser.found)+len(f.browser.query) > 0 || f.names["x"] != "" {
+			t.Error("still knows what the user did")
+		}
+	})
+	if _, err := readImageBackup("https://example.com/a.png"); !os.IsNotExist(err) {
+		t.Errorf("the image is still there: %v", err)
+	}
+	f.quit()
+	f = start(t, nil)
+	f.see(m("tui_network_heading"))
+}
+
 func TestAISettings(t *testing.T) {
 	prepare(t, network.Offline, nil)
 	f := start(t, nil)

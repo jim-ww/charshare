@@ -118,9 +118,9 @@ func (b *imageBackup) run() {
 	a := b.app
 	addresses, _ := b.missing()
 	b.running, b.done, b.total = true, 0, len(addresses)
-	client := a.policy.Client(network.Read)
+	client, running := a.policy.Client(network.Read), a.ctx
 	save := func(address string) error {
-		ctx, cancel := context.WithTimeout(a.ctx, imageTimeout)
+		ctx, cancel := context.WithTimeout(running, imageTimeout)
 		defer cancel()
 		content, err := loadBytes(ctx, client, address)
 		if err != nil {
@@ -134,7 +134,7 @@ func (b *imageBackup) run() {
 	go func() {
 		for _, address := range addresses {
 			err := save(address)
-			if a.ctx.Err() != nil {
+			if running.Err() != nil {
 				return
 			}
 			a.Do(func() {

@@ -48,6 +48,29 @@ func check(t *testing.T, v *Vault, key, want string) {
 	}
 }
 
+func TestErase(t *testing.T) {
+	m := &memory{data: map[string][]byte{}}
+	v := open_(t, m)
+	v.Set("charshare:a", "secret")
+	if err := v.Enable("one"); err != nil {
+		t.Fatal(err)
+	}
+	v = open_(t, m) // locked
+	m.fail = errors.New("full")
+	if err := v.Erase(); !errors.Is(err, m.fail) || len(m.data) != 2 || !locked(t, v) {
+		t.Errorf("got %v and %d documents", err, len(m.data))
+	}
+	m.fail = nil
+	if err := v.Erase(); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := v.Status(); err != nil || status != (Status{Empty: true}) {
+		t.Errorf("got %+v, %v", status, err)
+	}
+	v.Set("charshare:a", "new")
+	check(t, v, "charshare:a", "new")
+}
+
 func TestLifecycle(t *testing.T) {
 	m := &memory{data: map[string][]byte{}}
 	v := open_(t, m)

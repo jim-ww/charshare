@@ -580,6 +580,8 @@
 	"account_tab_logout_heading": "Log out",
 	"account_tab_logout_body": "Switches this browser back to a fresh guest identity. Make sure you've downloaded a backup first — there's no other way to get back into this account.",
 	"account_tab_logout_button": "Log out",
+	"tui_logout_body": "Removes your account's key from this computer, so that you're a guest again. Save a backup of the account first: there is no other way to get back into it. Your characters, chats, personas and settings with the AI server stay here.",
+	"tui_logout_confirm": "Log out of this account? Without a backup of it, it's gone for good. Your characters, chats, personas and settings, including API keys, stay on this computer.",
 	"account_tab_logout_confirm": "Log out of this account? Make sure you have downloaded a backup first — there is no way to recover this account without it.",
 
 
@@ -711,6 +713,19 @@
 	"data_tab_delete_all_chats_button": "Delete all chats",
 	"data_tab_delete_all_chats_confirm": "Delete all chats? This cannot be undone.",
 	"data_tab_delete_all_chats_done": "All chats deleted.",
+	"tui_delete_all_chats_body": "Deletes every chat on this computer for good. Export a backup first if you might want them later. Everything else stays: your account, characters, personas, and settings with the AI server and its API key.",
+	"tui_delete_all_chats_confirm": "Delete all chats? This cannot be undone. Your account, characters, personas and settings stay.",
+	"tui_erase_heading": "Erase everything on this computer",
+	"tui_erase_hint": "Deletes all data of Charshare here, for example before you give the computer away, and starts over.",
+	"tui_erase_button": "Erase everything",
+	"tui_erase_body": "This deletes your account's key, characters, chats, personas, all settings including API keys, image backups, and the encryption with its passphrase. The Charshare desktop app on this computer uses the same data. This can't be undone.",
+	"tui_erase_stays": "What stays: characters, comments and your profile are still public if you published them. Only the account that published them can delete them, so do that first if you want them gone. Files you exported stay where you saved them.",
+	"tui_erase_account": "Without a backup, your account {name} is gone for good.",
+	"tui_erase_word": "erase",
+	"tui_erase_type": "Type {word} to confirm:",
+	"tui_erase_done": "Everything was erased.",
+	"tui_erase_failed": "Couldn't erase your data: {message}",
+	"tui_erase_incomplete": "Your data was erased, but something is left: {message}",
 
 	"data_tab_encryption_heading": "Encryption",
 	"data_tab_encryption_body": "Encrypt everything this device stores locally (your key, chats, characters, personas, and preferences, including any AI provider API keys) with a passphrase. Forgetting the passphrase means losing all of it — there's no recovery.",
