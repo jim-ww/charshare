@@ -258,7 +258,8 @@ func (c *Client) search(ctx context.Context, relays []string, filters ...nostr.F
 	return found, nil
 }
 
-// Search finds characters by words and tags, all of which must match. Two
+// Search finds characters by words and tags, all of which must match, and none
+// of the tags with "-" before them, which don't find anything alone. Two
 // special queries stand alone: "@" with a username or public key finds an
 // author's characters, and "fork:" with a character's ID finds its forks.
 func (c *Client) Search(ctx context.Context, query string, tags []string) ([]*data.Character, error) {
@@ -279,9 +280,12 @@ func (c *Client) Search(ctx context.Context, query string, tags []string) ([]*da
 	}
 	words := strings.Fields(strings.ToLower(query))
 	var names []string
-	wantedTags := slices.Clone(tags)
+	var wantedTags []string
 	for _, word := range append(slices.Clone(words), tags...) {
-		wantedTags = append(wantedTags, strings.ToLower(word))
+		if _, ok := LeftOut(word); ok {
+			continue // relays can't
+		}
+		wantedTags = append(wantedTags, word, strings.ToLower(word))
 		names = append(names, nameWords(word)...)
 	}
 	if len(wantedTags) == 0 {
@@ -307,13 +311,25 @@ func unique(list []string) []string {
 }
 
 // Matches is whether every word is a tag of the character or part of its
-// name. The web UI filters local characters the same way, in search.svelte.ts.
+// name, except for tags to leave out. The web UI filters local characters the
+// same way, in search.svelte.ts.
 func Matches(c *data.Character, words []string) bool {
 	name := strings.ToLower(c.Name)
 	return !slices.ContainsFunc(words, func(word string) bool {
-		return !strings.Contains(name, word) &&
-			!slices.ContainsFunc(c.Tags, func(tag string) bool { return strings.ToLower(tag) == word })
+		without, leaveOut := LeftOut(word)
+		if leaveOut {
+			word = without
+		}
+		tagged := slices.ContainsFunc(c.Tags, func(tag string) bool { return strings.ToLower(tag) == word })
+		return tagged == leaveOut && (leaveOut || !strings.Contains(name, word))
 	})
+}
+
+// LeftOut returns the tag that a word such as "-horror" leaves out of a
+// search.
+func LeftOut(word string) (tag string, ok bool) {
+	tag, ok = strings.CutPrefix(word, "-")
+	return tag, ok && tag != ""
 }
 
 // FindAuthor returns the public key for a username or public key, or "". It

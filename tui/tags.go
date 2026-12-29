@@ -20,6 +20,8 @@ type tagPicker struct {
 
 const fewTags = 16
 
+// draw shows the tags. Selected ones with "-" before them are left out of a
+// search.
 func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func(string)) {
 	known := predefinedTags()
 	var categories []string
@@ -54,11 +56,14 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 
 	end := c.Group(id + "/list")
 	chip := func(flow *ui.Flow, name, about string) {
-		look, mark := ui.Plain, ""
-		if slices.Contains(selected, name) {
-			look, mark = ui.Primary, "✓ "
+		look, label := ui.Plain, name
+		switch {
+		case slices.Contains(selected, name):
+			look, label = ui.Primary, "✓ "+name
+		case slices.Contains(selected, "-"+name):
+			look, label = ui.Danger, m("tui_tag_left_out", "tag", name)
 		}
-		if flow.Button(id+"/tag/"+name, mark+name, look) {
+		if flow.Button(id+"/tag/"+name, label, look) {
 			toggle(name)
 		}
 		if about != "" {
@@ -67,6 +72,7 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 	}
 	var hidden []string
 	for _, name := range selected {
+		name = strings.TrimPrefix(name, "-")
 		if !slices.ContainsFunc(shown, func(tag tags.Tag) bool { return tag.Name == name }) {
 			hidden = append(hidden, name)
 		}

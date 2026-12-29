@@ -88,7 +88,25 @@ func (b *browser) wanted() string {
 	if alone(query) {
 		return query
 	}
-	return strings.TrimSpace(strings.Join(append(slices.Clone(b.tags), query), " "))
+	words := append(slices.Clone(b.tags), strings.Fields(query)...)
+	if !slices.ContainsFunc(words, func(word string) bool { _, out := social.LeftOut(word); return !out }) {
+		return "" // it's the list of all without some
+	}
+	return strings.Join(words, " ")
+}
+
+// nextTag looks for a tag, leaves it out, or stops doing that.
+func nextTag(tags []string, tag string) []string {
+	at := slices.Index(tags, tag)
+	switch {
+	case at >= 0:
+		tags = slices.Clone(tags)
+		tags[at] = "-" + tag
+		return tags
+	case slices.Contains(tags, "-"+tag):
+		return toggle(tags, "-"+tag)
+	}
+	return toggle(tags, tag)
 }
 
 func (b *browser) search() {
@@ -375,7 +393,8 @@ func (b *browser) draw(r ui.Rect) {
 		}
 		tags := b.tags
 		a.Scroll("characters/picker", ui.Rect{X: top.X, Y: top.Y + 1, W: top.W, H: height}, false, func(c *ui.Column) {
-			b.picker.draw(c, "characters/tags", b.tags, func(tag string) { tags = toggle(tags, tag) })
+			b.picker.draw(c, "characters/tags", b.tags, func(tag string) { tags = nextTag(tags, tag) })
+			c.Faint(m("tui_tags_hint"))
 		})
 		if !slices.Equal(tags, b.tags) {
 			b.setTags(tags)
@@ -559,7 +578,11 @@ func (b *browser) drawFilters(c *ui.Column) {
 	flow.End()
 	if len(b.tags) > 0 && !b.picking {
 		for _, tag := range b.tags {
-			if flow.Button("characters/chosen/"+tag, tag+" ✕", ui.Primary) {
+			label, look := tag, ui.Primary
+			if without, out := social.LeftOut(tag); out {
+				label, look = m("tui_tag_left_out", "tag", without), ui.Danger
+			}
+			if flow.Button("characters/chosen/"+tag, label+" ✕", look) {
 				b.setTags(toggle(b.tags, tag))
 			}
 		}

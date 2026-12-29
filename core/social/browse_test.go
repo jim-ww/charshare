@@ -158,6 +158,7 @@ func TestSearch(t *testing.T) {
 		{"", []string{"Female"}, "Aria the Elf"}, {"bob", nil, "Bob,Bob fork"}, {"nothing", nil, ""}, {"  ", nil, ""}, {"!", nil, ""},
 		{"@" + pubkey(2), []string{"ignored"}, "Aria the Elf,Bob"}, {"@" + npub, nil, "Aria the Elf,Bob"}, {"@Carol", nil, "Bob fork"},
 		{"@nobody", nil, ""}, {"@", nil, ""}, {"fork:" + bob, nil, "Bob fork"}, {"fork:x", nil, ""},
+		{"aria -female", nil, "Bob"}, {"aria", []string{"-Female"}, "Bob"}, {"aria -aria", nil, "Aria the Elf"}, {"-fantasy", nil, ""}, {"bob -", nil, ""},
 	} {
 		got, err := f.Search(t.Context(), test.query, test.tags)
 		if err != nil || names(got) != test.want {
