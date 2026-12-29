@@ -35,9 +35,9 @@ func (s *settings) drawCheck(c *ui.Column) {
 		s.check = &aiCheck{about: about}
 	}
 	check := s.check
-	label := m("tui_ai_test")
+	label := m("ai_tab_test")
 	if check.running {
-		label = m("tui_ai_testing")
+		label = m("ai_tab_testing")
 	}
 	if s.button(c, "ai/test", label, enabled(ui.Plain, !check.running)) {
 		check.running, check.done = true, false
@@ -50,7 +50,7 @@ func (s *settings) drawCheck(c *ui.Column) {
 		return
 	}
 	if check.err == nil {
-		c.Text("✓ "+m("tui_ai_test_ok"), ui.Style{Color: a.Theme.Readable(a.Theme.Success, a.Theme.Base100)})
+		c.Text("✓ "+m("ai_tab_test_ok"), ui.Style{Color: a.Theme.Readable(a.Theme.Success, a.Theme.Base100)})
 		return
 	}
 	failure := a.aiProblem(check.err) // as in chats

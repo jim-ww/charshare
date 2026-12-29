@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { beforeEach, it } from 'node:test';
 import { CHARACTER, inEachBrowser, origin, seedPage } from './setup.mjs';
 
@@ -85,6 +86,26 @@ inEachBrowser((t) => {
 		await box().fill('Hello');
 		await box().press('Enter');
 		await t.page.locator('.chat-end').getByText('Wizard').waitFor();
+	});
+
+	it('tests the connection to the AI', async () => {
+		await button('Settings').click();
+		await t.page.locator('dialog[open]').getByText('AI', { exact: true }).click();
+		const model = createServer((request, response) => {
+			response.writeHead(200, { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' });
+			response.end(request.method === 'OPTIONS' ? '' : '{}');
+		});
+		await new Promise((resolve) => model.listen(0, '127.0.0.1', resolve));
+		const address = `http://127.0.0.1:${model.address().port}`;
+		await t.page.getByLabel('Ollama server URL').fill(address);
+		await button('Test connection').click();
+		await seen('It works');
+		model.closeAllConnections();
+		await new Promise((resolve) => model.close(resolve));
+		await t.page.getByLabel('Ollama server URL').fill(`${address}/`);
+		await t.page.getByText('It works').waitFor({ state: 'detached' });
+		await button('Test connection').click();
+		await seen(`OLLAMA_ORIGINS=${new URL(origin).origin}`);
 	});
 
 	it('only takes web addresses as backgrounds', async () => {

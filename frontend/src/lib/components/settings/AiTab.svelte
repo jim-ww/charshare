@@ -6,6 +6,9 @@
 		resetAdvancedProviderDefaults
 	} from '$lib/state/preferences.svelte';
 	import type { ProviderConfig } from '$lib/types';
+	import { untrack } from 'svelte';
+	import { describeAiError, describeFailedCheck, type AiProblem, type FailedCheck } from '$lib/ai/errors';
+	import { runAlongside } from '$lib/storage';
 	import { externalLink } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
 
@@ -64,6 +67,36 @@
 			providers: ['openrouter', 'huggingface', 'openai_compatible']
 		}
 	];
+
+	let testing = $state<AbortController | null>(null);
+	let result = $state<{ problem: AiProblem | null } | null>(null);
+
+	// It's about settings that have changed since.
+	$effect(() => {
+		void provider;
+		return untrack(() => () => {
+			testing?.abort();
+			testing = null;
+			result = null;
+		});
+	});
+
+	async function handleTest() {
+		const controller = new AbortController();
+		const tested = provider;
+		testing = controller;
+		result = null;
+		let problem: AiProblem | null = null;
+		try {
+			const failed = await runAlongside<FailedCheck | null>('ai.check', null, { signal: controller.signal });
+			if (failed) problem = describeFailedCheck(failed, tested);
+		} catch (error) {
+			problem = describeAiError(error, tested);
+		}
+		if (testing !== controller) return;
+		testing = null;
+		result = { problem };
+	}
 
 	type KeysOf<T> = T extends unknown ? keyof T : never;
 	type AnyProviderKey = KeysOf<ProviderConfig>;
@@ -209,6 +242,23 @@
 			<span class="block whitespace-normal text-sm opacity-70">{m.ai_tab_disable_thinking_hint()}</span>
 		</span>
 	</label>
+
+	<div class="flex flex-col items-start gap-2">
+		<button class="btn btn-sm" type="button" disabled={testing !== null} onclick={handleTest}>
+			{testing ? m.ai_tab_testing() : m.ai_tab_test()}
+		</button>
+		{#if result?.problem}
+			<p class="text-error text-sm">{result.problem.message}</p>
+			{#if result.problem.details}
+				<details class="max-w-full text-sm opacity-70">
+					<summary class="cursor-pointer">{m.ai_error_details()}</summary>
+					<p class="break-words">{result.problem.details}</p>
+				</details>
+			{/if}
+		{:else if result}
+			<p class="text-success text-sm">{m.ai_tab_test_ok()}</p>
+		{/if}
+	</div>
 
 	<div class="collapse-arrow bg-base-200 collapse">
 		<input type="checkbox" />

@@ -15,6 +15,12 @@ type replyInput struct {
 	Content   string       `json:"content"`
 }
 
+// aiProblem is why the AI server can't be used.
+type aiProblem struct {
+	Problem ai.Problem `json:"problem"`
+	Message string     `json:"message"` // technical
+}
+
 type fieldInput struct {
 	Field        string  `json:"field"`
 	Card         ai.Card `json:"card"`
@@ -68,6 +74,17 @@ func (c *Core) aiOperations() map[string]operation {
 		}),
 		"ai.field": withAI(c, func(ctx context.Context, in fieldInput) (string, error) {
 			return c.AI.Field(ctx, in.Field, in.Card, in.Instructions)
+		}),
+		// Tries out the saved AI settings. null if they work.
+		"ai.check": withAI(c, func(ctx context.Context, _ nothing) (*aiProblem, error) {
+			preferences, err := c.Data.Preferences()
+			if err != nil {
+				return nil, err
+			}
+			if err := c.AI.Check(ctx, preferences.Provider); err != nil {
+				return &aiProblem{ai.ProblemOf(err), err.Error()}, nil
+			}
+			return nil, nil
 		}),
 		"ai.chatTokens": withStore(c, func(in replyInput) (int, error) {
 			chat, err := c.Data.Chat(in.ChatID)

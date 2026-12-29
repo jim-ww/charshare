@@ -156,3 +156,23 @@ func TestCancelKeepsReply(t *testing.T) {
 		t.Errorf("counted %d, %v", count, counts)
 	}
 }
+
+func TestCheckAI(t *testing.T) {
+	status, body := 200, `{}`
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	}))
+	defer model.Close()
+	c := newCore(t)
+	if _, err := c.call("preferences.updateProvider", fmt.Appendf(nil, `{"baseUrl":%q}`, model.URL)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := c.call("ai.check", []byte("null")); err != nil || string(out) != "null" {
+		t.Errorf("got %s, %v", out, err)
+	}
+	status, body = 404, "model 'x' not found"
+	if out, err := c.call("ai.check", []byte("null")); err != nil || string(out) != `{"problem":"model","message":"Ollama request failed: 404 model 'x' not found"}` {
+		t.Errorf("got %s, %v", out, err)
+	}
+}

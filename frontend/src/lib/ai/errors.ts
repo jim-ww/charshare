@@ -49,7 +49,8 @@ function describeStatus(status: number, body: string, provider: ProviderConfig):
 	if (/model/i.test(body) && (status === 404 || /not (found|exist|a valid|supported)|no such|invalid|does not exist/i.test(body))) {
 		return m.ai_error_model({ provider: name, model: provider.model });
 	}
-	if (status === 401 || (status === 403 && provider.provider !== 'ollama')) {
+	// There is no key to enter for Ollama.
+	if ((status === 401 || status === 403) && provider.provider !== 'ollama') {
 		return 'apiKey' in provider && !provider.apiKey.trim() ? m.ai_error_no_key({ provider: name }) : m.ai_error_key({ provider: name });
 	}
 	if (status === 402) return m.ai_error_credit({ provider: name });
@@ -58,16 +59,31 @@ function describeStatus(status: number, body: string, provider: ProviderConfig):
 	return m.ai_error_refused({ provider: name });
 }
 
+/** What the core found out about an AI server, see Problem in core/ai. */
+export interface FailedCheck {
+	problem: 'unreachable' | 'unauthorized' | 'model' | 'address' | 'other';
+	message: string;
+}
+
+const currentPage = () => (isWailsDesktop() || typeof location === 'undefined' ? null : new URL(location.href));
+
+/** Explains why testing the AI settings failed. */
+export function describeFailedCheck({ problem, message }: FailedCheck, provider: ProviderConfig, page = currentPage()): AiProblem {
+	const explained = (text: string): AiProblem => ({ message: text, details: message, settings: true });
+	if ('baseUrl' in provider && !address(provider)) return explained(m.ai_error_no_address());
+	if (problem === 'unreachable') return explained(describeUnreachable(provider, page));
+	if (problem === 'address') return explained(m.ai_error_not_found({ provider: providerName(provider) }));
+	const known = describeAiError(new Error(message), provider, page);
+	return known.details ? known : explained(m.ai_error_refused({ provider: providerName(provider) }));
+}
+
 /** Explains why an AI request failed, for people who may never have set one
- *  up. The core's errors are recognized by their text (see
- *  core/ai/provider.go). `page` is null outside of browsers. */
-export function describeAiError(
-	error: unknown,
-	provider: ProviderConfig,
-	page: URL | null = isWailsDesktop() || typeof location === 'undefined' ? null : new URL(location.href)
-): AiProblem {
+ *  up. The core's errors are recognized by their text, which the tests get
+ *  from the core. `page` is null outside of browsers. */
+export function describeAiError(error: unknown, provider: ProviderConfig, page: URL | null = currentPage()): AiProblem {
 	const text = error instanceof Error ? error.message : String(error);
 	const explained = (message: string): AiProblem => ({ message, details: text, settings: true });
+	if (/^no AI server answers at/.test(text)) return explained(m.ai_error_not_found({ provider: providerName(provider) }));
 	if (/took longer than the request timeout/.test(text)) return explained(m.ai_error_timeout({ provider: providerName(provider) }));
 	const failed = /request failed: ([\s\S]*)$/.exec(text);
 	if (!failed) {
