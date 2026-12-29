@@ -973,6 +973,21 @@ func TestChatKeys(t *testing.T) {
 	f.combo("/")
 	on("nav/search")
 	f.combo("c")
+	f.see(m("tui_quit_question"))
+	f.write("n")
+	f.unsee(m("tui_quit_question"))
+	f.fill("nav/search", "x")
+	f.do(func() { f.Handle(tcell.NewEventKey(tcell.KeyRune, "A", tcell.ModCtrl|tcell.ModShift), f.App.draw) })
+	f.combo("c") // copies
+	f.do(func() {
+		if len(f.dialogs) > 0 {
+			t.Error("asks to quit instead of copying")
+		}
+	})
+	f.send(tcell.KeyRight, 0)
+	f.combo("c")
+	f.see(m("tui_quit_question"))
+	f.combo("c")
 	<-f.ended
 }
 

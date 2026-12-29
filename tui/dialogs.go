@@ -29,6 +29,7 @@ type confirmation struct {
 	title, message string
 	confirm        string // "Confirm" if empty
 	extra          string // a third choice, if not empty
+	combo          string // also confirms, such as "ctrl+c"
 	danger         bool
 	only           bool // there is nothing to cancel
 	then           func(answer)
@@ -68,7 +69,7 @@ func (d *confirmDialog) draw() {
 	height := len(ui.Wrap([]ui.Span{{Text: d.message}}, min(width, a.Screen().W)-5)) + 6
 	if a.Modal("confirm", width, height, func(c *ui.Column) {
 		switch {
-		case a.Hit("y", "Y"):
+		case a.Hit("y", "Y", d.combo):
 			done(confirmed)
 		case a.Hit("n", "N"):
 			done(canceled)

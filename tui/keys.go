@@ -70,7 +70,11 @@ func (a *App) shortcuts() (page, everywhere []shortcut) {
 }
 
 func (a *App) askToQuit() {
-	a.ask(m("tui_quit_question"), "", m("tui_quit"), false, func() { a.leave(a.Quit) })
+	a.confirm(confirmation{title: m("tui_quit_question"), confirm: m("tui_quit"), combo: "ctrl+c", then: func(answer answer) {
+		if answer == confirmed {
+			a.leave(a.Quit)
+		}
+	}})
 }
 
 // combos handles the keys that text fields don't get.
@@ -114,7 +118,7 @@ func (a *App) keys() {
 	}
 	switch {
 	case a.Hit("ctrl+c"): // there is nothing to copy
-		a.leave(a.Quit)
+		a.askToQuit()
 	case a.Key(tcell.KeyCtrlF, tcell.ModCtrl):
 		a.Focus("nav/search")
 	case a.Key(tcell.KeyLeft, tcell.ModAlt), !a.Typing() && a.Rune("H", 0):
