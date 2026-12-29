@@ -263,9 +263,11 @@ func (a *App) openFile(title, hint string, extensions []string, then func(name s
 	})
 }
 
-// saveFile asks where to save a file, and builds it then.
-func (a *App) saveFile(name string, build func() ([]byte, error), done func()) {
-	a.pickFile(&fileDialog{title: m("tui_file_save"), path: filepath.Join(startFolder(), name), saving: true}, func(path string) {
+// saveFile asks where to save a file, and builds it then. The returned dialog
+// may get a hint.
+func (a *App) saveFile(name string, build func() ([]byte, error), done func()) *fileDialog {
+	d := &fileDialog{title: m("tui_file_save"), path: filepath.Join(startFolder(), name), saving: true}
+	a.pickFile(d, func(path string) {
 		write := func() {
 			fetched(a, func(context.Context) (struct{}, error) {
 				content, err := build()
@@ -290,6 +292,7 @@ func (a *App) saveFile(name string, build func() ([]byte, error), done func()) {
 		}
 		write()
 	})
+	return d
 }
 
 func (a *App) pickFile(d *fileDialog, then func(path string)) {

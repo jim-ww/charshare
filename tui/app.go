@@ -49,13 +49,14 @@ type App struct {
 	unlock  unlockForm
 	about   aboutPage
 
-	history     []route
-	at          int // in history
-	page        page
-	dialogs     []dialog
-	notices     []*notice
-	menu        *settings // nil when closed
-	settingsTab string    // shown last
+	history      []route
+	at           int // in history
+	page         page
+	dialogs      []dialog
+	notices      []*notice
+	backupNotice *notice   // asks to back up a new account
+	menu         *settings // nil when closed
+	settingsTab  string    // shown last
 
 	preferences     *data.Preferences
 	preferenceEdits int // still being saved
@@ -633,6 +634,7 @@ type notice struct {
 	kind  noticeKind
 	label string // of the action, if there is one
 	do    func()
+	stays bool // when the action is used
 }
 
 // notify shows a message until time is over, or until the user closes it if
@@ -689,12 +691,25 @@ func (a *App) drawNotices() {
 			for i, line := range lines {
 				a.PrintLine(r.X+2, r.Y+i, line)
 			}
-			if a.Button(id+"/close", ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}, "✕", ui.Ghost) {
-				a.dismiss(n)
+			cross := ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}
+			focused, closed := a.Pressable(id+"/close", cross)
+			look := style
+			look.Bold = true
+			if focused {
+				a.Fill(cross, color)
+				look.Color = fill
 			}
+			a.Print(cross.X+1, cross.Y, "✕", look)
 			if n.label != "" && a.Button(id+"/do", ui.Rect{X: r.X + 2, Y: r.Y + h - 1, W: ui.ButtonWidth(n.label), H: 1}, n.label, ui.Plain) {
-				a.dismiss(n)
+				if !n.stays {
+					a.dismiss(n)
+				}
 				n.do()
+				return
+			}
+			// What it covers can be reached with a click on it.
+			if closed || a.Clicked(r) {
+				a.dismiss(n)
 			}
 		})
 	}

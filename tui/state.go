@@ -234,6 +234,9 @@ func (a *App) needAccount() bool {
 }
 
 func (a *App) showAccount(account data.Account) {
+	if a.backupNotice != nil && account.Keyring.PublicKey != a.pubkey() {
+		a.dismiss(a.backupNotice) // it's about another account
+	}
 	a.account, a.profileSynced = &account, false
 	if a.stopProfile != nil {
 		a.stopProfile()

@@ -474,9 +474,11 @@ func (u *UI) Modal(id string, width, height int, draw func(*Column)) (closed boo
 	r := Rect{W: min(width, u.width), H: min(height, u.height)}
 	r.X, r.Y = (u.width-r.W)/2, (u.height-r.H)/2
 	layer, wasOpen := u.modalsBefore[id]
-	above := slices.ContainsFunc(u.before, func(a area) bool { return a.layer > layer })
+	// Notices don't keep it from closing, but aren't outside either.
+	above := u.menuWasOpen || slices.ContainsFunc(u.before, func(a area) bool { return a.modal && a.layer > layer })
 	if wasOpen && !above {
-		outside := u.in.clicked && !r.Contains(u.mouseX, u.mouseY)
+		outside := u.in.clicked && !r.Contains(u.mouseX, u.mouseY) &&
+			!slices.ContainsFunc(u.before, func(a area) bool { return a.layer > layer && a.rect.Contains(u.mouseX, u.mouseY) })
 		field := u.editors[u.focus]
 		escape := u.in.key != nil && u.in.key.Key() == tcell.KeyEscape && (field == nil || !field.escape)
 		if closed = outside || escape; closed {

@@ -856,10 +856,40 @@ func TestImportAccount(t *testing.T) {
 			t.Error("would replace the account")
 		}
 	})
+	f.do(func() { f.backupNotice = f.notify("Back it up", noticeWarning, 0) })
 	f.press("import/account")
 	f.press("import/yes")
 	f.press("import/close")
 	f.until(func() bool { return f.pubkey() != mine })
+	f.unsee("Back it up")
+}
+
+func TestNotices(t *testing.T) {
+	prepare(t, network.Offline, func(s *api.Services) {
+		s.Data.Identity() // creates it
+		if err := s.Data.Register(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, nil)
+	path := filepath.Join(t.TempDir(), "account.json")
+	f.do(func() {
+		f.backupNotice = f.notify("Back it up", noticeWarning, 0)
+		f.notify("Hello", noticeInfo, 0)
+	})
+	f.click("Hello")
+	f.unsee("Hello")
+	f.settings("account")
+	f.send(tcell.KeyEscape, 0) // closes the settings below the notice
+	f.until(func() bool { return f.menu == nil })
+	f.settings("account")
+	f.press("settings/account-export")
+	f.press("file/no")
+	f.see("Back it up")
+	f.press("settings/account-export")
+	f.enter("file/path", path)
+	f.noticed(m("tui_file_saved", "path", path))
+	f.unsee("Back it up")
 }
 
 func TestEncryption(t *testing.T) {

@@ -38,7 +38,11 @@ func (a *App) exportData(chosen ...backup.Category) {
 			a.notify(m("data_tab_export_failed", "message", err.Error()), noticeError, 0)
 			return
 		}
-		a.saveFile(file.Name, func() ([]byte, error) { return file.Data, nil }, nil)
+		a.saveFile(file.Name, func() ([]byte, error) { return file.Data, nil }, func() {
+			if a.backupNotice != nil && slices.Contains(chosen, backup.Account) {
+				a.dismiss(a.backupNotice)
+			}
+		})
 	})
 }
 

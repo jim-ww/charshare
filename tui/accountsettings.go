@@ -57,8 +57,9 @@ func (s *settings) drawAccount(c *ui.Column) {
 					f.view = ""
 					a.showAccount(account)
 					a.profileSynced = true
-					n := a.notify(m("account_tab_publish_backup_notice"), noticeWarning, 0)
-					n.label, n.do = m("account_tab_publish_backup_notice_action"), func() { a.exportData(backup.Account) }
+					n := a.notify(m("tui_account_created_notice"), noticeWarning, 0)
+					n.label, n.do = m("tui_save_account_backup"), func() { a.exportData(backup.Account) }
+					n.stays, a.backupNotice = true, n
 				})
 			})
 			return
