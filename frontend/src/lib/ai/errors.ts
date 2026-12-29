@@ -14,17 +14,17 @@ function address(provider: ProviderConfig): string {
 	return 'baseUrl' in provider ? provider.baseUrl.trim() : '';
 }
 
+export function providerLabel(provider: ProviderConfig['provider']): string {
+	return {
+		openrouter: m.ai_tab_provider_openrouter,
+		ollama: m.ai_tab_provider_ollama,
+		huggingface: m.ai_tab_provider_huggingface,
+		openai_compatible: m.ai_tab_provider_openai_compatible
+	}[provider]();
+}
+
 function providerName(provider: ProviderConfig): string {
-	switch (provider.provider) {
-		case 'openrouter':
-			return m.ai_tab_provider_openrouter();
-		case 'huggingface':
-			return m.ai_tab_provider_huggingface();
-		case 'ollama':
-			return m.ai_tab_provider_ollama();
-		case 'openai_compatible':
-			return address(provider);
-	}
+	return provider.provider === 'openai_compatible' ? address(provider) : providerLabel(provider.provider);
 }
 
 const isLocal = (url: string): boolean => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(url);

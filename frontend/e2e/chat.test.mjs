@@ -12,7 +12,7 @@ const CHAT = {
 inEachBrowser((t) => {
 	const button = (name) => t.page.getByRole('button', { name, exact: true });
 	const seen = (text) => t.page.getByText(text).first().waitFor({ timeout: 20_000 });
-	const box = () => t.page.locator('form textarea').last();
+	const box = () => t.page.getByPlaceholder(/^Message…/);
 
 	/** Stands in for Ollama while `reply` is set. */
 	const model = { reply: null, requests: [] };
@@ -72,6 +72,30 @@ inEachBrowser((t) => {
 		await box().fill('Hello?');
 		await box().press('Enter');
 		await seen(/Ollama doesn't have the model/);
+	});
+
+	it('changes the persona of an existing chat', async () => {
+		const persona = (id, name) => ({ id, name, description: '', auto_name: false, created_at: 1, updated_at: 1 });
+		await seedPage(t.page, { 'charshare:personas': { k: persona('k', 'Knight'), w: persona('w', 'Wizard') } });
+		await t.page.goto(`${origin}/chats/a`);
+		await t.page.getByRole('button', { name: 'Chat settings' }).click({ timeout: 20_000 });
+		await t.page.getByRole('button', { name: 'Playing as' }).click();
+		await button('Wizard').click();
+		await seen('Playing as Wizard');
+		await box().fill('Hello');
+		await box().press('Enter');
+		await t.page.locator('.chat-end').getByText('Wizard').waitFor();
+	});
+
+	it('asks before deleting a message', async () => {
+		await t.page.locator('.chat').first().hover();
+		await button('Delete message').click();
+		await t.page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).first().click();
+		await seen('1 message');
+		await t.page.locator('.chat').first().hover();
+		await button('Delete message').click();
+		await t.page.locator('dialog[open]').getByRole('button', { name: 'Delete message' }).click();
+		await seen('0 messages');
 	});
 
 	it('only writes another message when asked to', async () => {

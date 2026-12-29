@@ -180,7 +180,7 @@
 						onclick={() =>
 							(sidebarOpen = !sidebarOpen)}
 					>
-						⚙ Chat settings
+						⚙ {m.chat_settings_heading()}
 					</button>
 				</div>
 			</div>

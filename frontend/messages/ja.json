@@ -27,5 +27,10 @@
 	"chat_bubble_resend": "保存して新しい返信をもらう",
 	"chat_bubble_save_text": "文章だけ保存",
 	"chat_bubble_resend_hint": "新しい返信をもらうと、ここからチャットの別バージョンが始まります。この後のメッセージには ‹ と › で戻れます。",
-	"chat_sidebar_delete_message_details": "{messages}、最終更新 {date}"
+	"chat_sidebar_delete_message_details": "{messages}、最終更新 {date}",
+	"chat_settings_persona_label": "あなたの役",
+	"chat_settings_persona_hint": "このチャットだけが変わります。以前のメッセージでのあなたの名前も変わります。",
+	"chat_settings_ai_label": "返信を書くAI",
+	"chat_settings_ai_hint": "すべてのチャットで使われます。",
+	"navbar_account": "アカウント"
 }

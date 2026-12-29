@@ -234,8 +234,8 @@
 		<button
 			class="btn btn-sm btn-ghost gap-2 px-2"
 			type="button"
-			aria-label={m.navbar_account_settings()}
-			onclick={() => openSettings()}
+			title={m.navbar_account()}
+			onclick={() => openSettings('account')}
 		>
 			<div
 				class="avatar {profile?.image_url
@@ -262,6 +262,14 @@
 			<span class="hidden max-w-40 truncate lg:inline"
 				>{displayName}</span
 			>
+		</button>
+		<button
+			class="btn btn-sm btn-ghost gap-1.5 px-2"
+			type="button"
+			aria-label={m.navbar_account_settings()}
+			title={m.navbar_account_settings()}
+			onclick={() => openSettings()}
+		>
 			<svg
 				xmlns="http://www.w3.org/2000/svg"
 				viewBox="0 0 24 24"
@@ -270,13 +278,14 @@
 				stroke-width="2"
 				stroke-linecap="round"
 				stroke-linejoin="round"
-				class="hidden h-4 w-4 opacity-70 lg:inline"
+				class="h-4 w-4 opacity-70"
 			>
 				<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
 				<path
 					d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
 				/>
 			</svg>
+			<span class="hidden xl:inline">{m.navbar_account_settings()}</span>
 		</button>
 	</div>
 </nav>

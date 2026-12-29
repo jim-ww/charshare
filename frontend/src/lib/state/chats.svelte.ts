@@ -106,6 +106,11 @@ export async function renameChat(id: ChatId, name: string): Promise<void> {
 	await update(id, { name });
 }
 
+/** Changes who the user plays in a chat, also in its earlier messages. */
+export async function setChatPersona(id: ChatId, personaId: PersonaId): Promise<void> {
+	await update(id, { persona_id: personaId });
+}
+
 /** Re-points a chat at a different character, for when the original can no
  *  longer be loaded. */
 export async function setChatCharacter(id: ChatId, characterId: CharacterId): Promise<void> {

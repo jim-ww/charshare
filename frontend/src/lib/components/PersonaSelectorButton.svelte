@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { pushState } from "$app/navigation";
-	import type { CharacterId } from "$lib/types";
+	import type { CharacterId, PersonaId } from "$lib/types";
 	import {
 		createPersona,
 		getPersonas,
@@ -16,16 +16,20 @@
 
 	interface Props {
 		characterId: CharacterId;
+		/** The persona of an existing chat. Without it, this chooses the one for
+		 *  new chats with the character. */
+		chatPersonaId?: PersonaId | null;
+		onselect?: (id: PersonaId) => Promise<void>;
 	}
 
-	let { characterId }: Props = $props();
+	let { characterId, chatPersonaId, onselect = (id) => selectPersonaForCharacter(characterId, id) }: Props = $props();
 
 	untrack(() => void initPersonas());
 
 	const personas = $derived(getPersonas());
 	const ready = $derived(isPersonasReady());
 	const selectedId = $derived(
-		ready ? getSelectedPersonaId(characterId) : undefined,
+		ready ? (chatPersonaId === undefined ? getSelectedPersonaId(characterId) : chatPersonaId) : undefined,
 	);
 	const selected = $derived(personas.find((p) => p.id === selectedId));
 
@@ -79,7 +83,7 @@
 	}
 
 	async function choose(id: string) {
-		await selectPersonaForCharacter(characterId, id);
+		await onselect(id);
 		dialogEl?.close();
 	}
 
@@ -91,7 +95,7 @@
 			name,
 			description: creatingDescription.trim(),
 		});
-		await selectPersonaForCharacter(characterId, persona.id);
+		await onselect(persona.id);
 		dialogEl?.close();
 	}
 </script>

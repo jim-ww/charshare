@@ -330,6 +330,10 @@
 
 	"chat_settings_heading": "Chat settings",
 	"chat_settings_close": "Close chat settings",
+	"chat_settings_persona_label": "You play",
+	"chat_settings_persona_hint": "Only changes this chat, including your name in its earlier messages.",
+	"chat_settings_ai_label": "AI that writes the replies",
+	"chat_settings_ai_hint": "Used for all chats.",
 	"chat_settings_background_label": "Background",
 	"chat_settings_background_none": "None",
 	"chat_settings_background_use": "Use this background",
@@ -526,6 +530,7 @@
 	"navbar_search_button": "Search",
 	"navbar_new_character": "+ New Character",
 	"navbar_account_settings": "Settings",
+	"navbar_account": "Account",
 
 	"settings_tab_account": "Account",
 	"settings_tab_personas": "Personas",

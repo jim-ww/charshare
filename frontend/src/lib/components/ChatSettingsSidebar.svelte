@@ -4,13 +4,17 @@
 		addChatBackground,
 		removeChatBackground,
 		setChatActiveBackground,
+		setChatPersona,
 		setChatTtsProvider,
 		setChatTtsVoice,
 		setChatTtsPitch,
 		setChatTtsSpeed
 	} from '$lib/state/chats.svelte';
 	import { getPreferences } from '$lib/state/preferences.svelte';
+	import { openSettings } from '$lib/state/settingsModal.svelte';
+	import PersonaSelectorButton from './PersonaSelectorButton.svelte';
 	import { TTS_VOICES, type TtsVoiceId } from '$lib/tts/ttsClient';
+	import { providerLabel } from '$lib/ai/errors';
 	import { fetchSpeakers, type VoicevoxSpeaker } from '$lib/tts/voicevoxClient';
 	import { isWailsDesktop } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
@@ -21,6 +25,8 @@
 	}
 
 	let { chat, onclose }: Props = $props();
+
+	const provider = $derived(getPreferences().provider);
 
 	let newUrl = $state('');
 
@@ -118,12 +124,29 @@
 	];
 </script>
 
-<div class="flex h-full w-72 shrink-0 flex-col gap-4 border-l border-base-300 bg-base-100 p-4">
+<div class="flex h-full w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-base-300 bg-base-100 p-4">
 	<div class="flex items-center justify-between">
 		<h3 class="font-semibold">{m.chat_settings_heading()}</h3>
 		<button class="btn btn-xs btn-ghost" type="button" onclick={onclose} aria-label={m.chat_settings_close()}>
 			✕
 		</button>
+	</div>
+
+	<div class="flex flex-col gap-2">
+		<span class="label-text">{m.chat_settings_persona_label()}</span>
+		<PersonaSelectorButton
+			characterId={chat.character_id}
+			chatPersonaId={chat.persona_id}
+			onselect={(id) => setChatPersona(chat.id, id)}
+		/>
+		<p class="text-xs opacity-70">{m.chat_settings_persona_hint()}</p>
+	</div>
+
+	<div class="flex flex-col gap-2">
+		<span class="label-text">{m.chat_settings_ai_label()}</span>
+		<p class="text-sm break-words opacity-70">{providerLabel(provider.provider)}{provider.model ? ` · ${provider.model}` : ''}</p>
+		<button class="btn btn-sm" type="button" onclick={() => openSettings('ai')}>{m.ai_error_open_settings()}</button>
+		<p class="text-xs opacity-70">{m.chat_settings_ai_hint()}</p>
 	</div>
 
 	<div class="flex flex-col gap-2">
