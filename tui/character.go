@@ -715,6 +715,7 @@ func (p *characterPage) drawCommentField(c *ui.Column, id, placeholder, label st
 		look = ui.Disabled
 	}
 	x := r.X + r.W - ui.ButtonWidth(label)
+	post = a.Button(id+"/post", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(label), H: 1}, label, look)
 	if cancel != nil {
 		text := m("char_detail_cancel_reply")
 		if a.Button(id+"/cancel", ui.Rect{X: x - ui.ButtonWidth(text) - 1, Y: r.Y, W: ui.ButtonWidth(text), H: 1}, text, ui.Plain) {
@@ -723,7 +724,6 @@ func (p *characterPage) drawCommentField(c *ui.Column, id, placeholder, label st
 	} else {
 		a.Print(r.X, r.Y, itoa(utf16Length(*value))+"/"+itoa(maxCommentLength), ui.Style{Color: a.Theme.Faint()})
 	}
-	post = a.Button(id+"/post", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(label), H: 1}, label, look)
 	c.Gap(1)
 	return post
 }

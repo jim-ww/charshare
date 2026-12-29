@@ -723,7 +723,11 @@ func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character, curren
 	name := normal
 	name.Bold, name.Strike = true, b.gone(c)
 	center(y, c.Name, name)
-	center(y+1, strings.Join(b.badges(c), " · "), ui.Style{Color: t.Accent.Mix(t.BaseContent, 0.4)})
+	badges := b.badges(c)
+	for len(badges) > 1 && ui.Width(strings.Join(badges, " · ")) > r.W-2 {
+		badges = badges[:len(badges)-1] // rather than a part of it
+	}
+	center(y+1, strings.Join(badges, " · "), faint)
 	lines := ui.Wrap([]ui.Span{{Text: ui.OneLine(c.Description), Style: normal}}, r.W-2)
 	for i, line := range lines[:min(len(lines), 2)] {
 		text := ""

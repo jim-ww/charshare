@@ -641,7 +641,7 @@ func (a *App) drawNavBar(r ui.Rect) {
 	}
 	button := ui.Rect{X: right - ui.ButtonWidth(label) - 1, Y: r.Y, W: ui.ButtonWidth(label), H: 1}
 	_, submitted := a.Edit("nav/search", ui.Rect{X: left + 1, Y: r.Y, W: button.X - left - 2, H: 1}, &a.browser.query,
-		ui.Field{Placeholder: m("navbar_search_placeholder"), Submit: true, Brief: true})
+		ui.Field{Placeholder: m("tui_search_placeholder"), Submit: true, Brief: true})
 	if a.Button("nav/go", button, label, ui.Primary) || submitted {
 		a.submitSearch()
 	}
