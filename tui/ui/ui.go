@@ -566,6 +566,9 @@ func (u *UI) Typing() bool {
 	return u.editors[u.focus] != nil && slices.Contains(u.focusOrder, u.focus)
 }
 
+// InField is like Typing, also before the field is drawn, as dialogs are last.
+func (u *UI) InField() bool { return u.editors[u.focus] != nil && !u.Idle() }
+
 // active reports whether the current layer gets input at all.
 func (u *UI) active() bool { return u.layer >= u.focusLayer }
 

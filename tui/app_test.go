@@ -411,8 +411,10 @@ func TestPublish(t *testing.T) {
 	f.press("character/publish")
 	f.press("settings/create") // guests can't
 	f.fill("settings/profile/username", "alice")
+	f.see("Enter " + m("tui_network_continue"))
 	f.send(tcell.KeyEnter, 0)
 	f.until(func() bool { return f.Focused("settings/profile/description") })
+	f.unsee("Enter " + m("tui_key_choose"))
 	f.press("settings/profile/save")
 	f.see(m("char_detail_published")) // as that goes on
 	f.until(func() bool { return !f.isLocalOnly(id) })
