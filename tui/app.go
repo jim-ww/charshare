@@ -22,6 +22,7 @@ import (
 	"charshare/core/social"
 	"charshare/core/store"
 	"charshare/frontend/messages"
+	"charshare/native"
 	"charshare/tui/ui"
 )
 
@@ -283,7 +284,7 @@ func (a *App) open() {
 		case err != nil:
 			fail(err)
 		case isLocked:
-			a.phase, a.unlock = locked, unlockForm{remember: true}
+			a.phase, a.unlock = locked, unlockForm{remember: native.Remembering()}
 			a.Focus("unlock/passphrase")
 		default:
 			a.load(fail)

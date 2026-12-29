@@ -835,13 +835,27 @@ func TestEncryption(t *testing.T) {
 
 	f = start(t, nil)
 	f.see(m("unlock_gate_title"))
-	f.enter("unlock/passphrase", "one")
-	f.see(m("unlock_gate_wrong_passphrase"))
-	f.enter("unlock/passphrase", "two")
+	if f.secret != "" {
+		t.Errorf("remembers %q without being asked to", f.secret)
+	}
+	f.see("[ ] " + m("unlock_gate_remember")) // as last chosen
+	f.write("one")
+	f.send(tcell.KeyEnter, 0)
+	f.see(m("tui_unlock_wrong_passphrase"))
+	f.write("two") // replaces it
+	f.click(m("unlock_gate_remember"))
+	f.see("[✓] " + m("unlock_gate_remember"))
+	f.send(tcell.KeyEnter, 0)
 	f.until(func() bool { return f.phase == ready && len(f.own) == 1 })
 	if f.secret != "two" {
 		t.Errorf("remembers %q", f.secret)
 	}
+	f.quit()
+	f.secret = ""
+	f = start(t, nil)
+	f.see("[✓] " + m("unlock_gate_remember"))
+	f.enter("unlock/passphrase", "two")
+	f.until(func() bool { return f.phase == ready })
 	f.settings("data")
 	f.press("settings/encryption/keychain")
 	f.until(func() bool { return f.keychainOff && f.secret == "" })

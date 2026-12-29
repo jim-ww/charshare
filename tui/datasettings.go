@@ -8,6 +8,7 @@ import (
 	"charshare/core/backup"
 	"charshare/core/network"
 	"charshare/core/vault"
+	"charshare/native"
 	"charshare/tui/ui"
 )
 
@@ -293,12 +294,17 @@ func (a *App) remember(passphrase string) {
 	if a.keychainOff {
 		return
 	}
-	a.ask(m("unlock_gate_remember"), m("data_tab_encryption_remember_label"), "", false, func() {
-		fetched(a, func(context.Context) (struct{}, error) { return struct{}{}, a.keychain.Save(passphrase) }, func(_ struct{}, err error) {
-			if err != nil {
-				a.notifyError(err)
-			}
-		})
+	a.confirm(confirmation{
+		title: m("tui_remember_title"), message: m("tui_remember_body"),
+		confirm: m("tui_remember_yes"), cancel: m("tui_remember_no"),
+		then: func(answer answer) {
+			fetched(a, func(context.Context) (struct{}, error) {
+				if answer != confirmed {
+					return struct{}{}, errors.Join(native.SetRemembering(false), a.keychain.Forget()) // an older one
+				}
+				return struct{}{}, errors.Join(native.SetRemembering(true), a.keychain.Save(passphrase))
+			}, func(_ struct{}, err error) { a.notifyError(err) })
+		},
 	})
 }
 

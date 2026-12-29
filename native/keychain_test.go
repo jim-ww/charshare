@@ -41,6 +41,19 @@ func TestKeychain(t *testing.T) {
 	check(UseKeychain(true))
 	saved("")
 
+	if Remembering() {
+		t.Error("remembers without being asked to")
+	}
+	check(SetRemembering(true))
+	if !Remembering() {
+		t.Error("forgot the choice")
+	}
+	check(SetRemembering(false))
+	check(SetRemembering(false))
+	if Remembering() {
+		t.Error("still remembers")
+	}
+
 	// While off, a keychain that doesn't work isn't noticed.
 	broken := errors.New("broken")
 	keyring.MockInitWithError(broken)

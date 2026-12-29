@@ -19,6 +19,9 @@ const (
 	// doesn't want the keychain to be used. It isn't one of the documents, as
 	// it's needed before those can be decrypted.
 	keychainOffName = "keychain-off"
+	// rememberName is one that exists if the user last chose to have the
+	// passphrase remembered.
+	rememberName = "keychain-remember"
 )
 
 var errKeychainOff = errors.New("the system keychain is turned off in the settings")
@@ -59,6 +62,33 @@ func UseKeychain(use bool) error {
 		return err
 	}
 	return forgetPassphrase()
+}
+
+// Remembering reports what SetRemembering last saved, or false.
+func Remembering() bool {
+	dir, err := store.DefaultDir()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, rememberName))
+	return err == nil
+}
+
+// SetRemembering saves whether the user wants the passphrase to be remembered,
+// for when they are asked again.
+func SetRemembering(remember bool) error {
+	dir, err := store.DefaultDir()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, rememberName)
+	if remember {
+		return os.WriteFile(path, nil, 0o600)
+	}
+	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // SavePassphrase remembers the passphrase of the user's data in the credential

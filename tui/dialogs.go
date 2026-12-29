@@ -28,6 +28,7 @@ const (
 type confirmation struct {
 	title, message string
 	confirm        string // "Confirm" if empty
+	cancel         string // "Cancel" if empty
 	extra          string // a third choice, if not empty
 	combo          string // also confirms, such as "ctrl+c"
 	danger         bool
@@ -44,6 +45,9 @@ type confirmDialog struct {
 func (a *App) confirm(c confirmation) {
 	if c.confirm == "" {
 		c.confirm = m("confirm_dialog_default_confirm")
+	}
+	if c.cancel == "" {
+		c.cancel = m("confirm_dialog_cancel")
 	}
 	a.dialogs = append(a.dialogs, &confirmDialog{a, c})
 }
@@ -83,7 +87,7 @@ func (d *confirmDialog) draw() {
 		if d.danger {
 			look = ui.Danger
 		}
-		if !d.only && flow.Button("confirm/no", "n "+m("confirm_dialog_cancel"), ui.Plain) {
+		if !d.only && flow.Button("confirm/no", "n "+d.cancel, ui.Plain) {
 			done(canceled)
 		}
 		if d.extra != "" && flow.Button("confirm/extra", d.extra, ui.Danger) {
@@ -162,10 +166,11 @@ func (d *promptDialog) draw() {
 			id := "prompt/" + string(rune('a'+i))
 			r := c.Row(1)
 			if f.password {
-				eye := ui.Rect{X: r.X + r.W - 4, Y: r.Y, W: 4, H: 1}
-				r.W -= 5
+				label := revealLabel(f.reveal)
+				eye := ui.Rect{X: r.X + r.W - ui.ButtonWidth(label), Y: r.Y, W: ui.ButtonWidth(label), H: 1}
+				r.W -= eye.W + 1
 				defer func() {
-					if a.Button(id+"/eye", eye, "👁", ui.Ghost) {
+					if a.Button(id+"/eye", eye, label, ui.Plain) {
 						f.reveal = !f.reveal
 					}
 					a.Explain(id+"/eye", m("passphrase_field_toggle_visibility"))
