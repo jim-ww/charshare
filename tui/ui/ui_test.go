@@ -556,3 +556,19 @@ func TestMenuKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestAltEnter gets it as terminals without extended keys send it.
+func TestAltEnter(t *testing.T) {
+	for _, vim := range []bool{false, true} {
+		text := ""
+		f := newFixture(t, 20, 6, func(u *UI) { u.Edit("e", Rect{0, 0, 20, 4}, &text, Field{Multiline: true, Submit: true}) })
+		f.Vim = vim
+		f.Focus("e")
+		f.write("a")
+		f.Handle(tcell.NewEventKeyEx(tcell.KeyRune, "m", tcell.ModCtrl|tcell.ModAlt, true, 0, 1), f.draw)
+		f.write("b")
+		if text != "a\nb" {
+			t.Errorf("got %q", text)
+		}
+	}
+}

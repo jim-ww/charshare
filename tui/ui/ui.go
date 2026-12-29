@@ -206,6 +206,11 @@ func (u *UI) Handle(event tcell.Event, draw func()) {
 			}
 			return
 		}
+		if event.Key() == tcell.KeyRune && event.Str() == "m" && event.Modifiers() == tcell.ModCtrl|tcell.ModAlt {
+			// Most terminals send the same for Alt+Enter, which is what it's
+			// more likely to be.
+			event = tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModAlt)
+		}
 		if u.in.key = u.translate(event); u.in.key == nil {
 			return
 		}
