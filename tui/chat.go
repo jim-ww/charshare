@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"charshare/core/ai"
 	"charshare/core/data"
@@ -130,21 +131,36 @@ func (a *App) chatGroups() (out []chatGroup) {
 	return out
 }
 
+// shown is the chat that a group's row stands for: the open one, or the most
+// recent.
+func (p *chatPage) shown(group chatGroup) *data.Chat {
+	for _, chat := range group.chats {
+		if chat.ID == p.id {
+			return chat
+		}
+	}
+	return group.chats[0]
+}
+
 func messageCount(chat *data.Chat) string {
-	return m("chat_message_count", "count", strconv.Itoa(len(chat.ActivePath())))
+	count := len(chat.ActivePath())
+	if count == 1 {
+		return m("tui_chat_message_count_one")
+	}
+	return m("chat_message_count", "count", strconv.Itoa(count))
 }
 
 // row is a part of a list that can be opened.
 func (a *App) row(id string, r ui.Rect, selected bool) bool {
 	focused, pressed := a.Pressable(id, r)
+	fill, bar := a.Theme.Base200, ui.Style{Color: a.Theme.Border()}
 	if focused {
-		a.Fill(r, a.Theme.Base300)
-	} else if selected {
-		a.Fill(r, a.Theme.Base200)
+		fill, bar.Color = a.Theme.Base300.Mix(a.Theme.Primary, 0.25), a.Theme.Primary
 	}
 	if focused || selected {
+		a.Fill(r, fill)
 		for y := range r.H {
-			a.Print(r.X, r.Y+y, "▎", ui.Style{Color: a.Theme.Primary})
+			a.Print(r.X, r.Y+y, "▎", bar)
 		}
 	}
 	return pressed
@@ -167,9 +183,9 @@ func (p *chatPage) drawSidebar(r ui.Rect) {
 	}
 	a.Scroll("chats", list, false, func(c *ui.Column) {
 		defer a.Group("chats")()
-		groups := a.chatGroups()
+		groups, start := a.chatGroups(), ""
 		if len(groups) > 0 {
-			start := "chats/" + groups[0].characterID
+			start = "chats/" + groups[0].characterID
 			if chat := a.chats[p.id]; chat != nil {
 				start = "chats/" + chat.CharacterID
 			} else {
@@ -185,11 +201,14 @@ func (p *chatPage) drawSidebar(r ui.Rect) {
 		for _, group := range groups {
 			p.drawGroup(c, group)
 		}
+		if current := a.Current(); len(groups) > 0 && strings.HasPrefix(current, "chats/") && !a.Reachable(current) {
+			a.Focus(start) // as that chat is gone
+		}
 	})
 }
 
 func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
-	a, latest := p.app, group.chats[0]
+	a, shown := p.app, p.shown(group)
 	a.needCharacter(group.characterID)
 	character := a.character(group.characterID)
 	name, image := m("chat_sidebar_unknown_character"), ""
@@ -197,7 +216,7 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 		name, image = character.Name, firstImage(character.Media)
 	}
 	id := "chats/" + group.characterID
-	expanded := a.expandedChats[group.characterID]
+	expanded := a.expandedChats[group.characterID] && len(group.chats) > 1
 
 	r := c.Row(3)
 	width := r.W
@@ -218,21 +237,21 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 		}
 	}
 	width -= 3
-	if a.row(id, ui.Rect{X: r.X, Y: r.Y, W: width, H: 2}, p.id == latest.ID && !expanded) || a.Focused(id) && a.Hit("right") {
-		a.visit(route{page: "chats", id: latest.ID})
+	if a.row(id, ui.Rect{X: r.X, Y: r.Y, W: width, H: 2}, p.id == shown.ID && !expanded) || a.Focused(id) && a.Hit("right") {
+		a.visit(route{page: "chats", id: shown.ID})
 	}
 	if a.Visible(r, 5) {
 		a.avatar(r.X+1, r.Y, orUnknown(character), image)
 	}
 	text := width - 7
 	a.Print(r.X+6, r.Y, ui.Truncate(ui.OneLine(name), text), ui.Style{Color: a.Theme.BaseContent, Bold: true})
-	about := messageCount(latest)
-	if character == nil || latest.Name != character.Name {
-		about = ui.Truncate(ui.OneLine(latest.Name), max(text-ui.Width(about)-3, 0)) + " · " + about
+	about := messageCount(shown)
+	if character == nil || shown.Name != character.Name {
+		about = ui.Truncate(ui.OneLine(shown.Name), max(text-ui.Width(about)-3, 0)) + " · " + about
 	}
 	a.Print(r.X+6, r.Y+1, ui.Truncate(about, text), ui.Style{Color: a.Theme.Faint()})
 	buttons()
-	p.chatMenu(id+"/menu", ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}, latest)
+	p.chatMenu(id+"/menu", ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}, shown)
 	if !expanded {
 		return
 	}
@@ -277,7 +296,8 @@ func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
 		{Label: m("tui_chat_import_file"), Do: func() { a.importChat(chat.CharacterID) }},
 		{Label: m("tui_chat_import_site"), Do: func() { a.importSiteChat(chat.CharacterID) }},
 		{Label: m("chat_sidebar_delete"), Do: func() {
-			a.ask(m("chat_sidebar_delete_title"), m("chat_sidebar_delete_message", "name", chat.Name), m("chat_sidebar_delete_confirm"), true, func() {
+			about := m("tui_chat_delete_message", "name", chat.Name, "count", messageCount(chat), "date", time.UnixMilli(int64(chat.LastActivity())).Format("Jan 2, 2006, 15:04"))
+			a.ask(m("chat_sidebar_delete_title"), about, m("chat_sidebar_delete_confirm"), true, func() {
 				if a.route().id == chat.ID {
 					a.visit(route{page: "chats"})
 				}

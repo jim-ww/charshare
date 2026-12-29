@@ -197,7 +197,7 @@ func (p *chatPage) listed() (chat *data.Chat, row string) {
 	if id, ok := strings.CutPrefix(row, "chats/"); ok {
 		for _, group := range p.app.chatGroups() {
 			if group.characterID == id {
-				return group.chats[0], row
+				return p.shown(group), row
 			}
 		}
 	}

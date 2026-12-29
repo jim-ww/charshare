@@ -958,6 +958,7 @@ func TestChatKeys(t *testing.T) {
 	f.send(tcell.KeyUp, 0)
 	f.send(tcell.KeyEnter, 0)
 	f.see(m("chat_sidebar_delete_title"))
+	f.see("with 5 messages")
 	f.write("n")
 	f.unsee(m("chat_sidebar_delete_title"))
 	f.send(tcell.KeyTab, 0)
@@ -1037,4 +1038,38 @@ func TestChatSettings(t *testing.T) {
 	}
 	f.enter("chat/background/url", "https://example.com/a.png")
 	f.until(func() bool { return len(f.chats[id].Backgrounds) == 1 && f.page.(*chatPage).newURL == "" })
+}
+
+func TestChatList(t *testing.T) {
+	var own *data.OwnCharacter
+	ids := []string{}
+	prepare(t, network.Offline, func(s *api.Services) {
+		own = addCharacter(t, s, "Aria")
+		for i := range 2 {
+			chat, err := s.Data.CreateChat(own.ID, "Aria", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range i + 1 {
+				if _, _, err = s.Data.AddMessage(chat.ID, data.RoleCharacter, "Hi"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ids = append(ids, chat.ID)
+		}
+	})
+	f := start(t, nil)
+	row := "chats/" + own.ID
+	f.visit(route{page: "chats"})
+	f.see("2 messages")
+	f.visit(route{page: "chats", id: ids[0]})
+	f.see("1 message ") // of the open one
+	f.do(func() { f.focusChats() })
+	f.write("e")
+	f.focus("chats/each/" + ids[1])
+	f.write("m")
+	f.send(tcell.KeyUp, 0)
+	f.send(tcell.KeyEnter, 0)
+	f.write("y")
+	f.until(func() bool { return len(f.chats) == 1 && f.Focused(row) && !f.Reachable("chats/each/"+ids[0]) })
 }
