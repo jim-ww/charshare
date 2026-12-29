@@ -374,7 +374,10 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 	drawn := s.offset
 	column := &Column{u, r.X, r.Y - s.offset, max(r.W-1, 1)}
 	first := len(u.focusOrder)
+	outer := u.scrolling
+	u.scrolling = id
 	u.Within(r, func() { draw(column) })
+	u.scrolling = outer
 	hasFocus := slices.Contains(u.focusOrder[min(first, len(u.focusOrder)):], u.focus)
 	s.height, s.view = column.Y-(r.Y-s.offset), r.H
 	bottom = max(s.height-r.H, 0)

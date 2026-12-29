@@ -509,6 +509,31 @@ func TestArrowKeys(t *testing.T) {
 	}
 }
 
+func TestArrowKeysScrollFirst(t *testing.T) {
+	f := newFixture(t, 30, 8, func(u *UI) {
+		u.Button("top", Rect{0, 0, 10, 1}, "top", Plain)
+		u.Scroll("list", Rect{0, 1, 30, 4}, false, func(c *Column) {
+			for _, id := range []string{"a", "b", "c"} {
+				c.Button(id, c.Row(1), id, Plain)
+				c.Gap(9)
+			}
+		})
+		u.Button("bottom", Rect{0, 7, 10, 1}, "bottom", Plain)
+	})
+	f.Focus("top")
+	for _, step := range []struct {
+		key  tcell.Key
+		want string
+	}{
+		{tcell.KeyDown, "a"}, {tcell.KeyDown, "b"}, {tcell.KeyDown, "c"}, {tcell.KeyDown, "bottom"},
+		{tcell.KeyUp, "c"}, {tcell.KeyUp, "b"}, {tcell.KeyUp, "a"}, {tcell.KeyUp, "top"},
+	} {
+		if f.press(step.key); f.Current() != step.want {
+			t.Fatalf("at %s instead of %s", f.Current(), step.want)
+		}
+	}
+}
+
 func TestCollapse(t *testing.T) {
 	f := newFixture(t, 30, 6, func(u *UI) {
 		c := u.Column(u.Screen())

@@ -92,6 +92,8 @@ type UI struct {
 	focus       string
 	focusOrder  []string // of the topmost layer with a popup that blocks others
 	focusRects  []Rect
+	focusScroll []string          // the scroll area that each is in, or ""
+	scrolling   string            // the scroll area being drawn
 	focusGroups []string          // what Tab treats as one, or "" for a widget of its own
 	group       string            // being drawn
 	groupStart  map[string]string // where Tab enters a group the first time
@@ -281,6 +283,7 @@ func (u *UI) frame(draw func()) {
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
 	u.focusGroups, u.group, u.groupStart = nil, "", map[string]string{}
 	u.drawnBefore = u.focusOrder
+	u.focusScroll, u.scrolling = nil, ""
 	u.focusOrder, u.focusRects, u.focusLayer, u.tip, u.home, u.mainScroll = nil, nil, 0, "", "", ""
 	for _, a := range u.before {
 		if a.modal {
@@ -295,7 +298,7 @@ func (u *UI) frame(draw func()) {
 		u.popups = u.popups[1:]
 		u.layer++
 		u.areas = append(u.areas, area{p.rect, u.layer, p.modal})
-		u.clip, u.group = u.Screen(), ""
+		u.clip, u.group, u.scrolling = u.Screen(), "", ""
 		p.draw()
 	}
 	u.moveFocus()
@@ -468,7 +471,11 @@ func (u *UI) moveFocusTowards(key *tcell.EventKey) {
 		if ahead <= 0 || dx != 0 && aside >= 100 {
 			continue
 		}
-		if distance := ahead*300 + aside; distance < best {
+		distance := ahead*300 + aside
+		if area := u.focusScroll[at]; dy != 0 && area != "" && area != u.focusScroll[i] {
+			distance += 1 << 24 // only once there is nothing more to scroll to
+		}
+		if distance < best {
 			best, bestAt = distance, i
 		}
 	}
@@ -609,6 +616,7 @@ func (u *UI) focusable(id string, r Rect) bool {
 		return false
 	}
 	u.focusOrder, u.focusRects, u.focusGroups = append(u.focusOrder, id), append(u.focusRects, r), append(u.focusGroups, u.group)
+	u.focusScroll = append(u.focusScroll, u.scrolling)
 	if u.in.clicked && u.reachable(r) {
 		u.focus = id
 	}

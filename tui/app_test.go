@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 
 	"charshare/core/api"
 	"charshare/core/data"
@@ -602,6 +603,32 @@ func TestTypedAddress(t *testing.T) {
 	if got := strings.Join(asked, " "); got != "/me.png" {
 		t.Errorf("asked for %s", got)
 	}
+}
+
+func TestFormInSmallTerminal(t *testing.T) {
+	prepare(t, network.Offline, nil)
+	f := start(t, nil)
+	f.term.SetSize(vt.Coord{X: 80, Y: 24})
+	f.until(func() bool { return f.Screen().W == 80 })
+	f.write("n")
+	f.see(m("char_form_name_label"))
+	f.until(func() bool { return f.Focused("form/name") })
+	for id, field := range map[string]string{
+		"form/section/system_prompt": "form/system_prompt", "form/section/media": "form/media/add",
+		"form/section/example_dialogues": "form/example_dialogues/add", "form/tags": "form/tag/custom",
+	} {
+		f.press(id)
+		f.until(func() bool { return f.Focused(field) })
+		f.press(id) // closes it
+		f.until(func() bool { return f.Focused(id) })
+	}
+	f.focus("form/section/system_prompt")
+	f.send(tcell.KeyDown, 0)
+	f.do(func() {
+		if at := f.Current(); at == "form/cancel" || at == "form/submit" {
+			t.Errorf("skipped to %s", at)
+		}
+	})
 }
 
 func TestComplete(t *testing.T) {

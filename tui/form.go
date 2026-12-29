@@ -36,6 +36,9 @@ type formPage struct {
 	saving    bool
 	failure   string
 
+	sections map[string]bool // which are open, in this frame
+	opened   map[string]bool // and in the last, or nil before the first
+
 	counted  string // what tokens is about
 	tokens   characterTokens
 	counting bool
@@ -92,7 +95,7 @@ func (p *formPage) set(fields data.CharacterFields) {
 	if fields.Language == "" {
 		fields.Language = "en"
 	}
-	p.fields, p.image = fields, 0
+	p.fields, p.image, p.opened = fields, 0, nil
 	p.app.Forget("form/")
 }
 
@@ -175,9 +178,11 @@ func (p *formPage) draw(r ui.Rect) {
 		footer += len(failure)
 	}
 	a.Home("form/name")
+	p.sections = map[string]bool{}
 	a.Scroll("form/scroll", ui.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: r.H - 3 - footer}, false, func(c *ui.Column) {
 		c.X, c.W = x, width
 		if width < 100 {
+			p.drawName(c)
 			p.drawTexts(c)
 			c.Gap(1)
 			p.drawDetails(c)
@@ -186,9 +191,11 @@ func (p *formPage) draw(r ui.Rect) {
 		left := &ui.Column{UI: a.UI, X: x, Y: c.Y, W: width / 3}
 		right := &ui.Column{UI: a.UI, X: x + left.W + 3, Y: c.Y, W: width - left.W - 3}
 		p.drawTexts(right)
+		p.drawName(left)
 		p.drawDetails(left)
 		c.Y = max(left.Y, right.Y)
 	})
+	p.opened = p.sections
 	c := &ui.Column{UI: a.UI, X: x, Y: r.Y + r.H - footer, W: width}
 	for _, line := range failure {
 		a.PrintLine(x, c.Y, line)
@@ -369,6 +376,27 @@ func (p *formPage) drawWriter(c *ui.Column, field string, done func(string)) {
 	c.Error(w.failure)
 }
 
+// section can be opened, which puts the keyboard into the field in it.
+func (p *formPage) section(c *ui.Column, id, heading string, start bool, field func() string, draw func(*ui.Column)) {
+	open := false
+	c.Collapse(id, heading, start, func(c *ui.Column) {
+		if open = true; p.opened != nil && !p.opened[id] {
+			p.app.Focus(field())
+		}
+		c.Gap(1)
+		draw(c)
+	})
+	p.sections[id] = open
+}
+
+// first is the first field of a list, or the button that adds one.
+func first(id string, count int) string {
+	if count == 0 {
+		return id + "/add"
+	}
+	return id + "/0"
+}
+
 func (p *formPage) area(c *ui.Column, id string, value *string, placeholder string, rows int) {
 	p.app.Edit(id, c.Row(min(max(ui.FieldHeight(*value, c.W), rows), 30)), value, ui.Field{Placeholder: placeholder, Multiline: true})
 }
@@ -376,30 +404,25 @@ func (p *formPage) area(c *ui.Column, id string, value *string, placeholder stri
 func (p *formPage) drawTexts(c *ui.Column) {
 	f, tokens := &p.fields, p.tokens
 	suffix := func(n int) string { return m("char_form_tokens_suffix", "count", itoa(n)) }
-	section := func(field, heading string, count int, start bool, draw func(*ui.Column)) {
-		c.Collapse("form/section/"+field, heading+suffix(count), start, func(c *ui.Column) {
-			c.Gap(1)
-			draw(c)
-		})
+	section := func(field, heading string, count int, start bool, target func() string, draw func(*ui.Column)) {
+		p.section(c, "form/section/"+field, heading+suffix(count), start, target, draw)
 		c.Gap(1)
 	}
 	text := func(field, heading, placeholder string, count int, start bool, value *string) {
-		section(field, heading, count, start, func(c *ui.Column) {
+		section(field, heading, count, start, func() string { return "form/" + field }, func(c *ui.Column) {
 			p.drawWriter(c, field, func(text string) { *value = text })
 			p.area(c, "form/"+field, value, placeholder, 5)
 		})
 	}
 	text("description", m("char_form_description_heading"), m("char_form_description_placeholder"), tokens.Description, true, &f.Description)
-	c.Collapse("form/section/media", m("char_form_image_urls_heading")+p.number(len(f.Media)), false, func(c *ui.Column) {
-		c.Gap(1)
-		p.drawMedia(c)
-	})
+	p.section(c, "form/section/media", m("char_form_image_urls_heading")+p.number(len(f.Media)), false,
+		func() string { return first("form/media", len(f.Media)) }, p.drawMedia)
 	c.Gap(1)
 	text("personality", m("char_form_personality_heading"), m("char_form_personality_placeholder"), tokens.Personality, false, &f.Personality)
 	text("scenario", m("char_form_scenario_heading"), m("char_form_scenario_placeholder"), tokens.Scenario, false, &f.Scenario)
 	text("first_message", m("char_form_first_message_heading"), m("tui_char_form_first_message_placeholder"), tokens.FirstMessage, false, &f.FirstMessage)
 	list := func(field, heading, add, remove, placeholder string, count, rows int, values *[]string) {
-		section(field, heading+p.number(len(*values)), count, false, func(c *ui.Column) {
+		section(field, heading+p.number(len(*values)), count, false, func() string { return first("form/"+field, len(*values)) }, func(c *ui.Column) {
 			if field == "example_dialogues" {
 				c.Faint(m("char_form_example_dialogues_label") + " {{char}} " + m("char_form_example_dialogues_talks"))
 			}
@@ -428,7 +451,7 @@ func (p *formPage) drawTexts(c *ui.Column) {
 		m("char_form_greeting_placeholder"), tokens.Greetings, 3, &f.AlternateGreetings)
 	list("example_dialogues", m("char_form_example_dialogues_heading"), m("char_form_add_example"), m("char_form_remove_example_dialogue"),
 		"{{user}}: What are you doing here?\n{{char}}: *glances over* Waiting for you, obviously.", tokens.Dialogues, 4, &f.ExampleDialogues)
-	section("system_prompt", m("char_form_system_prompt_heading"), tokens.SystemPrompt, false, func(c *ui.Column) {
+	section("system_prompt", m("char_form_system_prompt_heading"), tokens.SystemPrompt, false, func() string { return "form/system_prompt" }, func(c *ui.Column) {
 		c.Label(m("char_form_system_prompt_body"))
 		c.Gap(1)
 		c.Faint(ai.DefaultSystemPrompt)
@@ -518,6 +541,12 @@ func (p *formPage) preview() (media []data.Media, waiting bool) {
 	return media, waiting
 }
 
+func (p *formPage) drawName(c *ui.Column) {
+	c.Label(m("char_form_name_label"))
+	p.app.Edit("form/name", c.Row(1), &p.fields.Name, ui.Field{Placeholder: m("char_form_name_placeholder")})
+	c.Gap(1)
+}
+
 func (p *formPage) drawDetails(c *ui.Column) {
 	a, f := p.app, &p.fields
 	media, waiting := p.preview()
@@ -533,10 +562,6 @@ func (p *formPage) drawDetails(c *ui.Column) {
 		c.Faint(m("tui_char_form_preview_waits"))
 	}
 	c.Gap(1)
-	c.Label(m("char_form_name_label"))
-	a.Edit("form/name", c.Row(1), &f.Name, ui.Field{Placeholder: m("char_form_name_placeholder")})
-	c.Gap(1)
-
 	c.Label(m("char_form_language_label"))
 	all, names, selected := languages.All, []string{}, -1
 	for i, language := range all {
@@ -560,8 +585,7 @@ func (p *formPage) drawDetails(c *ui.Column) {
 	if len(f.Tags) > 0 {
 		label += p.number(len(f.Tags))
 	}
-	c.Collapse("form/tags", label, false, func(c *ui.Column) {
-		c.Gap(1)
+	p.section(c, "form/tags", label, false, func() string { return "form/tag/custom" }, func(c *ui.Column) {
 		p.picker.draw(c, "form/tag", f.Tags, func(tag string) { f.Tags = toggle(f.Tags, tag) })
 	})
 	if len(f.Tags) > 0 {
