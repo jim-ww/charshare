@@ -51,7 +51,7 @@ func (a *App) aiProblem(err error) *aiProblem {
 	case found == ai.NoModel:
 		say("tui_ai_model_unknown")
 		if out.command = pullCommand(p); out.command != "" {
-			install := " " + m("tui_ai_model_install", "command", out.command)
+			install := " " + m("ai_error_model_install", "command", out.command)
 			out.text, out.here = out.text+install, out.here+install
 		}
 	case found == ai.WrongAddress:
@@ -107,7 +107,7 @@ func (p *aiProblem) draw(a *App, c *ui.Column) {
 	if flow.Button("chat/problem/settings", p.settings(), ui.Primary) {
 		p.open(a)
 	}
-	if p.command != "" && flow.Button("chat/problem/command", m("tui_ai_copy_command"), ui.Plain) {
+	if p.command != "" && flow.Button("chat/problem/command", m("ai_copy_command"), ui.Plain) {
 		a.copyText(p.command)
 	}
 	if p.details != "" && flow.Button("chat/problem/details", m("ai_error_details"), ui.Plain) {

@@ -9,6 +9,7 @@
 	import { untrack } from 'svelte';
 	import { describeAiError, describeFailedCheck, type AiProblem, type FailedCheck } from '$lib/ai/errors';
 	import { runAlongside } from '$lib/storage';
+	import OllamaSetup from './OllamaSetup.svelte';
 	import { externalLink } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
 
@@ -242,6 +243,10 @@
 			<span class="block whitespace-normal text-sm opacity-70">{m.ai_tab_disable_thinking_hint()}</span>
 		</span>
 	</label>
+
+	{#if provider.provider === 'ollama' && !(result && !result.problem)}
+		<OllamaSetup model={provider.model} />
+	{/if}
 
 	<div class="flex flex-col items-start gap-2">
 		<button class="btn btn-sm" type="button" disabled={testing !== null} onclick={handleTest}>

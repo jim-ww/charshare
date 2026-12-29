@@ -184,7 +184,7 @@ func (a *App) focusChats() {
 func (a *App) copyText(text string) {
 	if text != "" {
 		a.Copy(text)
-		a.notify(m("tui_copied"), noticeSuccess, noticeTime)
+		a.notify(m("text_copied"), noticeSuccess, noticeTime)
 	}
 }
 

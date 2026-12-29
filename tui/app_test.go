@@ -1246,13 +1246,13 @@ func TestAICheck(t *testing.T) {
 	f.do(func() {
 		f.menu.changeProvider(func() (*data.Preferences, error) { return f.Data.SwitchProvider(data.Ollama) })
 	})
-	f.see(m("tui_ai_setup_heading"))
+	f.see(m("ai_tab_setup_heading"))
 	f.do(func() { f.setProvider("model", "tiny:1b") })
 	f.see("ollama pull tiny:1b")
 	f.press("settings/ai/pull")
-	f.noticed(m("tui_copied"))
+	f.noticed(m("text_copied"))
 	f.do(func() { f.setProvider("model", "") })
-	f.see(m("tui_ai_setup_model"))
+	f.see(m("ai_tab_setup_model"))
 	f.do(func() { // nothing that a shell would take for more than a name
 		f.setProvider("model", "x; echo")
 		if got := pullCommand(f.preferences.Provider); got != "" {

@@ -1,5 +1,6 @@
 import type { ProviderConfig } from '$lib/types';
 import { isWailsDesktop } from '$lib/wails';
+import { pullCommand } from './ollama';
 import { m } from '$lib/paraglide/messages.js';
 
 export interface AiProblem {
@@ -47,7 +48,9 @@ function describeUnreachable(provider: ProviderConfig, page: URL | null): string
 function describeStatus(status: number, body: string, provider: ProviderConfig): string {
 	const name = providerName(provider);
 	if (/model/i.test(body) && (status === 404 || /not (found|exist|a valid|supported)|no such|invalid|does not exist/i.test(body))) {
-		return m.ai_error_model({ provider: name, model: provider.model });
+		const message = m.ai_error_model({ provider: name, model: provider.model });
+		const command = provider.provider === 'ollama' ? pullCommand(provider.model) : null;
+		return command ? `${message} ${m.ai_error_model_install({ command })}` : message;
 	}
 	// There is no key to enter for Ollama.
 	if ((status === 401 || status === 403) && provider.provider !== 'ollama') {
