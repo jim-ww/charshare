@@ -37,8 +37,10 @@ type browser struct {
 	failure     string
 	stop        context.CancelFunc // of loading
 	feed        int                // how often it was started over
+	without     []string           // authors and tags that were blocked for network or found
 
 	selected    string // ID of the character that keys are about
+	at          int    // where that is in the results
 	picking     bool   // tags
 	picker      tagPicker
 	filter      string
@@ -75,21 +77,32 @@ func alone(query string) bool {
 	return strings.HasPrefix(query, "@") || strings.HasPrefix(query, "fork:")
 }
 
+// wanted is everything to search for, or "".
+func (b *browser) wanted() string {
+	query := strings.TrimSpace(b.query)
+	if alone(query) {
+		return query
+	}
+	return strings.TrimSpace(strings.Join(append(slices.Clone(b.tags), query), " "))
+}
+
 func (b *browser) search() {
 	a := b.app
 	b.latest++
+	b.at = 0
 	search, query, tags := b.latest, strings.TrimSpace(b.query), slices.Clone(b.tags)
 	b.failure = ""
 	if alone(query) {
 		tags = nil
 	}
-	wanted := strings.TrimSpace(strings.Join(append(slices.Clone(tags), query), " "))
+	wanted := b.wanted()
 	if wanted == "" {
 		b.found, b.foundQuery, b.searching = nil, "", false
 		b.load()
 		return
 	}
 	b.searching = true
+	b.without = append(b.without, b.app.blocked()...)
 	fetched(a, func(ctx context.Context) ([]*data.Character, error) { return a.Social.Search(ctx, query, tags) }, func(found []*data.Character, err error) {
 		if search != b.latest {
 			return
@@ -126,6 +139,7 @@ func (b *browser) load() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	b.feed++
 	b.stop, b.loaded, b.loading, b.failure = cancel, true, true, ""
+	b.without = a.blocked()
 	arrived, oldestFirst := map[string]*data.Character{}, b.oldestFirst
 	go func() {
 		page, err := a.Social.Browse(ctx, oldestFirst, func(c *data.Character) {
@@ -165,6 +179,21 @@ func (b *browser) loadMore() {
 			b.network, b.more = append(b.network, page.Characters...), page.More
 		}
 	})
+}
+
+// unblocked loads everything again if the user has unblocked something that is
+// missing in it.
+func (b *browser) unblocked() {
+	if b.app.preferenceEdits > 0 { // searching goes by what is saved
+		return
+	}
+	blocked := b.app.blocked()
+	if slices.ContainsFunc(b.without, func(entry string) bool { return !slices.Contains(blocked, entry) }) {
+		b.load()
+		if b.wanted() != "" {
+			b.search()
+		}
+	}
 }
 
 func (b *browser) setTags(tags []string) {
@@ -234,7 +263,7 @@ func (b *browser) results() []*data.Character {
 				return true
 			}
 		}
-		return !b.showHidden && slices.Contains(a.preferences.HiddenCharacterIDs, c.ID) ||
+		return social.Blocked(c, a.preferences, me) || !b.showHidden && slices.Contains(a.preferences.HiddenCharacterIDs, c.ID) ||
 			!a.preferences.ShowNSFW && c.NSFW ||
 			b.hideForks && c.ForkedFrom != "" ||
 			b.subscribed && !a.followed[c.Author]
@@ -255,7 +284,7 @@ func (b *browser) shortcuts() []shortcut {
 	return append(out, shortcut{"t", m("tui_key_tags"), b.togglePicker, ""})
 }
 
-// current is the selected one of the results, or the first.
+// current is the selected one of the results, or what took its place.
 func (b *browser) current(results []*data.Character) *data.Character {
 	for _, c := range results {
 		if c.ID == b.selected {
@@ -265,7 +294,7 @@ func (b *browser) current(results []*data.Character) *data.Character {
 	if len(results) == 0 {
 		return nil
 	}
-	return results[0]
+	return results[min(b.at, len(results)-1)]
 }
 
 func (b *browser) togglePicker() {
@@ -301,6 +330,7 @@ func (b *browser) chat(c *data.Character) {
 func (b *browser) draw(r ui.Rect) {
 	a := b.app
 	a.MainScroll("characters")
+	b.unblocked()
 	top := a.Column(ui.Rect{X: r.X + 1, Y: r.Y, W: r.W - 2})
 	b.drawFilters(top)
 	if b.picking {
@@ -322,6 +352,13 @@ func (b *browser) draw(r ui.Rect) {
 	results := b.results()
 	current := b.current(results)
 	if current != nil {
+		if b.at = slices.Index(results, current); b.selected != "" && b.selected != current.ID && !b.loading && !b.searching {
+			// The selected one has just been blocked or hidden, for example.
+			if a.Focused("characters/card/" + b.selected) {
+				a.Focus("characters/card/" + current.ID)
+			}
+			b.selected = current.ID
+		}
 		a.Home("characters/card/" + current.ID)
 	}
 	view := ui.Rect{X: r.X, Y: top.Y, W: r.W, H: max(r.Y+r.H-top.Y, 1)}

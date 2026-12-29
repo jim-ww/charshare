@@ -89,8 +89,27 @@ func (a *App) toggleHidden(id string) {
 	a.set("hiddenCharacterIds", toggle(a.preferences.HiddenCharacterIDs, id))
 }
 
+func (a *App) isBlocked(author string) bool {
+	return slices.Contains(a.preferences.BlockedAuthors, author)
+}
+
+// blocked returns the authors and tags that the user doesn't want to see.
+func (a *App) blocked() []string {
+	return append(slices.Clone(a.preferences.BlockedAuthors), a.preferences.BlockedTags...)
+}
+
 func (a *App) toggleBlocked(author string) {
 	a.set("blockedAuthors", toggle(a.preferences.BlockedAuthors, author))
+	if name := "@" + ui.OneLine(a.username(author)); a.isBlocked(author) {
+		n := a.notify(m("tui_blocked_author", "name", name), noticeSuccess, noticeTime)
+		n.label, n.do = m("tui_undo"), func() {
+			if a.isBlocked(author) {
+				a.toggleBlocked(author)
+			}
+		}
+	} else {
+		a.notify(m("tui_unblocked_author", "name", name), noticeSuccess, noticeTime)
+	}
 }
 
 func (a *App) toggleHiddenComment(id string) {

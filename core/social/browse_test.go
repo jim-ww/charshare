@@ -123,6 +123,23 @@ func TestBrowse(t *testing.T) {
 	}
 }
 
+func TestBlocked(t *testing.T) {
+	preferences := &data.Preferences{BlockedAuthors: []string{pubkey(2)}, BlockedTags: []string{"horror"}}
+	for _, test := range []struct {
+		author string
+		tags   []string
+		want   bool
+	}{
+		{pubkey(1), nil, false}, {pubkey(2), nil, true}, {pubkey(3), []string{"fluff"}, false}, {pubkey(3), []string{"fluff", "horror"}, true},
+		{pubkey(1), []string{"horror"}, false},
+	} {
+		c := &data.Character{Author: test.author, CharacterFields: data.CharacterFields{Tags: test.tags}}
+		if got := Blocked(c, preferences, pubkey(1)); got != test.want {
+			t.Errorf("%s %v: got %v", test.author[:8], test.tags, got)
+		}
+	}
+}
+
 func TestSearch(t *testing.T) {
 	f := newFixture(t)
 	f.publishAs(relayA, 2, "Aria the Elf", 30, 30, func(c *data.Character) { c.Tags = []string{"Fantasy", "Female"} })

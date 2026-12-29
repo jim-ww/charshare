@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,8 +16,10 @@ import (
 
 	"charshare/core/api"
 	"charshare/core/data"
+	"charshare/core/identity"
 	"charshare/core/network"
 	"charshare/core/nostr/nostrtest"
+	"charshare/core/social"
 )
 
 func TestFirstStart(t *testing.T) {
@@ -466,6 +469,76 @@ func TestDeletePublished(t *testing.T) {
 	if got := len(relay.Received()); got != sent {
 		t.Error("deleting the remaining copy published something")
 	}
+}
+
+// publishOther puts a character of someone else on the relay.
+func publishOther(t *testing.T, relays nostrtest.Network, username string, drafts ...social.CharacterDraft) (author string) {
+	t.Helper()
+	prepare(t, network.Full, nil)
+	platform, closeStore := testPlatform(relays)
+	platform.Network.Set(network.Settings{Mode: network.Full})
+	s, err := api.Open(platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeStore()
+	account, err := s.Social.Register(t.Context(), identity.ProfileFields{Username: username})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range drafts {
+		d.Language, d.CommentsEnabled = "en", true
+		if _, err := s.Social.SaveCharacter(t.Context(), d, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return account.Keyring.PublicKey
+}
+
+func draft(name string, tags ...string) (d social.CharacterDraft) {
+	d.Name, d.Tags = name, tags
+	return d
+}
+
+func TestBlock(t *testing.T) {
+	relays := nostrtest.Network{testRelay: &nostrtest.Relay{}}
+	author := publishOther(t, relays, "bob", draft("Aria"), draft("Zed", "horror"))
+	prepare(t, network.Download, func(s *api.Services) {
+		addCharacter(t, s, "Mine")
+		if _, err := s.Data.UpdatePreferences(patch(map[string]any{"blockedTags": []string{"horror"}})); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, relays)
+	shown := func(want ...string) {
+		t.Helper()
+		f.until(func() bool {
+			var got []string
+			for _, c := range f.browser.results() {
+				got = append(got, c.Name)
+			}
+			slices.Sort(got)
+			return slices.Equal(got, want)
+		})
+	}
+	shown("Aria", "Mine")
+	f.do(func() { f.set("blockedTags", []string{}) }) // which loads what was left out
+	shown("Aria", "Mine", "Zed")
+	f.until(func() bool { return !f.browser.loading })
+	f.do(func() {
+		for _, c := range f.browser.network {
+			f.saveCharacter(c, false)
+		}
+	})
+	f.until(func() bool { return len(f.saved) == 2 })
+	f.do(func() { f.set("blockedTags", []string{"horror"}) })
+	shown("Aria", "Mine")
+	f.do(func() { f.toggleBlocked(author) })
+	shown("Mine")
+	f.do(func() { f.toggleBlocked(f.pubkey()) })
+	shown("Mine")
+	f.press("notice/0/do")
+	shown("Aria", "Mine")
 }
 
 func TestOffline(t *testing.T) {
