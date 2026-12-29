@@ -33,6 +33,12 @@ func TestCall(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), `"name":"Nova"`) || !strings.Contains(string(out), `"tags":[]`) {
 		t.Errorf("got %s, %v", out, err)
 	}
+	id := strings.Repeat("a", 64) + ":a b"
+	for input, want := range map[string]string{`"https://example.com/charshare/characters/` + strings.Replace(id, " ", "%20", 1) + `"`: id, `"aria"`: ""} {
+		if out, err := c.call("share.characterId", []byte(input)); err != nil || string(out) != fmt.Sprintf("%q", want) {
+			t.Errorf("%s: got %s, %v", input, out, err)
+		}
+	}
 	for name, input := range map[string]string{"nope": `1`, "card.parseJSON": `{`, "share.decode": `"%"`} {
 		if out, err := c.call(name, []byte(input)); err == nil || out != nil {
 			t.Errorf("%s: got %s, %v", name, out, err)

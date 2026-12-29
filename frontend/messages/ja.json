@@ -36,7 +36,7 @@
 	"char_detail_export": "Charshare用にエクスポート(JSON)",
 	"char_detail_export_card": "他のアプリ用にエクスポート(PNGカード)",
 	"char_detail_copy_link": "リンクをコピー",
-	"char_detail_link_copied": "リンクをコピーしました。誰でもブラウザで開けます。",
+	"char_detail_link_copied": "リンクをコピーしました。誰でもブラウザで開くか、ここの検索欄に貼り付けられます。",
 	"char_detail_republishing": "再公開中…",
 	"char_detail_republish": "もう一度公開",
 	"char_detail_republish_confirm_title": "このキャラクターをもう一度公開しますか?",

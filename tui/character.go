@@ -335,7 +335,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	}
 	if !character.Deleted && !a.isLocalOnly(p.id) && flow.Button("character/link", m("char_detail_copy_link"), ui.Plain) {
 		a.Copy(share.CharacterLink(webURL, p.id))
-		a.notify(m("tui_link_copied"), noticeSuccess, noticeTime)
+		a.notify(m("char_detail_link_copied"), noticeSuccess, noticeTime)
 	}
 	action := func(id, label, working string, look ui.Look, do func()) {
 		if p.busy == id {

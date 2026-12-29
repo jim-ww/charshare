@@ -15,6 +15,7 @@
 		runSearch,
 		setSearchQuery,
 	} from "$lib/state/search.svelte";
+	import { characterIdIn } from "$lib/share/chatShare";
 	import { m } from "$lib/paraglide/messages.js";
 
 	const user = $derived(getCurrentUser());
@@ -38,9 +39,15 @@
 	];
 	const isActive = (href: string) => page.url.pathname.startsWith(href);
 
-	function handleSearch(event: SubmitEvent) {
+	async function handleSearch(event: SubmitEvent) {
 		event.preventDefault();
 		const q = getSearchQuery().trim();
+		const character = await characterIdIn(q).catch(() => null);
+		if (character) {
+			setSearchQuery("");
+			await goto(`${resolve("/characters")}/${encodeURIComponent(character)}`);
+			return;
+		}
 		const tags = [...getSelectedTags()];
 		const params = new URLSearchParams();
 		if (q) params.set("q", q);

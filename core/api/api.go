@@ -105,6 +105,8 @@ func New(platform Platform) *Core {
 		}),
 		"share.encode": wrap(share.Encode),
 		"share.decode": wrap(share.Decode),
+		// The ID in a link to a character, or "" for other text.
+		"share.characterId": wrap(func(text string) (string, error) { return share.CharacterID(text), nil }),
 	}
 	maps.Copy(c.operations, c.storageOperations())
 	maps.Copy(c.operations, c.dataOperations())

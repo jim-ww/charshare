@@ -252,6 +252,13 @@ inEachBrowser((t) => {
 		assert.equal(await copiedLink(), link);
 		await t.page.reload();
 		await t.page.getByRole('heading', { name: 'Oddly Linked' }).waitFor();
+
+		await t.page.goto(`${origin}/characters`);
+		const search = t.page.getByPlaceholder(/^Search by name/).first();
+		await search.fill(link.replace(origin, 'https://example.com'));
+		await search.press('Enter');
+		await t.page.getByRole('heading', { name: 'Oddly Linked' }).waitFor();
+		assert.equal(await search.inputValue(), '');
 		noErrors();
 	});
 

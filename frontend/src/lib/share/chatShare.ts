@@ -74,6 +74,12 @@ export function buildCharacterUrl(id: CharacterId, resolvedPath: string): string
 	return `${base}/${encodeURIComponent(id).replaceAll('%3A', ':')}`;
 }
 
+/** The ID in a link to a character on any copy of the web app, or null. */
+export async function characterIdIn(text: string): Promise<CharacterId | null> {
+	// All of them have one of these, so other searches needn't wait.
+	return (/[/:]/.test(text) && (await callCore<string>('share.characterId', text))) || null;
+}
+
 /** Rejects with a CoreError if `encoded` isn't a share link this version can read. */
 export function decodeSharedChat(encoded: string): Promise<SharedChatData> {
 	return callCore('share.decode', encoded);
