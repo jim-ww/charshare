@@ -180,16 +180,19 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 
 	c.Heading(ui.OneLine(character.Name))
 	flow := c.Flow()
-	local := a.isLocalOnly(p.id) || character.Deleted
 	switch {
+	case character.Deleted && mine:
+		flow.Badge(m("tui_char_unpublished"), t.NeutralContent, t.Neutral)
+	case character.Deleted:
+		flow.Badge(m("tui_char_deleted"), t.WarningContent, t.Warning)
 	case !mine:
 		flow.Badge(m("char_detail_from_network"), t.NeutralContent, t.Neutral)
-	case local:
+	case a.isLocalOnly(p.id):
 		flow.Badge(m("char_detail_local_only"), t.NeutralContent, t.Neutral)
 	default:
 		flow.Badge(m("char_detail_published"), t.PrimaryContent, t.Primary)
 	}
-	if character.Deleted || !mine && !p.reachable {
+	if !character.Deleted && !mine && !p.reachable {
 		flow.Badge(m("char_detail_unreachable_badge"), t.WarningContent, t.Warning)
 	}
 	if character.ForkedFrom != "" {
@@ -356,23 +359,24 @@ func (p *characterPage) drawActions(c *ui.Column) {
 			}
 		})
 	case character.Deleted:
-		action("restore", m("char_detail_republish"), m("char_detail_republishing"), ui.Primary, func() {
-			a.ask(m("char_detail_republish_confirm_title"), m("char_detail_republish_restore_confirm_message"), m("char_detail_republish"), false, func() {
+		action("restore", m("tui_publish_again"), m("char_detail_publishing"), ui.Primary, func() {
+			a.ask(m("tui_publish_again_title"), m("tui_publish_again_message"), m("tui_publish_again"), false, func() {
 				p.change("restore", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.RestoreCharacter(ctx, p.id) })
 			})
 		})
 	default:
+		action("unpublish", m("tui_unpublish"), m("tui_unpublishing"), ui.Plain, p.unpublish)
 		keep := own.KeepPublished != nil && *own.KeepPublished
 		if !keep {
-			action("republish", m("char_detail_republish"), m("char_detail_republishing"), ui.Plain, func() {
-				a.ask(m("char_detail_republish_confirm_title"), m("char_detail_republish_confirm_message"), m("char_detail_republish"), false, func() {
+			action("republish", m("tui_send_again"), m("tui_sending"), ui.Plain, func() {
+				a.ask(m("tui_send_again_title"), m("tui_send_again_message"), m("tui_send_again"), false, func() {
 					p.change("republish", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
 				})
 			})
 		}
 		defer func() {
 			c.Gap(1)
-			if c.Checkbox("character/keep", m("char_detail_keep_published_label"), &keep) {
+			if c.Checkbox("character/keep", m("tui_keep_published_label"), &keep) {
 				stored(a, func() (*data.OwnCharacter, error) { return a.Social.KeepPublished(p.id, keep) }, func(own *data.OwnCharacter, err error) {
 					if err != nil {
 						a.notifyError(err)
@@ -384,11 +388,13 @@ func (p *characterPage) drawActions(c *ui.Column) {
 					}
 				})
 			}
-			a.Explain("character/keep", m("char_detail_keep_published_hint"))
+			inside := &ui.Column{UI: a.UI, X: c.X + 4, Y: c.Y, W: c.W - 4}
+			inside.Faint(m("tui_keep_published_hint"))
+			c.Y = inside.Y
 		}()
 	}
 	if own := a.ownCharacter(p.id); own != nil && (mine || !own.Published) {
-		action("delete", m("char_detail_delete"), "", ui.Danger, p.delete)
+		action("delete", m("char_detail_delete"), m("tui_deleting"), ui.Danger, p.delete)
 	}
 	flow.End()
 	if len(chats) == 0 {
@@ -407,45 +413,40 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	}
 }
 
+func (p *characterPage) unpublish() {
+	a := p.app
+	a.ask(m("tui_unpublish_title"), m("tui_unpublish_message"), m("tui_unpublish"), false, func() {
+		p.change("unpublish", func(ctx context.Context) (*data.OwnCharacter, error) {
+			return a.Social.DeleteCharacter(ctx, p.id, false)
+		})
+	})
+}
+
 func (p *characterPage) delete() {
 	a := p.app
-	remove := func(removeLocal bool) {
+	message := m("tui_delete_published_message")
+	switch {
+	case a.isLocalOnly(p.id):
+		message = m("char_detail_delete_confirm_message_local")
+	case p.character.Deleted:
+		message = m("tui_delete_unpublished_message")
+	}
+	a.ask(m("char_detail_delete_confirm_title"), message, m("char_detail_delete"), true, func() {
 		p.busy = "delete"
 		fetched(a, func(ctx context.Context) (*data.OwnCharacter, error) {
-			return a.Social.DeleteCharacter(ctx, p.id, removeLocal)
-		}, func(left *data.OwnCharacter, err error) {
+			return a.Social.DeleteCharacter(ctx, p.id, true)
+		}, func(_ *data.OwnCharacter, err error) {
 			if p.busy = ""; err != nil {
 				a.notifyError(err)
 				return
 			}
-			if left != nil {
-				a.showOwn(left)
-			} else {
-				a.own = slices.DeleteFunc(a.own, func(own *data.OwnCharacter) bool { return own.ID == p.id })
-				delete(a.cache, p.id)
-				a.browser.forget(p.id)
-			}
+			a.own = slices.DeleteFunc(a.own, func(own *data.OwnCharacter) bool { return own.ID == p.id })
+			delete(a.cache, p.id)
+			a.browser.forget(p.id)
 			if a.page == p {
 				a.visit(route{page: "characters"})
 			}
 		})
-	}
-	if local := a.isLocalOnly(p.id); local || p.character.Deleted {
-		message := m("char_detail_delete_confirm_message_local")
-		if !local {
-			message = m("tui_delete_unpublished_message")
-		}
-		a.ask(m("char_detail_delete_confirm_title"), message, m("char_detail_delete"), true, func() { remove(true) })
-		return
-	}
-	a.confirm(confirmation{
-		title: m("char_detail_delete_confirm_title"), message: m("char_detail_delete_confirm_message_published"),
-		confirm: m("char_detail_delete_confirm_remote_only"), extra: m("char_detail_delete_confirm_both"), danger: true,
-		then: func(answer answer) {
-			if answer != canceled {
-				remove(answer == extra)
-			}
-		},
 	})
 }
 

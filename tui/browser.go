@@ -252,7 +252,7 @@ func (b *browser) results() []*data.Character {
 				return true
 			}
 		case "published":
-			if c.Author != me || a.isLocalOnly(c.ID) {
+			if c.Author != me || a.isLocalOnly(c.ID) || c.Deleted {
 				return true
 			}
 		case "saved":
@@ -642,8 +642,11 @@ func (a *App) badges(c *data.Character) []string {
 	out := []string{m("char_card_from_network")}
 	if c.Author == a.pubkey() {
 		out[0] = m("char_card_published")
-		if a.isLocalOnly(c.ID) || c.Deleted {
+		switch {
+		case a.isLocalOnly(c.ID):
 			out[0] = m("char_card_local_only")
+		case c.Deleted:
+			out[0] = m("tui_char_unpublished")
 		}
 	}
 	if c.NSFW {
