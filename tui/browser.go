@@ -26,7 +26,6 @@ type browser struct {
 
 	found       []*data.Character // by the last search
 	foundQuery  string            // of it, or "" if there wasn't one
-	foundAlone  bool              // it was for an author or forks
 	searching   bool
 	latest      int // search
 	network     []*data.Character
@@ -107,7 +106,7 @@ func (b *browser) search() {
 		if search != b.latest {
 			return
 		}
-		b.searching, b.found, b.foundQuery, b.foundAlone = false, found, wanted, alone(query)
+		b.searching, b.found, b.foundQuery = false, found, wanted
 		if err != nil {
 			b.failure = err.Error()
 		}
@@ -206,7 +205,7 @@ func (b *browser) setTags(tags []string) {
 
 func (b *browser) results() []*data.Character {
 	a, query := b.app, strings.TrimSpace(b.query)
-	isAlone := alone(query)
+	wanted := b.wanted()
 	var list []*data.Character
 	known := map[string]bool{}
 	add := func(c *data.Character) {
@@ -215,7 +214,7 @@ func (b *browser) results() []*data.Character {
 			list = append(list, c)
 		}
 	}
-	if !isAlone {
+	if !alone(query) {
 		words := append(slices.Clone(b.tags), strings.Fields(strings.ToLower(query))...)
 		match := func(c *data.Character) {
 			if c != nil && social.Matches(c, words) {
@@ -233,15 +232,17 @@ func (b *browser) results() []*data.Character {
 		for _, c := range b.network {
 			match(c)
 		}
-	}
-	if b.foundQuery != "" && b.foundAlone == isAlone {
+		if !alone(b.foundQuery) {
+			for _, c := range b.found {
+				match(c)
+			}
+		}
+	} else if b.foundQuery == wanted {
 		for _, c := range b.found {
 			add(c)
 		}
 	}
-	if !isAlone {
-		b.sort(list)
-	}
+	b.sort(list)
 	me := a.pubkey()
 	return slices.DeleteFunc(list, func(c *data.Character) bool {
 		saved := func() bool { return a.savedCharacter(c.ID) != nil }
@@ -372,13 +373,20 @@ func (b *browser) draw(r ui.Rect) {
 func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
 	a := b.app
 	everywhere := b.filter == "" || b.filter == "network"
+	wanted := b.wanted()
+	// Relays are only asked once the user presses Enter.
+	unasked := wanted != "" && wanted != b.foundQuery && !b.searching && (everywhere || alone(wanted)) && a.policy.Allow(network.Read) == nil
+	hint := m("tui_search_hint", "query", ui.Truncate(ui.OneLine(wanted), 60))
 	if len(results) == 0 {
 		c.Gap(1)
 	}
 	switch {
 	case len(results) > 0:
 		b.drawCards(c, results)
-		if b.foundQuery == "" && b.more {
+		switch {
+		case unasked:
+			c.Faint(hint)
+		case wanted == "" && b.more:
 			label := m("char_list_load_more")
 			look := ui.Plain
 			if b.loadingMore {
@@ -390,7 +398,7 @@ func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
 			}
 			c.Gap(1)
 		}
-	case everywhere && (b.loading || b.searching):
+	case everywhere && (b.loading && !alone(wanted) || b.searching):
 		a.Spinner(c.X, c.Y)
 		a.Print(c.X+2, c.Y, m("char_list_loading"), ui.Style{Color: a.Theme.Faint()})
 		c.Gap(1)
@@ -402,6 +410,8 @@ func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
 		}
 	case everywhere && len(a.preferences.Relays) == 0:
 		c.Faint(m("char_list_offline"))
+	case unasked:
+		c.Faint(hint)
 	case b.filter != "mine" && b.failure != "":
 		c.Faint(m("error_generic", "message", b.failure))
 	case b.filter == "mine" && strings.TrimSpace(b.query) == "":
@@ -444,18 +454,16 @@ func (b *browser) drawFilters(c *ui.Column) {
 	filters := []string{"", "mine", "published", "saved", "network"}
 	choice("filter", slices.Index(filters, b.filter), []string{"filter_all", "mine_only", "filter_published", "saved_only", "filter_network"},
 		func(i int) { b.filter = filters[i] })
-	if b.foundQuery == "" {
-		options, selected := []string{m("char_list_sort_newest"), m("char_list_sort_oldest")}, 0
-		if b.oldestFirst {
-			selected = 1
-		}
-		a.Select("characters/sort", flow.Next(ui.SelectWidth(options), 1), options, selected, func(i int) {
-			if oldest := i == 1; oldest != b.oldestFirst {
-				b.oldestFirst = oldest
-				b.load()
-			}
-		})
+	options, selected := []string{m("char_list_sort_newest"), m("char_list_sort_oldest")}, 0
+	if b.oldestFirst {
+		selected = 1
 	}
+	a.Select("characters/sort", flow.Next(ui.SelectWidth(options), 1), options, selected, func(i int) {
+		if oldest := i == 1; oldest != b.oldestFirst {
+			b.oldestFirst = oldest
+			b.load()
+		}
+	})
 	check := func(id, label string, on bool) bool {
 		mark, look := "[ ] ", ui.Ghost
 		if on {

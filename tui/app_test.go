@@ -541,6 +541,36 @@ func TestBlock(t *testing.T) {
 	shown("Aria", "Mine")
 }
 
+func TestSearch(t *testing.T) {
+	relays := nostrtest.Network{testRelay: &nostrtest.Relay{}}
+	publishOther(t, relays, "bob", draft("Aria"), draft("Zed"))
+	prepare(t, network.Download, nil)
+	f := start(t, relays)
+	f.see("Zed")
+	hint := func(query string) string { return m("tui_search_hint", "query", query) }
+	for _, query := range []string{"@bob", "fork:x", "nobody"} {
+		f.fill("nav/search", query)
+		f.see(hint(query))
+		f.unsee(m("char_list_empty_all"))
+	}
+	f.send(tcell.KeyEnter, 0)
+	f.see(m("char_list_empty_all"))
+	f.enter("nav/search", "@bob")
+	f.see("Aria")
+	f.fill("nav/search", "@bo")
+	f.see(hint("@bo"))
+	f.unsee("Aria")
+	f.fill("nav/search", "zed")
+	f.see(hint("zed"))
+	f.see("Zed")
+	f.unsee("Aria")
+	f.fill("nav/search", "z")
+	f.send(tcell.KeyBackspace, 0)
+	f.see("Aria")
+	f.see(m("char_list_sort_newest"))
+	f.unsee("Press Enter")
+}
+
 func TestOffline(t *testing.T) {
 	relay := &nostrtest.Relay{}
 	var hits int
