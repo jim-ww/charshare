@@ -247,7 +247,13 @@ func (p *chatPage) otherShortcuts() []shortcut {
 		return nil
 	}
 	if a.Focused(editID) {
-		return []shortcut{{"", m("chat_bubble_save"), a.press("chat/edit/save"), "ctrl+s"}}
+		label := m("chat_bubble_save")
+		for _, message := range chat.Messages {
+			if message.ID == string(chat.EditingMessageID) && message.Role == data.RoleUser {
+				label = m("chat_bubble_save_only")
+			}
+		}
+		return []shortcut{{"", label, a.press("chat/edit/save"), "ctrl+s"}}
 	}
 	var out []shortcut
 	if !a.Focused(composerID) {

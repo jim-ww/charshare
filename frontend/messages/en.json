@@ -308,6 +308,8 @@
 	"tui_chat_persona_label": "You play as",
 	"tui_chat_message_count_one": "1 message",
 	"tui_chat_delete_message": "This deletes \"{name}\" with {count}, last used on {date}. It can't be undone.",
+	"tui_chat_edit_send": "Send again",
+	"tui_chat_edit_hint": "Sending again gets a new reply. What came after this message isn't lost: ‹ › leads back to it. \"Save only\" just changes the text.",
 	"tui_chat_change_character": "Switch to another character",
 	"tui_chat_import_file": "Import a chat from a file",
 	"tui_chat_import_site": "Import a chat from another site",
