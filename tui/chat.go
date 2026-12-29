@@ -473,6 +473,14 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 	}
 	a.Explain("chat/settings/close", m("chat_settings_close"))
 	c.Gap(1)
+	c.Label(m("tui_chat_ai_label"))
+	if model := strings.TrimSpace(a.preferences.Provider.Model); model != "" {
+		c.Faint(m("tui_chat_ai_model", "model", model))
+	}
+	if a.Button("chat/settings/ai", c.Row(1), m("tui_key_ai_settings")+"…", ui.Plain) {
+		a.openSettings("ai")
+	}
+	c.Gap(1)
 	c.Label(m("chat_settings_background_label"))
 	use := func(url string) {
 		a.updateChat(chat.ID, map[string]any{"active_background": data.Ref(url)})

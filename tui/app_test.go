@@ -944,6 +944,9 @@ func TestChatSettings(t *testing.T) {
 	f.visit(route{page: "chats", id: id})
 	f.see("I'm Aria.")
 	f.tap("chat/options")
+	f.press("chat/settings/ai")
+	f.see(m("ai_tab_provider_label"))
+	f.send(tcell.KeyEscape, 0)
 	for _, wrong := range []string{"beach", "://example.com/a.png", "ftp://example.com/a.png", "https://", "https://a b/c.png"} {
 		f.enter("chat/background/url", wrong)
 		f.see("That isn't the web")
