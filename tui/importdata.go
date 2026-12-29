@@ -129,7 +129,7 @@ func (d *importDialog) draw() {
 
 func (d *importDialog) drawChoice(c *ui.Column) {
 	a := d.app
-	c.Label(m("tui_import_choose"))
+	c.Label(m("data_tab_import_choose"))
 	c.Gap(1)
 	for i := range d.contents {
 		contents := &d.contents[i]
@@ -148,19 +148,19 @@ func (d *importDialog) drawChoice(c *ui.Column) {
 		about := &ui.Column{UI: a.UI, X: c.X + 4, Y: c.Y, W: c.W - 4}
 		switch {
 		case category == backup.Preferences:
-			about.Faint(m("tui_import_preferences"))
+			about.Faint(m("data_tab_import_preferences"))
 		case category != backup.Account:
 		case d.replacesAccount(contents):
-			about.Error(m("tui_import_account_replaces", "name", ui.OneLine(a.accountName())))
+			about.Error(m("data_tab_import_account_replaces", "name", ui.OneLine(a.accountName())))
 			flow := about.Flow()
-			if flow.Button("import/backup", m("tui_backup_current_account"), ui.Plain) {
+			if flow.Button("import/backup", m("account_tab_backup_current"), ui.Plain) {
 				a.exportData(backup.Account)
 			}
 			flow.End()
 		case d.isCurrent(contents):
-			about.Faint(m("tui_import_account_same"))
+			about.Faint(m("data_tab_import_account_same"))
 		default:
-			about.Faint(m("tui_import_account_guest"))
+			about.Faint(m("data_tab_import_account_guest"))
 		}
 		c.Y = about.Y
 	}

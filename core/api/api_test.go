@@ -176,3 +176,28 @@ func TestCheckAI(t *testing.T) {
 		t.Errorf("got %s, %v", out, err)
 	}
 }
+
+func TestImportSome(t *testing.T) {
+	c := newCore(t)
+	if _, err := c.call("preferences.update", []byte(`{"theme":"nord"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.call("personas.create", []byte(`{"name":"Knight"}`)); err != nil {
+		t.Fatal(err)
+	}
+	file, err := c.call("backup.export", []byte(`["personas","preferences"]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := c.call("backup.inspect", file); err != nil || !strings.Contains(string(out), `{"category":"preferences","count":0}`) {
+		t.Errorf("contents %s, %v", out, err)
+	}
+	c = newCore(t)
+	input := strings.TrimSuffix(string(file), "}") + `,"only":["personas"]}`
+	if out, err := c.call("backup.import", []byte(input)); err != nil || !strings.Contains(string(out), `"personas"`) || strings.Contains(string(out), `"preferences"`) {
+		t.Errorf("imported %s, %v", out, err)
+	}
+	if out, err := c.call("preferences.get", []byte("null")); err != nil || strings.Contains(string(out), "nord") {
+		t.Errorf("preferences %s, %v", out, err)
+	}
+}

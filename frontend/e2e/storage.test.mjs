@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
+import { getPublicKey } from 'nostr-tools/pure';
 import { CHARACTER, core, inEachBrowser, origin, seedPage } from './setup.mjs';
 
 const CHARACTERS = { 'pk:id': { id: 'pk:id', published: false, character: CHARACTER } };
@@ -88,29 +89,41 @@ inEachBrowser((t) => {
 		assert.equal(decrypted['charshare:encryption-meta'], undefined);
 	});
 
-	it('asks before importing a backup, and stays in the settings', async () => {
-		await seed({ 'charshare:chats': { a: chat('a', 'My chat') } });
+	it('imports what the user chooses from a backup, and stays in the settings', async () => {
+		const account = (key, name) => ({
+			'charshare:keyring': { publicKey: getPublicKey(Buffer.from(key, 'hex')), secretKey: key },
+			'charshare:account-registered': true,
+			'charshare:own-profile': { id: getPublicKey(Buffer.from(key, 'hex')), username: name, description: '', created_at: 1, updated_at: 1, deleted: false, deleted_at: null }
+		});
+		await seed({ ...account('01'.repeat(32), 'first'), 'charshare:chats': { a: chat('a', 'My chat') }, 'charshare:preferences': { theme: 'nord' } });
 		await t.page.goto(`${origin}/chats`);
 		await openSettings('Data');
 		const saved = t.page.waitForEvent('download');
 		await button('Download').click();
-		const file = await (await saved).path();
+		const buffer = await readFile(await (await saved).path());
 		const before = (await stored())['charshare:chats'];
-		await t.page.locator('dialog[open] button', { hasText: 'Delete all chats' }).click();
-		await t.page.locator('dialog[open]').last().locator('.btn-error').last().click();
-		await seen('All chats deleted.');
 
-		const choose = async (answer) => {
-			await t.page.locator('dialog[open] input[type=file]').setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: await readFile(file) });
-			await seen('Import backup.zip?');
-			await t.page.locator('dialog[open] .modal-action').getByRole('button', { name: answer, exact: true }).click();
-		};
-		await choose('Cancel');
-		await t.page.waitForTimeout(500);
-		assert.deepEqual((await stored())['charshare:chats'] ?? {}, {});
-		await choose('Import');
+		await seed({ ...account('02'.repeat(32), 'second'), 'charshare:chats': {}, 'charshare:preferences': { theme: 'dark' } });
+		await t.page.goto(`${origin}/chats`);
+		await openSettings('Data');
+		const choose = () => t.page.locator('dialog[open] input[type=file]').setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer });
+		const box = (name) => t.page.locator('dialog[open]').getByRole('checkbox', { name });
+		await choose();
+		await seen('It replaces the one you use now, second');
+		assert.equal(await box(/^Account: first/).isChecked(), false);
+		assert.equal(await box('Chats (1)').isChecked(), true);
+		await button('Cancel').click();
+		await t.page.waitForTimeout(300);
+		assert.deepEqual((await stored())['charshare:chats'], {});
+		await choose();
+		await seen('It replaces the one you use now, second');
+		await box(/^Preferences/).last().uncheck(); // the first is for exporting
+		await button('Import').click();
 		await seen(/^Imported/);
-		assert.deepEqual((await stored())['charshare:chats'], before);
+		const after = await stored();
+		assert.deepEqual(after['charshare:chats'], before);
+		assert.equal(after['charshare:keyring'].secretKey, '02'.repeat(32));
+		assert.equal(after['charshare:preferences'].theme, 'dark');
 	});
 
 	it('keeps changes made right before a reload, or asks before leaving', async () => {

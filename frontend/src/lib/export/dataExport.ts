@@ -9,6 +9,8 @@ import { base64ToBytes, bytesToBase64 } from '$lib/base64';
 import { dismissBackupNotice } from '$lib/state/backupNotice';
 import { downloadFile } from '$lib/export/download';
 import { run, runAlongside } from '$lib/storage';
+import { callCore } from '$lib/core';
+import type { PubKey } from '$lib/types';
 import { m } from '$lib/paraglide/messages.js';
 
 /** Backups are made and read by the Go core (see core/backup). */
@@ -99,10 +101,28 @@ async function chooseReplaced(conflicts: Item[]): Promise<Item[]> {
 	return chosen;
 }
 
-/** Imports an exported file, asking about items that differ from what's here. */
-export async function importDataFile(file: File): Promise<ImportSummary[]> {
+/** What a file has of a category. */
+export interface BackupContents {
+	category: DataCategory;
+	/** 0 for the account and preferences. */
+	count: number;
+	/** Of the account. */
+	publicKey?: PubKey;
+	username?: string;
+}
+
+async function readBackup(file: File): Promise<BackupFile> {
+	return { name: file.name, data: bytesToBase64(new Uint8Array(await file.arrayBuffer())) };
+}
+
+export async function inspectDataFile(file: File): Promise<BackupContents[]> {
+	return (await callCore<BackupContents[] | null>('backup.inspect', await readBackup(file))) ?? [];
+}
+
+/** Imports an exported file, or only some categories of it, asking about items that differ from what's here. */
+export async function importDataFile(file: File, only: DataCategory[] | null = null): Promise<ImportSummary[]> {
 	type Summary = ImportSummary & { conflicts: Item[] };
-	const backup: BackupFile = { name: file.name, data: bytesToBase64(new Uint8Array(await file.arrayBuffer())) };
+	const backup = { ...(await readBackup(file)), only };
 	try {
 		const summaries = await runAlongside<Summary[]>('backup.import', backup);
 		const conflicts = summaries.flatMap((summary) => summary.conflicts);

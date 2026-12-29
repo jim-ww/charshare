@@ -64,7 +64,8 @@ type postCommentInput struct {
 
 type importBackupInput struct {
 	backup.File
-	Replace []backup.Item `json:"replace"`
+	Only    []backup.Category `json:"only"` // null for all
+	Replace []backup.Item     `json:"replace"`
 }
 
 type browseInput struct {
@@ -170,8 +171,9 @@ func (c *Core) characterOperations() map[string]operation {
 		"backup.export": withStore(c, func(categories []backup.Category) (backup.File, error) {
 			return c.Backup.Export(categories)
 		}),
+		"backup.inspect": wrap(backup.Inspect),
 		"backup.import": withSocial(c, func(ctx context.Context, _ *social.Client, in importBackupInput) ([]backup.Summary, error) {
-			return c.Backup.Import(ctx, in.File, nil, in.Replace)
+			return c.Backup.Import(ctx, in.File, in.Only, in.Replace)
 		}),
 
 		// Returns the first page, reporting its characters as they arrive.

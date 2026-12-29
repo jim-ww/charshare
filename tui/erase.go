@@ -51,7 +51,7 @@ func (d *eraseDialog) draw() {
 		if a.registered() {
 			c.Error(m("tui_erase_account", "name", ui.OneLine(a.accountName())))
 			flow := c.Flow()
-			if flow.Button("erase/backup", m("tui_backup_current_account"), ui.Primary) {
+			if flow.Button("erase/backup", m("account_tab_backup_current"), ui.Primary) {
 				a.exportData(backup.Account)
 			}
 			flow.End()

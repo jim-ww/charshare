@@ -901,7 +901,7 @@ func TestBackup(t *testing.T) {
 	open := func() {
 		f.press("settings/import")
 		f.enter("file/path", path)
-		f.see(m("tui_import_choose"))
+		f.see(m("data_tab_import_choose"))
 	}
 	dialog := func() *importDialog { return f.dialogs[0].(*importDialog) }
 

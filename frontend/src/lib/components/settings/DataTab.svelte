@@ -2,6 +2,8 @@
 	import {
 		exportData,
 		importDataFile,
+		inspectDataFile,
+		type BackupContents,
 		dataCategories,
 		type DataCategory,
 		type ImportSummary
@@ -16,7 +18,7 @@
 		getMediaBackupProgress,
 		initMediaBackup
 	} from '$lib/state/mediaBackup.svelte';
-	import { getMyProfile, isAccountRegistered } from '$lib/state/auth.svelte';
+	import { getCurrentUser, getMyProfile, isAccountRegistered } from '$lib/state/auth.svelte';
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
 	import * as encryption from '$lib/storage';
 	import { isWailsDesktop, secretServiceDelete, secretServiceEnabled, secretServiceSet, secretServiceUse } from '$lib/wails';
@@ -213,10 +215,11 @@
 
 	const exports = (id: DataCategory) => exportEverything || selected[id];
 
-	async function handleExport() {
-		const categories = exportEverything
-			? DATA_CATEGORIES.map((c) => c.id)
-			: DATA_CATEGORIES.filter((c) => selected[c.id]).map((c) => c.id);
+	function handleExport() {
+		return exportCategories(DATA_CATEGORIES.map((c) => c.id).filter(exports));
+	}
+
+	async function exportCategories(categories: DataCategory[]) {
 		try {
 			if (await exportData(categories)) notify(m.data_tab_export_complete(), { kind: 'success' });
 		} catch (err) {
@@ -240,37 +243,55 @@
 	let importError = $state<string | null>(null);
 	let importSummaries = $state<ImportSummary[] | null>(null);
 
-	async function handleImportFile(event: Event) {
+	// A chosen file, for the user to choose what to import of it.
+	let importFile = $state.raw<{ file: File; contents: BackupContents[] } | null>(null);
+	let importCategories = $state<DataCategory[]>([]);
+
+	const isCurrentAccount = (contents: BackupContents) => contents.publicKey === getCurrentUser();
+	const replacesAccount = (contents: BackupContents) => isAccountRegistered() && !isCurrentAccount(contents);
+
+	function describeContents({ category, count, username }: BackupContents): string {
+		const label = categoryLabel(category);
+		if (category === 'account') return username ? `${label}: ${username}` : label;
+		return category === 'preferences' ? label : `${label} (${count})`;
+	}
+
+	/** Shows whether it's busy, and errors. */
+	async function whileImporting(work: () => Promise<void>) {
+		importing = true;
 		importError = null;
-		importSummaries = null;
+		try {
+			await work();
+		} catch (err) {
+			importError = m.error_generic({ message: err instanceof Error ? err.message : String(err) });
+		} finally {
+			importing = false;
+		}
+	}
+
+	async function handleImportFile(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		if (!file) return;
-		const confirmed = await confirmDialog({
-			title: m.data_tab_import_confirm_title({ file: file.name }),
-			message: [
-				m.data_tab_import_confirm(),
-				isAccountRegistered() && m.data_tab_import_confirm_account({ name: getMyProfile()?.username ?? '' })
-			]
-				.filter(Boolean)
-				.join(' '),
-			confirmLabel: m.data_tab_import_confirm_button()
+		importFile = null;
+		importSummaries = null;
+		await whileImporting(async () => {
+			const contents = await inspectDataFile(file);
+			importCategories = contents
+				.filter((c) => c.category !== 'account' || !(isCurrentAccount(c) || replacesAccount(c)))
+				.map((c) => c.category);
+			importFile = { file, contents };
 		});
-		if (!confirmed) {
-			input.value = '';
-			return;
-		}
-		importing = true;
-		try {
-			importSummaries = await importDataFile(file);
-		} catch (err) {
-			importError = m.error_generic({
-				message: err instanceof Error ? err.message : String(err)
-			});
-		} finally {
-			importing = false;
-			input.value = '';
-		}
+		input.value = '';
+	}
+
+	async function handleImport() {
+		if (!importFile) return;
+		const { file } = importFile;
+		importFile = null;
+		await whileImporting(async () => {
+			importSummaries = await importDataFile(file, importCategories);
+		});
 	}
 
 	let deletingAllChats = $state(false);
@@ -406,6 +427,50 @@
 			disabled={importing}
 			onchange={handleImportFile}
 		/>
+		{#if importFile}
+			<div class="rounded-box bg-base-200 flex flex-col gap-2 p-3">
+				<p class="text-sm">{m.data_tab_import_choose()}</p>
+				{#each importFile.contents as contents (contents.category)}
+					<label class="flex cursor-pointer items-start gap-2">
+						<input
+							type="checkbox"
+							class="checkbox checkbox-sm mt-0.5"
+							value={contents.category}
+							bind:group={importCategories}
+						/>
+						<span>
+							<span class="label-text">{describeContents(contents)}</span>
+							{#if contents.category === 'preferences'}
+								<span class="block text-xs opacity-60">{m.data_tab_import_preferences()}</span>
+							{:else if contents.category === 'account'}
+								{#if replacesAccount(contents)}
+									<span class="text-error block text-xs">
+										{m.data_tab_import_account_replaces({ name: getMyProfile()?.username ?? '' })}
+									</span>
+								{:else}
+									<span class="block text-xs opacity-60">
+										{isCurrentAccount(contents) ? m.data_tab_import_account_same() : m.data_tab_import_account_guest()}
+									</span>
+								{/if}
+							{/if}
+						</span>
+					</label>
+					{#if contents.category === 'account' && replacesAccount(contents)}
+						<button class="btn btn-xs ml-7 self-start" type="button" onclick={() => exportCategories(['account'])}>
+							{m.account_tab_backup_current()}
+						</button>
+					{/if}
+				{/each}
+				<div class="flex gap-2">
+					<button class="btn btn-sm btn-ghost" type="button" onclick={() => (importFile = null)}>
+						{m.confirm_dialog_cancel()}
+					</button>
+					<button class="btn btn-sm btn-primary" type="button" disabled={importCategories.length === 0} onclick={handleImport}>
+						{m.data_tab_import_heading()}
+					</button>
+				</div>
+			</div>
+		{/if}
 		{#if importing}
 			<p class="text-sm opacity-60">{m.data_tab_importing()}</p>
 		{/if}
