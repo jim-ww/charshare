@@ -8,6 +8,7 @@
 		title: string;
 		message: string;
 		confirmLabel?: string;
+		cancelLabel?: string;
 		danger?: boolean;
 		confirmDisabled?: boolean;
 		onconfirm: () => void;
@@ -24,6 +25,7 @@
 		title,
 		message,
 		confirmLabel = m.confirm_dialog_default_confirm(),
+		cancelLabel = m.confirm_dialog_cancel(),
 		danger = false,
 		confirmDisabled = false,
 		onconfirm,
@@ -76,7 +78,7 @@
 			<div class="pb-1">{@render children()}</div>
 		{/if}
 		<div class="modal-action">
-			<button class="btn btn-sm" type="button" onclick={oncancel}>{m.confirm_dialog_cancel()}</button>
+			<button class="btn btn-sm" type="button" onclick={oncancel}>{cancelLabel}</button>
 			{#if extraLabel && onextra}
 				<button class="btn btn-sm btn-outline btn-error" type="button" onclick={onextra}>{extraLabel}</button>
 			{/if}

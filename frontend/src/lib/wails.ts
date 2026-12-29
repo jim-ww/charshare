@@ -168,6 +168,21 @@ export async function secretServiceUse(use: boolean): Promise<void> {
 	if (err) throw new Error(err);
 }
 
+/** Whether the user last chose to have the passphrase stored. */
+export async function secretServiceRemembering(): Promise<boolean> {
+	const App = await loadApp();
+	return App.SecretServiceRemembering();
+}
+
+/** Saves what the user chose, for when they are asked again, and stores the
+ *  passphrase or, if they don't want that, removes an older one. */
+export async function secretServiceRemember(passphrase: string, remember: boolean): Promise<void> {
+	const App = await loadApp();
+	const err = await App.SecretServiceSetRemembering(remember);
+	await (remember ? secretServiceSet(passphrase) : secretServiceDelete());
+	if (err) throw new Error(err);
+}
+
 /** Deletes what the desktop app keeps outside of the core's data, like the
  *  stored passphrase. Throws if something is left. */
 export async function eraseRest(): Promise<void> {

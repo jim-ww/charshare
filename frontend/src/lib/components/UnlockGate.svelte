@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CoreUnavailableError } from '$lib/core';
 	import * as encryption from '$lib/storage';
-	import { isWailsDesktop, secretServiceEnabled, secretServiceSet } from '$lib/wails';
+	import { isWailsDesktop, secretServiceEnabled, secretServiceRemember, secretServiceRemembering } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
 
 	interface Props {
@@ -14,7 +14,11 @@
 	let remember = $state(false);
 	let canRemember = $state(false);
 	$effect(() => {
-		if (isWailsDesktop()) secretServiceEnabled().then((enabled) => (canRemember = enabled), () => {});
+		if (!isWailsDesktop()) return;
+		Promise.all([secretServiceEnabled(), secretServiceRemembering()]).then(([enabled, remembering]) => {
+			canRemember = enabled;
+			remember = remembering;
+		}, () => {});
 	});
 	let inputEl: HTMLInputElement | undefined;
 	let error = $state('');
@@ -26,10 +30,10 @@
 		error = '';
 		try {
 			await encryption.unlock(passphrase);
-			if (remember && canRemember) {
+			if (canRemember) {
 				// Best-effort — a failure here shouldn't block getting into the
 				// already-unlocked app.
-				await secretServiceSet(passphrase).catch(() => {});
+				await secretServiceRemember(passphrase, remember).catch(() => {});
 			}
 			onunlock();
 		} catch (err) {

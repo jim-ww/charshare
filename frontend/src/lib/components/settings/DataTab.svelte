@@ -21,7 +21,7 @@
 	import { getCurrentUser, getMyProfile, isAccountRegistered } from '$lib/state/auth.svelte';
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
 	import * as encryption from '$lib/storage';
-	import { isWailsDesktop, secretServiceDelete, secretServiceEnabled, secretServiceSet, secretServiceUse } from '$lib/wails';
+	import { isWailsDesktop, secretServiceDelete, secretServiceEnabled, secretServiceRemember, secretServiceUse } from '$lib/wails';
 	import EraseDialog from './EraseDialog.svelte';
 	import PromptDialog from '../PromptDialog.svelte';
 	import PassphraseSetupDialog from '../PassphraseSetupDialog.svelte';
@@ -136,10 +136,16 @@
 	async function rememberOnThisDevice(passphrase: string) {
 		if (!keychainEnabled) return;
 		const shouldRemember = await confirmDialog({
-			title: m.unlock_gate_remember(),
-			message: m.data_tab_encryption_remember_label()
+			title: m.data_tab_remember_title(),
+			message: m.data_tab_remember_body(),
+			confirmLabel: m.data_tab_remember_yes(),
+			cancelLabel: m.data_tab_remember_no()
 		});
-		if (shouldRemember) await secretServiceSet(passphrase).catch(() => {});
+		try {
+			await secretServiceRemember(passphrase, shouldRemember);
+		} catch (err) {
+			notify(m.error_generic({ message: err instanceof Error ? err.message : String(err) }), { kind: 'error', duration: 0 });
+		}
 	}
 
 	async function handleEnableEncryption() {

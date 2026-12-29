@@ -10,7 +10,12 @@ const CoreEvents = vi.fn(async (id: string) => {
 	waiting.delete(id);
 	return events;
 });
-vi.mock('../../bindings/charshare/app', () => ({ CoreCall, CoreCancel, CoreEvents }));
+const credentials = {
+	SecretServiceSet: vi.fn(async () => ''),
+	SecretServiceDelete: vi.fn(async () => ''),
+	SecretServiceSetRemembering: vi.fn(async () => '')
+};
+vi.mock('../../bindings/charshare/app', () => ({ CoreCall, CoreCancel, CoreEvents, ...credentials }));
 
 type Handler = (event: { data: unknown }) => void;
 const handlers = new Set<Handler>();
@@ -26,7 +31,7 @@ vi.mock('/wails/runtime.js', () => ({
 	}
 }));
 
-const { coreCall } = await import('./wails');
+const { coreCall, secretServiceRemember } = await import('./wails');
 
 beforeEach(() => {
 	CoreCall.mockClear();
@@ -80,4 +85,15 @@ describe('coreCall', () => {
 		await new Promise((resolve) => setTimeout(resolve, 120));
 		expect(CoreCancel.mock.calls.length).toBe(tries);
 	});
+});
+
+it('stores the passphrase only if the user wants it, or forgets an older one', async () => {
+	await secretServiceRemember('p', true);
+	expect(credentials.SecretServiceSetRemembering).toHaveBeenLastCalledWith(true);
+	expect(credentials.SecretServiceSet).toHaveBeenCalledExactlyOnceWith('p');
+	expect(credentials.SecretServiceDelete).not.toHaveBeenCalled();
+	await secretServiceRemember('q', false);
+	expect(credentials.SecretServiceSetRemembering).toHaveBeenLastCalledWith(false);
+	expect(credentials.SecretServiceSet).toHaveBeenCalledOnce();
+	expect(credentials.SecretServiceDelete).toHaveBeenCalledOnce();
 });

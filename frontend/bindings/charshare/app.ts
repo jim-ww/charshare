@@ -84,8 +84,20 @@ export function SecretServiceOff(): $CancellablePromise<boolean> {
     return $Call.ByID(3822752237);
 }
 
+/**
+ * SecretServiceRemembering reports what SecretServiceSetRemembering last saved:
+ * whether the user wants the passphrase to be saved.
+ */
+export function SecretServiceRemembering(): $CancellablePromise<boolean> {
+    return $Call.ByID(895455817);
+}
+
 export function SecretServiceSet(passphrase: string): $CancellablePromise<string> {
     return $Call.ByID(1374461064, passphrase);
+}
+
+export function SecretServiceSetRemembering(remember: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3802690121, remember);
 }
 
 /**

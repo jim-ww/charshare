@@ -6,6 +6,7 @@ export interface ConfirmRequest {
 	title: string;
 	message: string;
 	confirmLabel?: string;
+	cancelLabel?: string;
 	danger?: boolean;
 	// Optional third choice alongside confirm/cancel — e.g. "Discard" next to
 	// "Save"/"Cancel" — for a three-way decision instead of plain yes/no.

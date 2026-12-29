@@ -11,6 +11,7 @@
 		title={pending.title}
 		message={pending.message}
 		confirmLabel={pending.confirmLabel}
+		cancelLabel={pending.cancelLabel}
 		danger={pending.danger}
 		extraLabel={pending.extraLabel}
 		onconfirm={() => resolvePendingConfirm('confirm')}

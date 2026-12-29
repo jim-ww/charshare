@@ -24,5 +24,13 @@ func (a *App) SecretServiceUse(use bool) string { return message(native.UseKeych
 
 func (a *App) SecretServiceDelete() string { return message(native.ForgetPassphrase()) }
 
+// SecretServiceRemembering reports what SecretServiceSetRemembering last saved:
+// whether the user wants the passphrase to be saved.
+func (a *App) SecretServiceRemembering() bool { return native.Remembering() }
+
+func (a *App) SecretServiceSetRemembering(remember bool) string {
+	return message(native.SetRemembering(remember))
+}
+
 // EraseRest deletes what the desktop app keeps outside of the core's data.
 func (a *App) EraseRest() string { return message(native.EraseRest()) }

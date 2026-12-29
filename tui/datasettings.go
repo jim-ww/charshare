@@ -256,8 +256,8 @@ func (a *App) remember(passphrase string) {
 		return
 	}
 	a.confirm(confirmation{
-		title: m("tui_remember_title"), message: m("tui_remember_body"),
-		confirm: m("tui_remember_yes"), cancel: m("tui_remember_no"),
+		title: m("data_tab_remember_title"), message: m("data_tab_remember_body"),
+		confirm: m("data_tab_remember_yes"), cancel: m("data_tab_remember_no"),
 		then: func(answer answer) {
 			fetched(a, func(context.Context) (struct{}, error) {
 				if answer != confirmed {

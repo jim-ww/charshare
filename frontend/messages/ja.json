@@ -173,5 +173,9 @@
 	"content_tab_block_author_placeholder": "@名前または公開鍵",
 	"content_tab_block_author_unknown": "{name} という人は見つかりませんでした。",
 	"unlock_gate_wrong_passphrase": "パスフレーズが違います。もう一度入力してください。",
-	"unlock_gate_forgotten": "忘れたパスフレーズは、誰にも復元やリセットができません。"
+	"unlock_gate_forgotten": "忘れたパスフレーズは、誰にも復元やリセットができません。",
+	"data_tab_remember_title": "パスフレーズを記憶しますか?",
+	"data_tab_remember_body": "システムのキーチェーンにパスフレーズを保存すると、起動するたびに入力する必要がなくなります。ただし、このコンピューターのアカウントを使える人なら誰でもCharshareを開けるようになります。",
+	"data_tab_remember_yes": "記憶する",
+	"data_tab_remember_no": "記憶しない"
 }
