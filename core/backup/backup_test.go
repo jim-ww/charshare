@@ -70,7 +70,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("got name %s", file.Name)
 	}
 	to := newBackup(t)
-	got := summarize(must(to.Import(t.Context(), file, nil)))
+	got := summarize(must(to.Import(t.Context(), file, nil, nil)))
 	if want := "preferences:0/0/0[] account:0/0/0[] characters:1/0/0[] savedCharacters:1/0/0[] personas:2/0/0[] chats:1/0/0[]"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -79,7 +79,7 @@ func TestRoundTrip(t *testing.T) {
 			t.Errorf("%s changed:\n%s\n%s", category, a.Data, b.Data)
 		}
 	}
-	got = summarize(must(to.Import(t.Context(), file, nil)))
+	got = summarize(must(to.Import(t.Context(), file, nil, nil)))
 	if want := "preferences:0/0/0[] account:0/0/0[] characters:0/0/1[] savedCharacters:0/1/0[] personas:0/0/2[] chats:0/0/1[]"; got != want {
 		t.Errorf("again: got  %s\nwant %s", got, want)
 	}
@@ -88,6 +88,33 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if own := must(to.Data.OwnCharacters()); len(own) != 1 || own[0].KeepPublished == nil || !*own[0].KeepPublished {
 		t.Error("lost the setting to keep it published")
+	}
+}
+
+func TestImportSome(t *testing.T) {
+	from := filled(t)
+	file := must(from.Export(all))
+	account := must(from.Data.Identity())
+	for _, c := range must(Inspect(file)) {
+		want := map[Category]int{Characters: 1, SavedCharacters: 1, Personas: 2, Chats: 1}[c.Category]
+		if c.Count != want || c.Category == Account && (c.PublicKey != account.Keyring.PublicKey || c.Username != "jo é") {
+			t.Errorf("got %+v", c)
+		}
+	}
+	to := newBackup(t)
+	before := must(to.Data.Identity())
+	got := summarize(must(to.Import(t.Context(), file, []Category{Chats, SavedCharacters}, nil)))
+	if want := "savedCharacters:1/0/0[] chats:1/0/0[]"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if must(to.Data.Identity()) != before {
+		t.Error("replaced the account")
+	}
+	if got := must(to.Import(t.Context(), file, []Category{}, nil)); len(got) > 0 {
+		t.Errorf("got %+v", got)
+	}
+	if _, err := Inspect(File{"account.json", []byte(`{"nsec":"junk"}`)}); err == nil {
+		t.Error("no error")
 	}
 }
 
@@ -100,14 +127,14 @@ func TestConflicts(t *testing.T) {
 		must(b.Data.UpdatePersona(p.ID, p.DisplayName("jo é"), "changed"))
 	}
 	must(b.Data.UpdateChat(chats[0].ID, []byte(`{"name":"Renamed"}`)))
-	summaries := must(b.Import(t.Context(), file, nil))
+	summaries := must(b.Import(t.Context(), file, nil, nil))
 	if got, want := summarize(summaries), "account:0/0/0[] personas:0/0/0[jo é Ann] chats:0/0/0[Talk]"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	if must(b.Data.Personas())[1].Description != "changed" {
 		t.Error("replaced without asking")
 	}
-	got := summarize(must(b.Import(t.Context(), file, summaries[1].Conflicts[1:])))
+	got := summarize(must(b.Import(t.Context(), file, nil, summaries[1].Conflicts[1:])))
 	if want := "personas:0/1/0[]"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -165,7 +192,7 @@ func TestDamagedFiles(t *testing.T) {
 		// Nothing is imported if a part can't be read.
 		{"x.zip", archive("preferences.json", `{"theme":"dark"}`, "personas.json", `[{"id":"new","name":"x"}]`, "chats.json", "[")},
 	} {
-		if _, err := b.Import(t.Context(), file, nil); err == nil {
+		if _, err := b.Import(t.Context(), file, nil, nil); err == nil {
 			t.Errorf("%s %q: no error", file.Name, file.Data)
 		}
 	}

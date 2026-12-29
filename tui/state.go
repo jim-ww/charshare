@@ -78,9 +78,9 @@ func (a *App) setProvider(name string, value any) {
 }
 
 // toggle adds an entry to a list, or removes it.
-func toggle(list []string, entry string) []string {
+func toggle[T comparable](list []T, entry T) []T {
 	if slices.Contains(list, entry) {
-		return slices.DeleteFunc(slices.Clone(list), func(other string) bool { return other == entry })
+		return slices.DeleteFunc(slices.Clone(list), func(other T) bool { return other == entry })
 	}
 	return append(slices.Clone(list), entry)
 }

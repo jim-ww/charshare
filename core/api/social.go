@@ -171,7 +171,7 @@ func (c *Core) characterOperations() map[string]operation {
 			return c.Backup.Export(categories)
 		}),
 		"backup.import": withSocial(c, func(ctx context.Context, _ *social.Client, in importBackupInput) ([]backup.Summary, error) {
-			return c.Backup.Import(ctx, in.File, in.Replace)
+			return c.Backup.Import(ctx, in.File, nil, in.Replace)
 		}),
 
 		// Returns the first page, reporting its characters as they arrive.

@@ -777,17 +777,39 @@ func TestBackup(t *testing.T) {
 	f.until(func() bool { return len(f.personas) == 2 })
 
 	f.settings("data")
-	restore := func() {
+	open := func() {
 		f.press("settings/import")
 		f.enter("file/path", path)
+		f.see(m("tui_import_choose"))
 	}
-	restore()
-	f.until(func() bool { return len(f.chats) == 1 && !f.menu.data.importing })
+	dialog := func() *importDialog { return f.dialogs[0].(*importDialog) }
+
+	// Nothing happens before the user has chosen.
+	open()
+	f.see(m("data_category_chats_label") + " (1)")
+	f.press("import/chats")
+	f.press("import/yes")
+	f.see(m("data_tab_imported_count", "category", m("data_category_personas_label"), "count", " (0)"))
 	f.do(func() {
-		if f.menu.data.failure != "" || len(f.menu.data.summaries) != len(categories) || len(f.personas) != 2 {
-			t.Errorf("got %+v and %d personas", f.menu.data, len(f.personas))
+		if len(f.chats) > 0 || len(dialog().summaries) != len(categories)-2 { // nor the account, as it's the same
+
+			t.Errorf("%d chats, %+v", len(f.chats), dialog().summaries)
 		}
 	})
+	f.press("import/close")
+
+	restore := func() {
+		open()
+		f.press("import/yes")
+	}
+	restore()
+	f.until(func() bool { return len(f.chats) == 1 && dialog().done })
+	f.do(func() {
+		if d := dialog(); d.failure != "" || len(d.summaries) != len(categories)-1 || len(f.personas) != 2 {
+			t.Errorf("got %+v and %d personas", d, len(f.personas))
+		}
+	})
+	f.press("import/close")
 
 	// A chat that differs from the backup is only replaced if the user wants.
 	rename := func() {
@@ -799,9 +821,45 @@ func TestBackup(t *testing.T) {
 		restore()
 		f.see(m("import_conflict_title"))
 		f.press(test.button)
-		f.until(func() bool { return !f.menu.data.importing && f.phase == ready })
+		f.press("import/close")
 		f.until(func() bool { return len(f.chats) == 1 && f.chats[f.chatOrder[0]].Name == test.name })
 	}
+}
+
+// TestImportAccount doesn't replace an account unless the user wants that.
+func TestImportAccount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "account.json")
+	var mine string
+	prepare(t, network.Offline, func(s *api.Services) {
+		text, err := s.Data.ExportAccount()
+		if err == nil {
+			err = os.WriteFile(path, []byte(text), 0o600)
+		}
+		if err == nil {
+			_, err = s.Data.LogOut()
+		}
+		if err == nil {
+			err = s.Data.Register()
+		}
+		account, _ := s.Data.Identity()
+		if mine = account.Keyring.PublicKey; err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, nil)
+	f.settings("data")
+	f.press("settings/import")
+	f.enter("file/path", path)
+	f.see("This is a different account.")
+	f.do(func() {
+		if d := f.dialogs[0].(*importDialog); len(d.left) != 1 || f.pubkey() != mine {
+			t.Error("would replace the account")
+		}
+	})
+	f.press("import/account")
+	f.press("import/yes")
+	f.press("import/close")
+	f.until(func() bool { return f.pubkey() != mine })
 }
 
 func TestEncryption(t *testing.T) {

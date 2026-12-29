@@ -522,7 +522,12 @@ func (a *App) userName() string {
 		return ""
 	case !a.account.Registered:
 		return m("navbar_guest_sign_in")
-	case a.account.Profile != nil && a.account.Profile.Username != "":
+	}
+	return a.accountName()
+}
+
+func (a *App) accountName() string {
+	if a.account.Profile != nil && a.account.Profile.Username != "" {
 		return a.account.Profile.Username
 	}
 	key := a.account.Keyring.PublicKey

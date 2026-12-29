@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"charshare/core/data"
+	"charshare/core/identity"
 	"charshare/core/jsonx"
 	"charshare/core/social"
 )
@@ -171,10 +172,69 @@ type Summary struct {
 	Conflicts []Item   `json:"conflicts"` // not imported, as they differ from what is here
 }
 
-// Import adds what a backup has. It leaves conflicting items alone, for the
-// caller to ask the user about and import again with only those, which replaces
-// what is here.
-func (b *Backup) Import(ctx context.Context, file File, replace []Item) ([]Summary, error) {
+// Contents tells what a backup has of a category.
+type Contents struct {
+	Category Category `json:"category"`
+	Count    int      `json:"count"` // 0 for the account and preferences
+	// Of the account.
+	PublicKey string `json:"publicKey,omitzero"`
+	Username  string `json:"username,omitzero"`
+}
+
+// Inspect tells what is in a backup, for the user to choose from.
+func Inspect(file File) ([]Contents, error) {
+	parts, err := read(file)
+	if err != nil {
+		return nil, err
+	}
+	var out []Contents
+	for _, p := range parts {
+		contents := Contents{Category: p.category, Count: len(p.items)}
+		if p.category == Account {
+			account, err := identity.ParseBackup(string(p.raw))
+			if err != nil {
+				return nil, err
+			}
+			contents.PublicKey = account.Keyring.PublicKey
+			if account.ProfileFields != nil {
+				contents.Username = account.ProfileFields.Username
+			}
+		}
+		if i := slices.IndexFunc(out, func(c Contents) bool { return c.Category == p.category }); i >= 0 {
+			out[i].Count += contents.Count
+			continue
+		}
+		out = append(out, contents)
+	}
+	return out, nil
+}
+
+// Import adds what a backup has, or only some categories of it. It leaves
+// conflicting items alone, for the caller to ask the user about and import
+// again with only those, which replaces what is here.
+func (b *Backup) Import(ctx context.Context, file File, only []Category, replace []Item) ([]Summary, error) {
+	parts, err := read(file)
+	if err != nil {
+		return nil, err
+	}
+	summaries := []Summary{}
+	for _, p := range parts {
+		if only != nil && !slices.Contains(only, p.category) {
+			continue
+		}
+		summary, err := b.restore(ctx, p, replace)
+		if err != nil {
+			return summaries, err
+		}
+		if summary != nil {
+			summaries = append(summaries, *summary)
+		}
+	}
+	return summaries, nil
+}
+
+// read returns the parts of a backup in the order to restore them.
+func read(file File) ([]*part, error) {
 	files := []File{file}
 	if bytes.HasPrefix(file.Data, []byte("PK")) {
 		var err error
@@ -197,17 +257,7 @@ func (b *Backup) Import(ctx context.Context, file File, replace []Item) ([]Summa
 		rank := func(c Category) int { return (slices.Index(order, c) + len(order) + 1) % (len(order) + 1) }
 		return cmp.Compare(rank(a.category), rank(b.category))
 	})
-	summaries := []Summary{}
-	for _, p := range parts {
-		summary, err := b.restore(ctx, p, replace)
-		if err != nil {
-			return summaries, err
-		}
-		if summary != nil {
-			summaries = append(summaries, *summary)
-		}
-	}
-	return summaries, nil
+	return parts, nil
 }
 
 // maxUnpacked is far more than anyone has, but stops files made to fill the

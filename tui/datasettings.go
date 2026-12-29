@@ -17,9 +17,6 @@ var categories = []backup.Category{backup.Account, backup.Characters, backup.Sav
 type dataForm struct {
 	everything bool
 	left       []backup.Category // not to export
-	importing  bool
-	failure    string
-	summaries  []backup.Summary
 	encrypted  bool
 	busy       bool // changing the encryption
 }
@@ -42,49 +39,6 @@ func (a *App) exportData(chosen ...backup.Category) {
 			return
 		}
 		a.saveFile(file.Name, func() ([]byte, error) { return file.Data, nil }, nil)
-	})
-}
-
-func (s *settings) importData(name string, content []byte) {
-	a, f, file := s.app, &s.data, backup.File{Name: name, Data: content}
-	f.importing, f.failure, f.summaries = true, "", nil
-	a.saveUnsaved()
-	restore := func(replace []backup.Item, done func([]backup.Summary)) {
-		fetched(a, func(ctx context.Context) ([]backup.Summary, error) { return a.Backup.Import(ctx, file, replace) }, func(summaries []backup.Summary, err error) {
-			if err != nil {
-				f.importing, f.failure = false, problem(err)
-				a.reload() // some may have been imported
-				return
-			}
-			done(summaries)
-		})
-	}
-	restore(nil, func(summaries []backup.Summary) {
-		finish := func(replaced []backup.Summary) {
-			for i := range summaries {
-				summary, changed := &summaries[i], 0
-				for _, r := range replaced {
-					if r.Category == summary.Category {
-						changed = r.Updated
-					}
-				}
-				summary.Updated += changed
-				summary.Skipped += len(summary.Conflicts) - changed
-			}
-			f.importing, f.summaries = false, summaries
-			a.reload()
-		}
-		var conflicts []backup.Item
-		for _, summary := range summaries {
-			conflicts = append(conflicts, summary.Conflicts...)
-		}
-		a.chooseReplaced(conflicts, nil, func(chosen []backup.Item) {
-			if len(chosen) == 0 {
-				finish(nil)
-				return
-			}
-			restore(chosen, finish)
-		})
 	})
 }
 
@@ -179,23 +133,8 @@ func (s *settings) drawData(c *ui.Column) {
 
 	c.Heading(m("data_tab_import_heading"))
 	c.Faint(m("data_tab_import_body"))
-	if s.button(c, "import", m("tui_choose_file"), enabled(ui.Plain, !f.importing)) {
-		a.openFile(m("data_tab_import_heading"), "", []string{".json", ".zip"}, s.importData)
-	}
-	if f.importing {
-		c.Faint(m("data_tab_importing"))
-	}
-	c.Error(f.failure)
-	for _, summary := range f.summaries {
-		count := ""
-		if summary.Category != backup.Account && summary.Category != backup.Preferences {
-			count = " (" + itoa(summary.Added+summary.Updated) + ")"
-		}
-		text := m("data_tab_imported_count", "category", m("data_category_"+string(summary.Category)+"_label"), "count", count)
-		if summary.Skipped > 0 {
-			text += " — " + m("data_tab_skipped_unchanged", "skipped", itoa(summary.Skipped))
-		}
-		c.Text(text, ui.Style{Color: a.Theme.Success})
+	if s.button(c, "import", m("tui_choose_file"), ui.Plain) {
+		a.openFile(m("data_tab_import_heading"), "", []string{".json", ".zip"}, a.importData)
 	}
 	divide()
 
