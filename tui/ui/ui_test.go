@@ -523,3 +523,36 @@ func TestCollapse(t *testing.T) {
 		t.Errorf("got\n%s", f.text())
 	}
 }
+
+// TestMenuKeys opens a menu from a row that keeps the keyboard.
+func TestMenuKeys(t *testing.T) {
+	for _, key := range []*tcell.EventKey{tcell.NewEventKey(tcell.KeyEnter, "", 0), tcell.NewEventKey(tcell.KeyRune, " ", 0)} {
+		var log []string
+		text := ""
+		f := newFixture(t, 40, 14, func(u *UI) {
+			if u.Button("row", Rect{0, 0, 10, 1}, "Row", Plain) {
+				log = append(log, "row")
+			}
+			u.Edit("field", Rect{0, 1, 10, 1}, &text, Field{})
+			end := u.MouseOnly()
+			u.Menu("menu", Rect{12, 0, 3, 1}, "⋮", Ghost, []Item{
+				{Label: "Rename", Do: func() { log = append(log, "rename") }}, {Label: "Delete", Do: func() { log = append(log, "delete") }},
+			})
+			end()
+			if u.Key(key.Key(), 0) {
+				log = append(log, "later")
+			}
+		})
+		for _, focus := range []string{"row", "field"} {
+			log = nil
+			f.Focus(focus)
+			f.Press("menu")
+			f.Frame(f.draw)
+			f.press(tcell.KeyUp)
+			f.Handle(key, f.draw)
+			if fmt.Sprint(log) != "[delete]" || !f.Focused(focus) || text != "" || strings.Contains(f.text(), "Rename") {
+				t.Errorf("from the %s: got %v, %q and focus on %q:\n%s", focus, log, text, f.focus, f.text())
+			}
+		}
+	}
+}

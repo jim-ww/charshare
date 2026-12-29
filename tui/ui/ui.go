@@ -76,10 +76,11 @@ type UI struct {
 	areas  []area  // where popups are
 	before []area  // where they were in the last frame
 
-	menuOpen    bool     // in this frame
-	menuWasOpen bool     // in the last one
-	mouseOnly   bool     // the widgets being drawn
-	drawnBefore []string // the focusOrder of the last frame
+	menuKey     *tcell.EventKey // for the open menu
+	menuOpen    bool            // in this frame
+	menuWasOpen bool            // in the last one
+	mouseOnly   bool            // the widgets being drawn
+	drawnBefore []string        // the focusOrder of the last frame
 	reveal      *Rect
 	normal      bool // mode of text fields, with Vim
 	prefix      bool // the last key was g
@@ -266,6 +267,9 @@ func (u *UI) frame(draw func()) {
 	u.before, u.areas = u.areas, nil
 	u.popups, u.layer, u.again = nil, 0, false
 	u.menuWasOpen, u.menuOpen, u.mouseOnly, u.reveal = u.menuOpen, false, false, nil
+	if u.menuKey = nil; u.menuWasOpen { // so that nothing drawn before the menu uses it
+		u.menuKey, u.in.key = u.in.key, nil
+	}
 	u.images.wanted, u.images.animating = nil, false
 	u.images.pending = nil
 	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since

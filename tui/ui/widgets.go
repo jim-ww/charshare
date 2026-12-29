@@ -526,11 +526,15 @@ func (u *UI) menu(id string, button Rect, items []Item) {
 		}
 	}
 	r.X = max(min(r.X, u.width-r.W), 0)
-	u.menuOpen = true
-	key := u.in.key
+	u.menuOpen = u.menuOpen || u.active()
+	key := u.menuKey
 	if key != nil && u.active() {
-		u.in.key = nil
-		switch key.Key() {
+		u.menuKey = nil
+		pressed := key.Key()
+		if pressed == tcell.KeyRune && key.Str() == " " {
+			pressed = tcell.KeyEnter
+		}
+		switch pressed {
 		case tcell.KeyUp:
 			u.menuAt = (u.menuAt + len(items) - 1) % len(items)
 		case tcell.KeyDown:
