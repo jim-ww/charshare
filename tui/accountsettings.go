@@ -7,6 +7,7 @@ import (
 	"charshare/core/backup"
 	"charshare/core/data"
 	"charshare/core/identity"
+	"charshare/core/network"
 	"charshare/tui/ui"
 )
 
@@ -48,6 +49,8 @@ func (s *settings) drawAccount(c *ui.Column) {
 		c.Gap(1)
 		if f.view == "create" {
 			c.Heading(m("account_tab_create_heading"))
+			c.Faint(m("tui_create_account_public"))
+			c.Gap(1)
 			s.drawProfileForm(c, m("account_tab_create_account"), m("account_tab_creating"), nil, func(fields identity.ProfileFields) {
 				fetched(a, func(ctx context.Context) (data.Account, error) { return a.Social.Register(ctx, fields) }, func(account data.Account, err error) {
 					if f.saving = false; err != nil {
@@ -142,7 +145,7 @@ func (s *settings) drawLogin(c *ui.Column) {
 		s.signIn(f.key)
 	}
 	c.Faint("── " + m("account_tab_login_or") + " ──")
-	c.Faint(m("account_tab_login_file_body"))
+	c.Faint(m("tui_login_file_body"))
 	if s.button(c, "key-file", m("tui_choose_file"), enabled(ui.Plain, !f.busy)) {
 		a.openFile(m("account_tab_login_heading"), "", []string{".json"}, func(_ string, content []byte) { s.signIn(string(content)) })
 	}
@@ -151,13 +154,14 @@ func (s *settings) drawLogin(c *ui.Column) {
 
 func (s *settings) drawProfile(c *ui.Column) {
 	a, f, t := s.app, &s.account, s.app.Theme
-	flow := c.Flow()
-	if a.profileSynced {
-		flow.Badge(m("account_tab_synced"), t.SuccessContent, t.Success)
-	} else {
-		flow.Badge(m("account_tab_syncing"), t.BaseContent, t.Base300)
+	switch {
+	case a.policy.Allow(network.Read) != nil:
+		c.Faint(m("tui_profile_offline"))
+	case a.profileSynced:
+		c.Faint("✓ " + m("tui_profile_current"))
+	default:
+		c.Faint(m("tui_profile_checking"))
 	}
-	flow.End()
 	c.Gap(1)
 	var profile identity.ProfileFields
 	if p := a.account.Profile; p != nil {
@@ -193,12 +197,12 @@ func (s *settings) drawProfile(c *ui.Column) {
 	c.Gap(1)
 	c.Heading(m("account_tab_backup_heading"))
 	c.Faint(m("tui_account_backup_body"))
-	if s.button(c, "account-export", m("account_tab_download_backup"), ui.Plain) {
+	if s.button(c, "account-export", m("tui_save_account_backup"), ui.Plain) {
 		a.exportData(backup.Account)
 	}
 	c.Gap(1)
 	c.Heading(m("account_tab_switch_heading"))
-	c.Faint(m("account_tab_switch_body"))
+	c.Faint(m("tui_switch_body"))
 	if !f.switching {
 		if s.button(c, "switch", m("account_tab_switch_button"), ui.Plain) {
 			f.switching, f.keyError, f.imported = true, "", false

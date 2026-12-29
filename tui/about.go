@@ -79,7 +79,16 @@ func (p *aboutPage) draw(r ui.Rect) {
 		p.provider = c.Tabs("about/provider", labels, p.provider)
 		c.Gap(1)
 		for i := range providers[p.provider].steps {
-			c.Faint(fmt.Sprintf("%d. %s", i+1, m(fmt.Sprintf("landing_provider_%s_step%d", providers[p.provider].name, i+1))))
+			key := fmt.Sprintf("landing_provider_%s_step%d", providers[p.provider].name, i+1)
+			switch key { // which are about the web app
+			case "landing_provider_huggingface_step4":
+				key = "tui_landing_huggingface_step4"
+			case "landing_provider_openrouter_step2":
+				key = "tui_landing_openrouter_step2"
+			case "landing_provider_openrouter_step5":
+				key = "tui_landing_openrouter_step5"
+			}
+			c.Faint(fmt.Sprintf("%d. %s", i+1, m(key)))
 		}
 		c.Gap(2)
 

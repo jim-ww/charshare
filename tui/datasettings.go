@@ -96,7 +96,7 @@ func (s *settings) drawData(c *ui.Column) {
 		c.Line()
 		c.Gap(1)
 	}
-	c.Heading(m("data_tab_local_heading"))
+	c.Heading(m("tui_data_local_heading"))
 	c.Faint(m("tui_data_local_body"))
 	c.Gap(1)
 
@@ -137,10 +137,10 @@ func (s *settings) drawData(c *ui.Column) {
 		inside.Y = about.Y
 	}
 	c.Y = inside.Y + 1
-	if s.button(c, "export", m("data_tab_download"), enabled(ui.Primary, len(chosen) > 0)) {
+	if s.button(c, "export", m("tui_export_button"), enabled(ui.Primary, len(chosen) > 0)) {
 		a.exportData(chosen...)
 	}
-	c.Faint(m("data_tab_download_hint") + " " + m("tui_export_not_encrypted"))
+	c.Faint(m("tui_export_hint") + " " + m("tui_export_not_encrypted"))
 	divide()
 
 	c.Heading(m("data_tab_import_heading"))

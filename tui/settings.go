@@ -397,7 +397,7 @@ func (s *settings) drawNetwork(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 
-	c.Label(m("network_tab_relays_label"))
+	c.Label(m("tui_relays_label"))
 	s.area(c, "relays", &s.relays, "", 5)
 	c.Faint(m("tui_relays_hint"))
 	c.Gap(1)
@@ -414,7 +414,7 @@ func (s *settings) drawNetwork(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 
-	c.Label(m("network_tab_own_relays_label"))
+	c.Label(m("tui_own_relays_label"))
 	switch {
 	case !a.registered():
 		c.Faint(m("network_tab_own_relays_signin_required"))
@@ -427,7 +427,7 @@ func (s *settings) drawNetwork(c *ui.Column) {
 		}
 	default:
 		s.area(c, "own-relays", &s.ownRelays, "", 5)
-		c.Faint(m("network_tab_own_relays_hint"))
+		c.Faint(m("tui_own_relays_hint"))
 		c.Error(s.ownRelaysError)
 		c.Gap(1)
 		if s.saveButton(c, "own-relays-save", m("network_tab_save"), enabled(ui.Primary, s.ownRelaysState == ownRelaysReady)) {

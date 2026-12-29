@@ -392,7 +392,7 @@ func TestPublish(t *testing.T) {
 	f.press("settings/create") // guests can't
 	f.fill("settings/profile/username", "alice")
 	f.press("settings/profile/save")
-	f.see(m("account_tab_synced"))
+	f.see(m("tui_profile_current"))
 	f.do(func() { f.menu = nil })
 	f.press("character/publish")
 	f.see(m("char_detail_published"))
@@ -415,7 +415,7 @@ func TestPublish(t *testing.T) {
 	f.press("settings/create")
 	f.fill("settings/profile/username", "bob")
 	f.press("settings/profile/save")
-	f.see(m("account_tab_synced"))
+	f.see(m("tui_profile_current"))
 
 	f.settings("network")
 	f.press("network/" + string(network.Download))
@@ -465,7 +465,7 @@ func TestDeletePublished(t *testing.T) {
 	f.press("settings/create")
 	f.fill("settings/profile/username", "alice")
 	f.press("settings/profile/save")
-	f.see(m("account_tab_synced"))
+	f.see(m("tui_profile_current"))
 	f.do(func() { f.menu = nil })
 	f.visit(route{page: "character", id: id})
 	f.press("character/publish")
