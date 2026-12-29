@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,6 +49,9 @@ type browser struct {
 	showHidden  bool
 	hideForks   bool
 	oldestFirst bool
+
+	unnamed map[string]bool // authors whose names were asked for
+	naming  []string        // authors to ask for after drawing
 
 	slideCard  string // that the keyboard is on
 	slideStart time.Time
@@ -277,7 +281,7 @@ func (b *browser) results() []*data.Character {
 		return social.Blocked(c, a.preferences, me) || !b.showHidden && slices.Contains(a.preferences.HiddenCharacterIDs, c.ID) ||
 			!a.preferences.ShowNSFW && c.NSFW ||
 			b.hideForks && c.ForkedFrom != "" ||
-			b.subscribed && !a.followed[c.Author]
+			b.subscribed && c.Author != me && !a.followed[c.Author]
 	})
 }
 
@@ -290,7 +294,11 @@ func (b *browser) shortcuts() []shortcut {
 		if c.Author != a.pubkey() {
 			out = append(out, shortcut{"f", m("tui_key_save"), a.press(id + "/save"), ""}, a.blockShortcut(c.Author))
 		}
-		out = append(out, shortcut{"x", m("tui_key_hide"), a.press(id + "/hide"), ""})
+		hide := m("tui_key_hide")
+		if b.hidden(c) {
+			hide = m("tui_card_unhide")
+		}
+		out = append(out, shortcut{"x", hide, a.press(id + "/hide"), ""})
 	}
 	return append(out, shortcut{"t", m("tui_key_tags"), b.togglePicker, ""})
 }
@@ -376,11 +384,11 @@ func (b *browser) draw(r ui.Rect) {
 	a.Scroll("characters", view, false, func(c *ui.Column) {
 		defer a.Group("characters/cards")()
 		c.X, c.W = c.X+1, c.W-2
-		b.drawResults(c, results)
+		b.drawResults(c, results, view.H)
 	})
 }
 
-func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
+func (b *browser) drawResults(c *ui.Column, results []*data.Character, height int) {
 	a := b.app
 	everywhere := b.filter == "" || b.filter == "network"
 	wanted := b.wanted()
@@ -399,7 +407,8 @@ func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
 		}
 		c.Gap(1)
 	case len(results) > 0:
-		b.drawCards(c, results)
+		b.drawCards(c, results, height)
+		b.loadNames()
 		switch {
 		case unasked:
 			c.Faint(hint)
@@ -439,6 +448,33 @@ func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
 	c.Gap(1)
 }
 
+// author returns the name of a character's author. Unlike App.username, it
+// doesn't connect to relays that a stranger chose just to show a list.
+func (b *browser) author(pubkey string) string {
+	a := b.app
+	if pubkey == a.pubkey() {
+		return a.username(pubkey)
+	}
+	if name := a.names[pubkey]; name != "" {
+		return name
+	}
+	if !b.unnamed[pubkey] {
+		b.unnamed[pubkey] = true
+		b.naming = append(b.naming, pubkey)
+	}
+	return pubkey[:min(8, len(pubkey))] + "…"
+}
+
+func (b *browser) loadNames() {
+	a, pubkeys := b.app, b.naming
+	if b.naming = nil; len(pubkeys) == 0 {
+		return
+	}
+	fetched(a, func(ctx context.Context) (map[string]string, error) { return a.Social.Usernames(ctx, pubkeys) }, func(names map[string]string, _ error) {
+		maps.Copy(a.names, names)
+	})
+}
+
 func (b *browser) drawFilters(c *ui.Column) {
 	a := b.app
 	defer a.Group("characters/filters")()
@@ -459,6 +495,9 @@ func (b *browser) drawFilters(c *ui.Column) {
 		labels := make([]string, len(texts))
 		for i, text := range texts {
 			labels[i] = m("char_list_" + text)
+			if text == "scope_subscribed" {
+				labels[i] = m("user_profile_unfollow") // as the button on profiles says
+			}
 		}
 		a.Select("characters/"+id, flow.Next(ui.SelectWidth(labels), 1), labels, selected, choose)
 		a.Explain("characters/"+id, m("char_list_"+texts[selected]+"_tooltip"))
@@ -518,23 +557,19 @@ func (b *browser) actions(c *data.Character) (save, others []cardAction) {
 	a, id := b.app, "characters/card/"+c.ID
 	mine := c.Author == a.pubkey()
 	if !mine && !a.isOwn(c.ID) {
-		action := cardAction{id + "/save", "☆", func() { b.app.toggleSaved(c) }}
+		action := cardAction{id + "/save", m("tui_card_save"), func() { b.app.toggleSaved(c) }}
 		if a.savedCharacter(c.ID) != nil {
-			action.label = "★"
+			action.label = m("tui_card_saved")
 		}
 		save = append(save, action)
 	}
-	hide := cardAction{id + "/hide", "◉", func() { a.toggleHidden(c.ID) }}
+	hide := cardAction{id + "/hide", m("tui_key_hide"), func() { a.toggleHidden(c.ID) }}
 	if b.hidden(c) {
-		hide.label = "◌"
+		hide.label = m("tui_card_unhide")
 	}
 	others = append(others, hide)
 	if !mine {
-		block := cardAction{id + "/block", "⊘", func() { a.toggleBlocked(c.Author) }}
-		if slices.Contains(a.preferences.BlockedAuthors, c.Author) {
-			block.label = "↺"
-		}
-		others = append(others, block)
+		others = append(others, cardAction{id + "/block", m("tui_card_block"), func() { a.toggleBlocked(c.Author) }})
 	}
 	return save, others
 }
@@ -546,11 +581,9 @@ func (b *browser) hidden(c *data.Character) bool {
 // gone is whether the author has deleted it, and only a copy is left.
 func (b *browser) gone(c *data.Character) bool { return c.Deleted && c.Author != b.app.pubkey() }
 
-const actionWidth = 3
-
 func (b *browser) drawAction(x, y int, action cardAction) {
 	a := b.app
-	if a.MouseButton(action.id, ui.Rect{X: x, Y: y, W: actionWidth, H: 1}, action.label, a.Theme.BaseContent) {
+	if a.MouseButton(action.id, ui.Rect{X: x, Y: y, W: ui.ButtonWidth(action.label), H: 1}, action.label, a.Theme.Faint()) {
 		action.do()
 	}
 }
@@ -561,31 +594,34 @@ const (
 	cardDetails = 6 // rows with text
 )
 
-func (b *browser) drawCards(c *ui.Column, characters []*data.Character) {
+func (b *browser) drawCards(c *ui.Column, characters []*data.Character, viewHeight int) {
 	a := b.app
 	columns := min(max((c.W+2)/(cardWidth+2), 1), 8)
 	width := min((c.W+2)/columns-2, 36)
 	left := c.X + (c.W-columns*(width+2)+2)/2
-	image := int(float64(width-2) / a.CellRatio())
+	image := max(min(int(float64(width-2)/a.CellRatio()), viewHeight-cardDetails-1), 4) // so that a whole card fits
 	height := image + cardDetails + 1
+	current := b.current(characters)
 	for i, character := range characters {
-		b.drawCard(ui.Rect{X: left + i%columns*(width+2), Y: c.Y, W: width, H: height}, image, character)
+		b.drawCard(ui.Rect{X: left + i%columns*(width+2), Y: c.Y, W: width, H: height}, image, character, character == current)
 		if i%columns == columns-1 || i == len(characters)-1 {
 			c.Gap(height + 1)
 		}
 	}
 }
 
-func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character) {
+func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character, current bool) {
 	a, t, id := b.app, b.app.Theme, "characters/card/"+c.ID
 	// These are above the card's own area, so that they get clicks first.
 	save, others := b.actions(c)
 	defer func() {
-		for i, action := range save {
-			b.drawAction(r.X+i*actionWidth, r.Y, action)
+		for _, action := range save {
+			b.drawAction(r.X, r.Y, action)
 		}
-		for i, action := range others {
-			b.drawAction(r.X+r.W-(len(others)-i)*actionWidth, r.Y, action)
+		x := r.X + r.W
+		for _, action := range slices.Backward(others) {
+			x -= ui.ButtonWidth(action.label)
+			b.drawAction(x, r.Y, action)
 		}
 	}()
 
@@ -605,9 +641,13 @@ func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character) {
 		background = t.Base300
 	}
 	a.Fill(r, background)
-	if focused {
+	if focused || current {
+		mark := t.Border() // keys are about it, although it doesn't have the keyboard
+		if focused {
+			mark = t.Primary
+		}
 		for y := range r.H {
-			a.Print(r.X, r.Y+y, "▎", ui.Style{Color: t.Primary})
+			a.Print(r.X, r.Y+y, "▎", ui.Style{Color: mark})
 		}
 	}
 
@@ -640,7 +680,7 @@ func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character) {
 	name := normal
 	name.Bold, name.Strike = true, b.gone(c)
 	center(y, c.Name, name)
-	center(y+1, strings.Join(a.badges(c), " · "), ui.Style{Color: t.Accent.Mix(t.BaseContent, 0.4)})
+	center(y+1, strings.Join(b.badges(c), " · "), ui.Style{Color: t.Accent.Mix(t.BaseContent, 0.4)})
 	lines := ui.Wrap([]ui.Span{{Text: ui.OneLine(c.Description), Style: normal}}, r.W-2)
 	for i, line := range lines[:min(len(lines), 2)] {
 		text := ""
@@ -655,9 +695,12 @@ func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character) {
 	center(y+4, strings.Join(c.Tags, ", "), faint)
 }
 
-func (a *App) badges(c *data.Character) []string {
-	out := []string{m("char_card_from_network")}
-	if c.Author == a.pubkey() {
+func (b *browser) badges(c *data.Character) []string {
+	a := b.app
+	out := []string{""}
+	if c.Author != a.pubkey() {
+		out[0] = m("tui_card_author", "name", ui.OneLine(b.author(c.Author)))
+	} else {
 		out[0] = m("char_card_published")
 		switch {
 		case a.isLocalOnly(c.ID):
@@ -673,7 +716,7 @@ func (a *App) badges(c *data.Character) []string {
 		out = append(out, m("char_card_fork_badge"))
 	}
 	if n := a.tokensOf(c).Total; n > 0 {
-		out = append(out, m("char_card_tokens_badge", "count", formatTokens(n)))
+		out = append(out, m("char_detail_total_tokens_badge", "count", formatTokens(n)))
 	}
 	return out
 }

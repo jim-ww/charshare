@@ -26,6 +26,32 @@ func (c *Client) Profile(ctx context.Context, pubkey string) (*data.Profile, err
 	return data.ParseProfile(*event), nil
 }
 
+// Usernames returns the names of several people, as far as the user's own
+// relays know them. Others aren't asked, so it's fine for lists of strangers.
+func (c *Client) Usernames(ctx context.Context, pubkeys []string) (map[string]string, error) {
+	relays, err := c.configuredRelays()
+	if err != nil {
+		return nil, err
+	}
+	newest := map[string]nostr.Event{}
+	for batch := range slices.Chunk(pubkeys, 100) {
+		if _, err := c.Pool.Query(ctx, relays, nostr.Filter{Kinds: []uint16{profileKind}, Authors: batch}, func(e nostr.Event) {
+			if old, ok := newest[e.PubKey]; !ok || e.Newer(old) {
+				newest[e.PubKey] = e
+			}
+		}); err != nil {
+			return nil, err
+		}
+	}
+	names := map[string]string{}
+	for pubkey, e := range newest {
+		if profile := data.ParseProfile(e); profile != nil && profile.Username != "" {
+			names[pubkey] = profile.Username
+		}
+	}
+	return names, nil
+}
+
 // Register publishes the guest's first profile, making it an account.
 func (c *Client) Register(ctx context.Context, fields identity.ProfileFields) (data.Account, error) {
 	guest, err := c.Data.Identity()

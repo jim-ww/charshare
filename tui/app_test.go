@@ -534,6 +534,7 @@ func TestBlock(t *testing.T) {
 		})
 	}
 	shown("Aria", "Mine")
+	f.see(m("tui_card_author", "name", "bob"))
 	f.do(func() { f.set("blockedTags", []string{}) }) // which loads what was left out
 	shown("Aria", "Mine", "Zed")
 	f.until(func() bool { return !f.browser.loading })

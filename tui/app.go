@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -144,6 +145,7 @@ func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 	a.ctx, a.stop = context.WithCancel(context.Background())
 	a.changes.wake = sync.NewCond(&a.changes.mu)
 	go a.changes.run()
+	a.browser.unnamed = map[string]bool{}
 	a.browser.app, a.pictures.app, a.imageBackup.app = a, a, a
 	return a
 }
@@ -429,6 +431,8 @@ func (a *App) refresh() {
 	a.syncCharacters()
 	a.followedFor = ""
 	a.browser.loaded = false
+	clear(a.browser.unnamed)
+	maps.DeleteFunc(a.names, func(_, name string) bool { return name == "" }) // which may have been unreachable
 	a.loadFollowed()
 	if r := a.route(); r.page == "characters" {
 		a.browser.search()

@@ -44,6 +44,7 @@ func (d *networkDialog) draw() {
 		flow := c.Flow()
 		if flow.Button("network/done", m("tui_network_continue"), look) {
 			a.close(d)
+			a.FocusHome()
 		}
 		flow.End()
 	})
