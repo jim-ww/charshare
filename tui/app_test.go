@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -1702,4 +1703,39 @@ func TestNoticesCoverNothing(t *testing.T) {
 	f.see("Hello")
 	f.see("╰") // the end of the settings
 	f.see("Esc " + m("user_profile_close"))
+}
+
+// TestSelectionAfterSearch goes back to all characters after opening one that
+// a search found far down in the list.
+func TestSelectionAfterSearch(t *testing.T) {
+	prepare(t, network.Offline, func(s *api.Services) {
+		for i := range 30 {
+			addCharacter(t, s, fmt.Sprintf("Other %d", i))
+		}
+		addCharacter(t, s, "Wizard")
+	})
+	f := start(t, nil)
+	f.see("Other 0")
+	f.enter("nav/search", "wizard")
+	f.see("Wizard")
+	f.until(func() bool { return strings.HasPrefix(f.Current(), "characters/card/") })
+	f.send(tcell.KeyEnter, 0)
+	f.see("A quiet elf.")
+	f.until(func() bool { return f.route().page == "character" })
+	f.send(tcell.KeyEscape, 0)
+	f.until(func() bool { return f.route().page == "characters" })
+	f.focus("nav/search")
+	for range "wizard" {
+		f.send(tcell.KeyBackspace, 0)
+	}
+	f.until(func() bool { return f.browser.query == "" })
+	f.send(tcell.KeyEnter, 0)
+	f.until(func() bool { return strings.HasPrefix(f.Current(), "characters/card/") })
+	f.do(func() {
+		if c := f.browser.current(f.browser.results()); c.Name != "Other 0" {
+			t.Errorf("%s is selected", c.Name)
+		}
+	})
+	f.see("Other 0")
+	f.see("▎               O") // the bar next to the selected one
 }

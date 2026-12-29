@@ -42,6 +42,7 @@ type browser struct {
 
 	selected    string // ID of the character that keys are about
 	at          int    // where that is in the results
+	selectedFor string // what was searched for then
 	picking     bool   // tags
 	picker      tagPicker
 	filter      string
@@ -136,7 +137,7 @@ func (b *browser) forget(id string) {
 // reveal goes to the list with a character selected, whatever was filtered.
 func (b *browser) reveal(id string) {
 	b.app.visit(route{page: "characters"})
-	b.selected = id
+	b.selected, b.selectedFor = id, b.wanted()
 	shown := func() bool {
 		return slices.ContainsFunc(b.results(), func(c *data.Character) bool { return c.ID == id })
 	}
@@ -384,6 +385,10 @@ func (b *browser) draw(r ui.Rect) {
 	top.Line()
 
 	results := b.results()
+	if wanted := b.wanted(); wanted != b.selectedFor { // start at the top of other results
+		b.selected, b.at, b.selectedFor = "", 0, wanted
+		a.ScrollToStart("characters")
+	}
 	current := b.current(results)
 	if current != nil {
 		if b.at = slices.Index(results, current); b.selected != "" && b.selected != current.ID && !b.loading && !b.searching {
