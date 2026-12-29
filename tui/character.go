@@ -274,7 +274,7 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 		about += "  " + m("char_detail_updated", "time", messageTime(character.UpdatedAt))
 	}
 	c.Faint(about)
-	if p.reachable {
+	if p.reachable && !a.isLocalOnly(p.id) {
 		likes := a.likes[p.id]
 		label, look := "♡ "+m("char_detail_like"), ui.Plain
 		if likes.Liked {
