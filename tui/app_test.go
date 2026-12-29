@@ -127,6 +127,7 @@ func TestChat(t *testing.T) {
 	f.see("Answer 3.")
 	f.expect(greeting + "|Good evening|Answer 3.")
 	f.tap(f.message(0) + "/delete")
+	f.press("confirm/yes")
 	f.unsee("Answer 3.")
 	f.expect(greeting + "|Good evening")
 

@@ -329,7 +329,9 @@ func (a *App) messageButtons(message *data.Message, in bubbleContext, user, stre
 	return append(out,
 		messageButton{id: "edit", label: "✎", word: m("tui_key_edit"), tip: m("chat_bubble_edit_message"), do: func() { a.startEditing(chat, message) }},
 		messageButton{id: "delete", label: "✕", word: m("tui_key_delete"), tip: m("chat_bubble_delete_message"), do: func() {
-			a.changeChat(func() (*data.Chat, error) { return a.Data.DeleteMessage(chatID, messageID) })
+			a.ask(m("chat_bubble_delete_message"), ui.Truncate(ui.OneLine(message.Content), 200), m("chat_sidebar_delete"), true, func() {
+				a.changeChat(func() (*data.Chat, error) { return a.Data.DeleteMessage(chatID, messageID) })
+			})
 		}})
 }
 

@@ -271,9 +271,7 @@ func (p *chatPage) otherShortcuts() []shortcut {
 			shortcut{"y", m("tui_key_copy"), func() {
 				a.copyText(userMacro.ReplaceAllLiteralString(message.Content, orYou(a.chatUserName(chat))))
 			}, "ctrl+y"},
-			shortcut{"D", m("tui_key_delete"), func() {
-				a.ask(m("chat_bubble_delete_message"), ui.Truncate(ui.OneLine(message.Content), 200), m("chat_sidebar_delete"), true, a.press(id+"/delete"))
-			}, "ctrl+shift+d"})
+			shortcut{"D", m("tui_key_delete"), a.press(id + "/delete"), "ctrl+shift+d"})
 	}
 	if free && !unanswered(chat) {
 		out = append(out, shortcut{"a", m("tui_key_another"), a.press("chat/reply"), ""})
