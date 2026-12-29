@@ -483,3 +483,33 @@ func TestField(t *testing.T) {
 		t.Error("generated an unknown field")
 	}
 }
+
+func TestExtendWithinWords(t *testing.T) {
+	for _, c := range []struct{ text, sent, added, want string }{
+		{"a cup of tea for", "a cup of tea", "for pouring.", "a cup of tea for pouring."},
+		{"a cup of tea for", "a cup of tea", " for pouring.", "a cup of tea for pouring."},
+		{"a cup of te", "a cup of", "tea.", "a cup of tea."},
+		{"a cup of tea ", "a cup of tea", "for me", "a cup of tea for me"},
+		{"She stops, tir", "She stops,", "tired.", "She stops, tired."},
+		{"She stops", "She", ", tired.", "She, tired."},
+		{"She stops.", "She stops.", "Then she goes.", "She stops. Then she goes."},
+		{"\"Stop.\"", "\"Stop.\"", "She goes.", "\"Stop.\" She goes."},
+		{"She says \"", "She says \"", "Go!", "She says \"Go!"},
+		{"One.\n\nTw", "One.", "Two.", "One.\n\nTwo."},
+		{"お茶を", "お茶を", "飲む。", "お茶を飲む。"},
+		{"Hel", "Hel", "lo", "Hello"},
+	} {
+		f := newFixture(t, "ollama", ollama("stop", c.added))
+		message := f.say(data.RoleCharacter, c.text)
+		if err := f.Extend(t.Context(), f.chat.ID, message.ID, aria, f.emit); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.server.sent[0].conversation(); got != "assistant: "+c.sent+" | user: "+continueInstruction {
+			t.Errorf("%q: sent %q", c.text, got)
+		}
+		chat := must(f.Data.Chat(f.chat.ID))
+		if got := chat.ActivePath()[0].Content; got != c.want {
+			t.Errorf("%q and %q became %q", c.text, c.added, got)
+		}
+	}
+}

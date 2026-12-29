@@ -171,8 +171,12 @@ func (a *AI) Extend(ctx context.Context, chatID, messageID string, c Character, 
 	if err != nil {
 		return err
 	}
+	history = slices.Clone(history)
+	last := &history[len(history)-1]
+	message, text := *last, unfinish(last.Content)
+	last.Content = text.kept
 	messages := append(conversation(a.systemPrompt(chat, c), history), Message{"user", continueInstruction})
-	return a.stream(ctx, chatID, history[len(history)-1], messages, emit)
+	return a.stream(ctx, chatID, message, messages, text.with, emit)
 }
 
 // Draft writes the user's next message without adding it to the chat.
@@ -220,18 +224,18 @@ func (a *AI) reply(ctx context.Context, chat *data.Chat, parent string, c Charac
 	if err != nil {
 		return err
 	}
-	return a.stream(ctx, chat.ID, message, conversation(a.systemPrompt(chat, c), history), emit)
+	return a.stream(ctx, chat.ID, message, conversation(a.systemPrompt(chat, c), history), func(text string) string { return text }, emit)
 }
 
-// stream adds the model's reply to the end of a message. What has arrived is
-// kept if it's canceled or fails.
-func (a *AI) stream(ctx context.Context, chatID string, message data.Message, messages []Message, emit func(Event)) error {
+// stream puts the model's reply into a message, as with returns it. What has
+// arrived is kept if it's canceled or fails.
+func (a *AI) stream(ctx context.Context, chatID string, message data.Message, messages []Message, with func(string) string, emit func(Event)) error {
 	emit(Event{MessageID: message.ID, Content: message.Content})
 	preferences, err := a.Data.Preferences()
 	added := ""
 	if err == nil {
 		added, err = complete(ctx, a.Fetch, preferences.Provider, messages, func(text string) {
-			emit(Event{MessageID: message.ID, Content: message.Content + text})
+			emit(Event{MessageID: message.ID, Content: with(text)})
 		})
 	}
 	if added == "" {
@@ -241,7 +245,7 @@ func (a *AI) stream(ctx context.Context, chatID string, message data.Message, me
 		}
 		return err
 	}
-	_, err = a.Data.SetMessage(chatID, message.ID, message.Content+added)
+	_, err = a.Data.SetMessage(chatID, message.ID, with(added))
 	if errors.Is(err, data.ErrChatNotFound) {
 		return nil // deleted in the meantime
 	}
