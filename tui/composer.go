@@ -85,9 +85,11 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 			c.generate(a, chat, character)
 		}
 	}
-	send := "↑ " + m("chat_composer_send")
+	send, sendLook := "↑ "+m("chat_composer_send"), ui.Primary
 	if g != nil {
 		send = "■ " + m("chat_composer_stop")
+	} else if strings.TrimSpace(chat.Draft) == "" {
+		sendLook = ui.Disabled
 	}
 	sendX := x + width - ui.ButtonWidth(send)
 	icon, label, replyLook := "+", m("tui_key_another"), ui.Plain
@@ -105,7 +107,7 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 		c.next(a, chat, character)
 	}
 	left += ui.ButtonWidth(reply) + 1
-	if a.Button("chat/send", ui.Rect{X: sendX, Y: bar, W: ui.ButtonWidth(send), H: 1}, send, ui.Primary) || submitted {
+	if a.Button("chat/send", ui.Rect{X: sendX, Y: bar, W: ui.ButtonWidth(send), H: 1}, send, sendLook) || submitted {
 		if g != nil {
 			g.cancel()
 		} else {
@@ -166,8 +168,7 @@ func (c *composer) browseHistory(a *App, chat *data.Chat) {
 func (c *composer) send(a *App, chat *data.Chat, character *data.Character) {
 	id, backup, text := chat.ID, chat.Draft, strings.TrimSpace(chat.Draft)
 	if text == "" {
-		c.next(a, chat, character)
-		return
+		return // Enter may have been meant for a reply that just ended
 	}
 	c.set(a, chat, "")
 	c.history = 0

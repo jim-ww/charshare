@@ -177,6 +177,8 @@ func TestFailedReply(t *testing.T) {
 	f.see("broken")
 	f.expect(greeting + "|Hello|Answer 2.")
 	server.fail(0)
+	f.enter(composerID, "") // does nothing
+	f.expect(greeting + "|Hello|Answer 2.")
 	f.tap("chat/reply")
 	f.expect(greeting + "|Hello|Answer 2.|Answer 4.")
 
