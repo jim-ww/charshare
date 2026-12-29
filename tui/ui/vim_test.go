@@ -200,3 +200,36 @@ func TestVimNeverBreaks(t *testing.T) {
 		}
 	}
 }
+
+// TestVimAfterModal leaves a field in normal mode in a popup, which isn't
+// about the one below.
+func TestVimAfterModal(t *testing.T) {
+	below, inside, open := "", "x", false
+	f := newFixture(t, 40, 12, func(u *UI) {
+		u.Edit("below", Rect{0, 0, 20, 1}, &below, Field{Multiline: true})
+		if open && u.Modal("modal", 30, 8, func(c *Column) {
+			u.Edit("inside", c.Row(1), &inside, Field{Multiline: true})
+			c.Button("button", c.Row(1), "Button", Plain)
+		}) {
+			open = false
+		}
+	})
+	f.Vim = true
+	f.Focus("below")
+	open = true
+	f.Frame(f.draw)
+	f.Focus("inside")
+	f.Frame(f.draw)
+	f.press(tcell.KeyEscape)
+	if f.Mode() != "normal" {
+		t.Fatalf("in mode %q", f.Mode())
+	}
+	x, y := f.focusRects[1].X+1, f.focusRects[1].Y
+	f.Handle(tcell.NewEventMouse(x, y, tcell.Button1, 0), f.draw)
+	f.Handle(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0), f.draw)
+	f.press(tcell.KeyEscape)
+	f.write("hi")
+	if open || below != "hi" {
+		t.Errorf("open: %v, got %q", open, below)
+	}
+}

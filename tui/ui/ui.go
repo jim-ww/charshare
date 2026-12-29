@@ -314,7 +314,7 @@ func (u *UI) moveFocus() {
 	}
 	for len(u.focusBefore) > modals {
 		last := len(u.focusBefore) - 1
-		u.focus, u.focusBefore = u.focusBefore[last], u.focusBefore[:last]
+		u.focus, u.focusBefore, u.normal = u.focusBefore[last], u.focusBefore[:last], false
 	}
 	for len(u.focusBefore) < modals {
 		u.focusBefore = append(u.focusBefore, u.focus)
