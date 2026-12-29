@@ -372,7 +372,7 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 	s.offset = min(s.offset, bottom)
 	inside := u.layer
 	focusBefore := u.focusRect
-	drawn := s.offset
+	drawn, height := s.offset, s.height
 	column := &Column{u, r.X, r.Y - s.offset, max(r.W-1, 1)}
 	first := len(u.focusOrder)
 	outer := u.scrolling
@@ -446,7 +446,8 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 	if bottom > 0 && r.H > 0 {
 		u.scrollbar(id, r, s, bottom)
 	}
-	u.again = u.again || s.offset != drawn
+	// Popups may be as high as what is in them.
+	u.again = u.again || s.offset != drawn || !follow && s.height != height
 }
 
 func (u *UI) scrollbar(id string, r Rect, s *scroll, bottom int) {

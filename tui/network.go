@@ -38,7 +38,7 @@ type networkDialog struct {
 
 func (d *networkDialog) draw() {
 	a := d.app
-	a.Modal("network", 76, 30, func(c *ui.Column) {
+	a.Modal("network", 76, max(a.ScrollHeight("network/scroll"), 20)+2, func(c *ui.Column) {
 		c.Heading(m("tui_network_heading"))
 		c.Faint(m("tui_network_body"))
 		c.Gap(1)

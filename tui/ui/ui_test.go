@@ -597,3 +597,18 @@ func TestAltEnter(t *testing.T) {
 		}
 	}
 }
+
+// TestModalFits opens a popup that is as high as its content.
+func TestModalFits(t *testing.T) {
+	f := newFixture(t, 30, 16, func(u *UI) {
+		u.Modal("m", 20, max(u.ScrollHeight("m/scroll"), 1)+2, func(c *Column) {
+			for _, text := range []string{"one", "two", "three", "four"} {
+				c.Label(text)
+			}
+		})
+	})
+	f.Frame(f.draw)
+	if !strings.Contains(f.text(), "four") {
+		t.Errorf("got\n%s", f.text())
+	}
+}
