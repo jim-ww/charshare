@@ -11,6 +11,8 @@
 	} from '$lib/state/auth.svelte';
 	import { exportData } from '$lib/export/dataExport';
 	import { m } from '$lib/paraglide/messages.js';
+	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
+	import { dismissBackupNotice, showBackupNotice } from '$lib/state/backupNotice';
 	import { notify, notifyError } from '$lib/state/notifications.svelte';
 	import ConfirmDialog from '../ConfirmDialog.svelte';
 
@@ -61,11 +63,7 @@
 		saveError = null;
 		try {
 			await registerAccount({ username, description, image_url: imageUrl.trim() || undefined });
-			notify(m.account_tab_publish_backup_notice(), {
-				kind: 'warning',
-				duration: 0,
-				action: { label: m.account_tab_publish_backup_notice_action(), onClick: handleExport }
-			});
+			showBackupNotice(handleExport);
 		} catch (err) {
 			saveError = m.error_generic({
 				message: err instanceof Error ? err.message : String(err)
@@ -93,7 +91,21 @@
 	}
 
 	function handleExport() {
-		return exportData(['account']).catch(notifyError);
+		return exportData(['account']).catch((error) => {
+			notifyError(error);
+			return false;
+		});
+	}
+
+	/** Asks before another account replaces the current one, if there is any. */
+	async function confirmReplacing(): Promise<boolean> {
+		if (!registered) return true;
+		return confirmDialog({
+			title: m.account_tab_switch_heading(),
+			message: m.account_replaced_warning({ name: getMyProfile()?.username ?? '' }),
+			confirmLabel: m.account_tab_switch_button(),
+			danger: true
+		});
 	}
 
 	function handleLogout() {
@@ -103,6 +115,7 @@
 	async function confirmLogout() {
 		confirmingLogout = false;
 		await logout();
+		dismissBackupNotice();
 		username = '';
 		description = '';
 		imageUrl = '';
@@ -117,10 +130,15 @@
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		if (!file) return;
+		if (!(await confirmReplacing())) {
+			input.value = '';
+			return;
+		}
 		importing = true;
 		try {
 			const text = await file.text();
 			await importAccount(text);
+			dismissBackupNotice();
 			imported = true;
 		} catch (err) {
 			importError = m.error_generic({
@@ -135,9 +153,11 @@
 	async function handleKeyLogin(event: SubmitEvent) {
 		event.preventDefault();
 		keyError = null;
+		if (!(await confirmReplacing())) return;
 		keyBusy = true;
 		try {
 			await importAccount(keyInput);
+			dismissBackupNotice();
 			keyInput = '';
 		} catch (err) {
 			keyError = m.error_generic({

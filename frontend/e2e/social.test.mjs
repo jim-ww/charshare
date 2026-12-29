@@ -67,6 +67,14 @@ inEachBrowser((t) => {
 		const own = { kinds: [0], authors: [claim.pubkey] };
 		assert.equal(JSON.parse((await published(own)).content).name, name);
 
+		// The reminder goes away once there is a backup.
+		const reminder = t.page.getByText('Account created! Save a backup');
+		await reminder.waitFor();
+		const download = t.page.waitForEvent('download');
+		await t.page.getByRole('dialog').getByRole('button', { name: 'Download backup' }).click();
+		await download;
+		await reminder.waitFor({ state: 'detached' });
+
 		await t.page.getByRole('button', { name: 'Edit', exact: true }).click();
 		await t.page.getByLabel('Description').fill('hello');
 		await t.page.getByRole('button', { name: 'Save profile' }).click();
@@ -289,7 +297,7 @@ inEachBrowser((t) => {
 		await card('Blockable Two').first().waitFor();
 
 		await t.page.goto(`${origin}/characters`);
-		await card('Blockable Two').first().waitFor();
+		await t.page.getByTitle('Block author').first().waitFor();
 		await t.page.getByPlaceholder(/^Search by name/).first().fill('@nobody');
 		await t.page.getByText('Press Enter to search the network for "@nobody".').waitFor();
 		assert.equal(await t.page.getByText('No characters found.').count(), 0);

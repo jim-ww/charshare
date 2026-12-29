@@ -52,9 +52,10 @@ export function ProxyImportRequests(): $CancellablePromise<string[]> {
  * writes base64Data to the chosen path. This exists because the webview's
  * usual `<a download>`/blob-URL trick has no browser chrome to catch the
  * download in Wails' Linux webkit backend, so it silently does nothing.
- * Returns an error message on failure, or "" on success/cancel.
+ * Returns whether it was saved, which is false if the user canceled, and an
+ * error message on failure. The file may contain keys, so others can't read it.
  */
-export function SaveFile(filename: string, base64Data: string): $CancellablePromise<string> {
+export function SaveFile(filename: string, base64Data: string): $CancellablePromise<[boolean, string]> {
     return $Call.ByID(1396636678, filename, base64Data);
 }
 

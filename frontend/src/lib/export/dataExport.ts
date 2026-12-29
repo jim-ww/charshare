@@ -6,6 +6,7 @@ import { reloadChats } from '$lib/state/chats.svelte';
 import { reloadPreferences } from '$lib/state/preferences.svelte';
 import { confirmDialogWithExtra } from '$lib/state/confirmDialog.svelte';
 import { base64ToBytes, bytesToBase64 } from '$lib/base64';
+import { dismissBackupNotice } from '$lib/state/backupNotice';
 import { downloadFile } from '$lib/export/download';
 import { run, runAlongside } from '$lib/storage';
 import { m } from '$lib/paraglide/messages.js';
@@ -53,10 +54,13 @@ interface BackupFile {
 	data: string;
 }
 
-/** Saves the categories as a JSON file, or a ZIP if there's more than one. */
-export async function exportData(categories: DataCategory[]): Promise<void> {
+/** Saves the categories as a JSON file, or a ZIP if there's more than one.
+ *  Returns false if the user canceled. */
+export async function exportData(categories: DataCategory[]): Promise<boolean> {
 	const { name, data } = await run<BackupFile>('backup.export', categories);
-	await downloadFile(base64ToBytes(data), name);
+	const saved = await downloadFile(base64ToBytes(data), name);
+	if (saved && categories.includes('account')) dismissBackupNotice();
+	return saved;
 }
 
 interface Item {

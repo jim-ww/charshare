@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
 import { CHARACTER, core, inEachBrowser, origin, seedPage } from './setup.mjs';
@@ -85,6 +86,31 @@ inEachBrowser((t) => {
 		const decrypted = await stored();
 		assert.equal(decrypted['charshare:chats'].a.name, 'My chat');
 		assert.equal(decrypted['charshare:encryption-meta'], undefined);
+	});
+
+	it('asks before importing a backup, and stays in the settings', async () => {
+		await seed({ 'charshare:chats': { a: chat('a', 'My chat') } });
+		await t.page.goto(`${origin}/chats`);
+		await openSettings('Data');
+		const saved = t.page.waitForEvent('download');
+		await button('Download').click();
+		const file = await (await saved).path();
+		const before = (await stored())['charshare:chats'];
+		await t.page.locator('dialog[open] button', { hasText: 'Delete all chats' }).click();
+		await t.page.locator('dialog[open]').last().locator('.btn-error').last().click();
+		await seen('All chats deleted.');
+
+		const choose = async (answer) => {
+			await t.page.locator('dialog[open] input[type=file]').setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: await readFile(file) });
+			await seen('Import backup.zip?');
+			await t.page.locator('dialog[open] .modal-action').getByRole('button', { name: answer, exact: true }).click();
+		};
+		await choose('Cancel');
+		await t.page.waitForTimeout(500);
+		assert.deepEqual((await stored())['charshare:chats'] ?? {}, {});
+		await choose('Import');
+		await seen(/^Imported/);
+		assert.deepEqual((await stored())['charshare:chats'], before);
 	});
 
 	it('keeps changes made right before a reload, or asks before leaving', async () => {

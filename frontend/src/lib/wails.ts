@@ -76,9 +76,9 @@ export async function stopProxyImportServer(): Promise<string> {
 
 /** Saves data to disk via a native "Save As" dialog — the webview's
  *  `<a download>`/blob-URL trick has no browser chrome to catch downloads in
- *  Wails' Linux webkit backend, so it's a no-op there. Returns an error
- *  message on failure, or "" on success/cancel. */
-export async function saveFile(filename: string, base64Data: string): Promise<string> {
+ *  Wails' Linux webkit backend, so it's a no-op there. Returns
+ *  [whether it was saved, error message]; canceling isn't an error. */
+export async function saveFile(filename: string, base64Data: string): Promise<[boolean, string]> {
 	const App = await loadApp();
 	return App.SaveFile(filename, base64Data);
 }

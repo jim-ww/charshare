@@ -16,6 +16,7 @@
 		getMediaBackupProgress,
 		initMediaBackup
 	} from '$lib/state/mediaBackup.svelte';
+	import { getMyProfile, isAccountRegistered } from '$lib/state/auth.svelte';
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
 	import * as encryption from '$lib/storage';
 	import { isWailsDesktop, secretServiceDelete, secretServiceEnabled, secretServiceSet, secretServiceUse } from '$lib/wails';
@@ -210,13 +211,14 @@
 		preferences: true
 	});
 
+	const exports = (id: DataCategory) => exportEverything || selected[id];
+
 	async function handleExport() {
 		const categories = exportEverything
 			? DATA_CATEGORIES.map((c) => c.id)
 			: DATA_CATEGORIES.filter((c) => selected[c.id]).map((c) => c.id);
 		try {
-			await exportData(categories);
-			notify(m.data_tab_export_complete(), { kind: 'success' });
+			if (await exportData(categories)) notify(m.data_tab_export_complete(), { kind: 'success' });
 		} catch (err) {
 			notify(
 				m.data_tab_export_failed({
@@ -244,6 +246,20 @@
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		if (!file) return;
+		const confirmed = await confirmDialog({
+			title: m.data_tab_import_confirm_title({ file: file.name }),
+			message: [
+				m.data_tab_import_confirm(),
+				isAccountRegistered() && m.data_tab_import_confirm_account({ name: getMyProfile()?.username ?? '' })
+			]
+				.filter(Boolean)
+				.join(' '),
+			confirmLabel: m.data_tab_import_confirm_button()
+		});
+		if (!confirmed) {
+			input.value = '';
+			return;
+		}
 		importing = true;
 		try {
 			importSummaries = await importDataFile(file);
@@ -369,6 +385,9 @@
 		</button>
 		<p class="text-xs opacity-60">
 			{m.data_tab_download_hint()}
+			{m.data_tab_export_not_encrypted()}
+			{#if exports('account')}{m.data_tab_export_account_readable()}{/if}
+			{#if exports('preferences')}{m.data_tab_export_keys_readable()}{/if}
 		</p>
 	</div>
 

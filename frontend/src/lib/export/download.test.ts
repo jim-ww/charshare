@@ -3,7 +3,7 @@ import { base64ToBytes, bytesToBase64 } from '$lib/base64';
 import { getNotifications } from '$lib/state/notifications.svelte';
 import { downloadFile, exportFile } from './download';
 
-const saveFile = vi.hoisted(() => vi.fn(async (_name: string, _data: string) => ''));
+const saveFile = vi.hoisted(() => vi.fn(async (_name: string, _data: string): Promise<[boolean, string]> => [true, '']));
 vi.mock('$lib/wails', () => ({ isWailsDesktop: () => true, saveFile }));
 
 beforeEach(() => saveFile.mockClear());
@@ -21,8 +21,14 @@ describe('in Wails', () => {
 		expect(saveFile).toHaveBeenCalledWith('a.json', Buffer.from('ünï').toString('base64'));
 	});
 
+	it('tells apart whether the user saved or canceled', async () => {
+		expect(await downloadFile('x', 'a.json')).toBe(true);
+		saveFile.mockResolvedValueOnce([false, '']);
+		expect(await downloadFile('x', 'a.json')).toBe(false);
+	});
+
 	it('tells the user when saving fails', async () => {
-		saveFile.mockResolvedValueOnce('disk full');
+		saveFile.mockResolvedValueOnce([false, 'disk full']);
 		await exportFile(() => 'x', 'a.json');
 		expect(getNotifications().at(-1)?.message).toContain('disk full');
 	});
