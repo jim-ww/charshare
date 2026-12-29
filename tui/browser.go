@@ -26,6 +26,7 @@ type browser struct {
 
 	found       []*data.Character // by the last search
 	foundQuery  string            // of it, or "" if there wasn't one
+	foundAuthor string            // that it was for, if any
 	searching   bool
 	latest      int // search
 	network     []*data.Character
@@ -96,17 +97,26 @@ func (b *browser) search() {
 	}
 	wanted := b.wanted()
 	if wanted == "" {
-		b.found, b.foundQuery, b.searching = nil, "", false
+		b.found, b.foundQuery, b.foundAuthor, b.searching = nil, "", "", false
 		b.load()
 		return
 	}
 	b.searching = true
 	b.without = append(b.without, b.app.blocked()...)
-	fetched(a, func(ctx context.Context) ([]*data.Character, error) { return a.Social.Search(ctx, query, tags) }, func(found []*data.Character, err error) {
+	author := ""
+	fetched(a, func(ctx context.Context) (found []*data.Character, err error) {
+		if name, ok := strings.CutPrefix(query, "@"); ok {
+			if author, err = a.Social.FindAuthor(ctx, name); author == "" {
+				return nil, err
+			}
+			return a.Social.Search(ctx, "@"+author, nil)
+		}
+		return a.Social.Search(ctx, query, tags)
+	}, func(found []*data.Character, err error) {
 		if search != b.latest {
 			return
 		}
-		b.searching, b.found, b.foundQuery = false, found, wanted
+		b.searching, b.found, b.foundQuery, b.foundAuthor = false, found, wanted, author
 		if err != nil {
 			b.failure = err.Error()
 		}
@@ -278,7 +288,7 @@ func (b *browser) shortcuts() []shortcut {
 		id := "characters/card/" + c.ID
 		out = append(out, shortcut{"c", m("tui_key_chat"), func() { b.chat(c) }, ""})
 		if c.Author != a.pubkey() {
-			out = append(out, shortcut{"f", m("tui_key_save"), a.press(id + "/save"), ""}, shortcut{"b", m("tui_key_block"), a.press(id + "/block"), ""})
+			out = append(out, shortcut{"f", m("tui_key_save"), a.press(id + "/save"), ""}, a.blockShortcut(c.Author))
 		}
 		out = append(out, shortcut{"x", m("tui_key_hide"), a.press(id + "/hide"), ""})
 	}
@@ -381,6 +391,13 @@ func (b *browser) drawResults(c *ui.Column, results []*data.Character) {
 		c.Gap(1)
 	}
 	switch {
+	case wanted != "" && wanted == b.foundQuery && a.isBlocked(b.foundAuthor):
+		c.Label(m("tui_author_is_blocked", "name", a.mention(b.foundAuthor)))
+		c.Gap(1)
+		if c.Flow().Button("characters/unblock", m("char_card_unblock_author"), ui.Plain) {
+			a.toggleBlocked(b.foundAuthor)
+		}
+		c.Gap(1)
 	case len(results) > 0:
 		b.drawCards(c, results)
 		switch {

@@ -98,9 +98,20 @@ func (a *App) blocked() []string {
 	return append(slices.Clone(a.preferences.BlockedAuthors), a.preferences.BlockedTags...)
 }
 
+func (a *App) blockShortcut(author string) shortcut {
+	label := m("tui_key_block")
+	if a.isBlocked(author) {
+		label = m("char_card_unblock_author")
+	}
+	return shortcut{"b", label, func() { a.toggleBlocked(author) }, ""}
+}
+
+// mention is how a user is shown to others.
+func (a *App) mention(pubkey string) string { return "@" + ui.OneLine(a.username(pubkey)) }
+
 func (a *App) toggleBlocked(author string) {
 	a.set("blockedAuthors", toggle(a.preferences.BlockedAuthors, author))
-	if name := "@" + ui.OneLine(a.username(author)); a.isBlocked(author) {
+	if name := a.mention(author); a.isBlocked(author) {
 		n := a.notify(m("tui_blocked_author", "name", name), noticeSuccess, noticeTime)
 		n.label, n.do = m("tui_undo"), func() {
 			if a.isBlocked(author) {
@@ -249,6 +260,9 @@ func (a *App) showAccount(account data.Account) {
 
 // userNames gets usernames of others, and returns the one to show for now.
 func (a *App) username(pubkey string) string {
+	if pubkey == a.pubkey() && a.account.Profile != nil && a.account.Profile.Username != "" {
+		return a.account.Profile.Username
+	}
 	name, known := a.names[pubkey]
 	if !known {
 		a.names[pubkey] = ""

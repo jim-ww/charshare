@@ -166,7 +166,7 @@ func (p *characterPage) shortcuts() []shortcut {
 	if p.character.Author == a.pubkey() {
 		return append(out, shortcut{"e", m("tui_key_edit"), a.press("character/edit"), ""})
 	}
-	return append(out, shortcut{"f", m("tui_key_save"), a.press("character/save"), ""})
+	return append(out, shortcut{"f", m("tui_key_save"), a.press("character/save"), ""}, a.blockShortcut(p.character.Author))
 }
 
 func (p *characterPage) drawAbout(c *ui.Column) {
@@ -209,7 +209,7 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 	by := m("char_detail_by")
 	place := flow.Next(ui.Width(by), 1)
 	a.Print(place.X, place.Y, by, ui.Style{Color: t.Faint()})
-	if flow.Button("character/author", "@"+ui.OneLine(a.username(character.Author)), ui.Plain) {
+	if flow.Button("character/author", a.mention(character.Author), ui.Plain) {
 		a.showProfile(character.Author)
 	}
 	if !mine {

@@ -549,6 +549,20 @@ func TestBlock(t *testing.T) {
 	shown("Mine")
 	f.press("notice/0/do")
 	shown("Aria", "Mine")
+
+	f.do(func() { f.set("blockedTags", []string{}); f.showProfile(author) })
+	f.see("@bob")
+	f.press("profile/block")
+	f.see(m("char_card_unblock_author"))
+	f.press("profile/characters")
+	f.see(m("tui_author_is_blocked", "name", "@bob"))
+	f.press("characters/unblock")
+	shown("Aria", "Zed")
+	f.do(func() {
+		if got := f.route().query; got != "@bob" && got != "@"+author {
+			t.Errorf("searched for %q", got)
+		}
+	})
 }
 
 func TestSearch(t *testing.T) {

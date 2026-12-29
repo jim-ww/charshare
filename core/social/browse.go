@@ -259,7 +259,7 @@ func (c *Client) search(ctx context.Context, relays []string, filters ...nostr.F
 func (c *Client) Search(ctx context.Context, query string, tags []string) ([]*data.Character, error) {
 	query = strings.TrimSpace(query)
 	if author, ok := strings.CutPrefix(query, "@"); ok {
-		return c.searchAuthor(ctx, strings.TrimSpace(author))
+		return c.searchAuthor(ctx, author)
 	}
 	relays, err := c.configuredRelays()
 	if err != nil {
@@ -311,15 +311,23 @@ func Matches(c *data.Character, words []string) bool {
 	})
 }
 
-// searchAuthor prefers public keys, as anyone could claim one as a username.
-func (c *Client) searchAuthor(ctx context.Context, author string) ([]*data.Character, error) {
-	pubkey := strings.ToLower(author)
+// FindAuthor returns the public key for a username or public key, or "". It
+// prefers public keys, as anyone could claim one as a username.
+func (c *Client) FindAuthor(ctx context.Context, author string) (string, error) {
+	author = strings.TrimSpace(author)
 	if key, err := nip19.DecodePublicKey(author); err == nil {
-		pubkey = hex.EncodeToString(key[:])
-	} else if !nostr.IsPublicKey(pubkey) {
-		if pubkey, err = c.FindUsername(ctx, author); err != nil {
-			return nil, err
-		}
+		return hex.EncodeToString(key[:]), nil
+	}
+	if key := strings.ToLower(author); nostr.IsPublicKey(key) {
+		return key, nil
+	}
+	return c.FindUsername(ctx, author)
+}
+
+func (c *Client) searchAuthor(ctx context.Context, author string) ([]*data.Character, error) {
+	pubkey, err := c.FindAuthor(ctx, author)
+	if err != nil {
+		return nil, err
 	}
 	if pubkey == "" {
 		return []*data.Character{}, nil

@@ -110,16 +110,27 @@ type profileDialog struct {
 	pubkey  string
 	profile *data.Profile
 	loading bool
+	search  string // for their characters
 }
 
 func (a *App) showProfile(pubkey string) {
-	d := &profileDialog{app: a, pubkey: pubkey, loading: true}
+	d := &profileDialog{app: a, pubkey: pubkey, loading: true, search: "@" + pubkey}
 	a.dialogs = append(a.dialogs, d)
 	a.loadFollowed()
 	fetched(a, func(ctx context.Context) (*data.Profile, error) { return a.Social.Profile(ctx, pubkey) }, func(p *data.Profile, _ error) {
 		if d.loading, d.profile = false, p; p == nil && pubkey == a.pubkey() {
 			d.profile = a.account.Profile // which may be unknown to relays
 		}
+		if d.profile == nil || d.profile.Username == "" {
+			return
+		}
+		// Someone else may have claimed the name.
+		name := d.profile.Username
+		fetched(a, func(ctx context.Context) (string, error) { return a.Social.FindAuthor(ctx, name) }, func(found string, _ error) {
+			if found == pubkey {
+				d.search = "@" + name
+			}
+		})
 	})
 }
 
@@ -142,17 +153,17 @@ func (d *profileDialog) draw() {
 			about := &ui.Column{UI: a.UI, X: c.X + 6, Y: c.Y, W: c.W - 6}
 			about.Heading(ui.OneLine(name))
 			about.Faint(m("user_profile_joined") + " " + time.UnixMilli(int64(p.CreatedAt)).Format("Jan 2, 2006"))
+			flow := about.Flow()
 			if d.pubkey != a.pubkey() {
 				label, look := m("user_profile_follow"), ui.Primary
 				if a.followed[d.pubkey] {
 					label, look = m("user_profile_unfollow"), ui.Plain
 				}
-				flow := about.Flow()
 				if flow.Button("profile/follow", label, look) && !a.needAccount() {
 					a.toggleFollow(d.pubkey)
 				}
-				flow.End()
 			}
+			flow.End()
 			c.Y = about.Y
 			c.Gap(1)
 			c.Faint(m("user_profile_description_heading"))
@@ -167,6 +178,19 @@ func (d *profileDialog) draw() {
 		}
 		c.Gap(1)
 		flow := c.Flow()
+		if flow.Button("profile/characters", m("tui_profile_characters"), ui.Plain) {
+			a.close(d)
+			a.visit(route{page: "characters", query: d.search})
+		}
+		if d.pubkey != a.pubkey() {
+			label := m("tui_key_block")
+			if a.isBlocked(d.pubkey) {
+				label = m("char_card_unblock_author")
+			}
+			if flow.Button("profile/block", label, ui.Plain) {
+				a.toggleBlocked(d.pubkey)
+			}
+		}
 		if flow.Button("profile/close", m("user_profile_close"), ui.Primary) {
 			a.close(d)
 		}
