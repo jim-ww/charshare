@@ -405,6 +405,36 @@ inEachBrowser((t) => {
 		noErrors();
 	});
 
+	it('opens dialogs with the focus on their content', async () => {
+		const writer = key(nextKey++);
+		const { id } = await character(writer, 'Focusable');
+		await seedPage(t.page, { 'charshare:preferences': { nostrRelays: [url] } });
+		const focused = (text) =>
+			t.page.waitForFunction((start) => {
+				const element = document.activeElement;
+				return element.closest('dialog[open] .modal-box') && element.innerText.trim().startsWith(start);
+			}, text);
+		const close = async () => {
+			await t.page.keyboard.press('Escape');
+			await t.page.locator('dialog[open]').waitFor({ state: 'detached' });
+		};
+		for (const width of [1280, 390]) {
+			await t.page.setViewportSize({ width, height: 800 });
+			await t.page.goto(`${origin}/characters/${id}`);
+			await t.page.getByRole('button', { name: /^Like/ }).click();
+			if (width > 640) await focused('Account');
+			else await t.page.waitForFunction(() => document.activeElement.matches('dialog[open] [tabindex="-1"]'));
+			await close();
+			await t.page.getByRole('button', { name: /^@|^Anonymous|^Unnamed/ }).first().click();
+			await t.page.waitForFunction(() => document.activeElement.matches('dialog[open] .modal-box'));
+			await close();
+		}
+		await t.page.locator('nav [tabindex="0"], nav summary, nav label').first().click();
+		await t.page.locator('nav').getByRole('button', { name: 'Settings' }).locator('visible=true').click();
+		await focused('Account');
+		noErrors();
+	});
+
 	it('comments and likes', async () => {
 		const [writer, reader, other] = [key(nextKey++), key(nextKey++), key(nextKey++)];
 		const { id, address } = await character(writer, 'Talkative', { comments_enabled: true });

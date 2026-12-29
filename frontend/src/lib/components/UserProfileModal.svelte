@@ -25,6 +25,7 @@
 	let { open, pubkey, onclose }: Props = $props();
 
 	let dialogEl: HTMLDialogElement | undefined;
+	let boxEl: HTMLElement | undefined;
 	let profile = $state<User | null>(null);
 	let loading = $state(false);
 	let notFound = $state(false);
@@ -57,8 +58,11 @@
 	}
 
 	$effect(() => {
-		if (open) dialogEl?.showModal();
-		else dialogEl?.close();
+		if (open) {
+			dialogEl?.showModal();
+			// While the profile loads, there would only be the button to close it.
+			boxEl?.focus();
+		} else dialogEl?.close();
 	});
 
 	// Whether we pushed a history entry for the currently-open modal — lets
@@ -126,7 +130,7 @@
 {/snippet}
 
 <dialog bind:this={dialogEl} class="modal" onclose={onclose}>
-	<div class="modal-box max-h-[90vh] overflow-y-auto">
+	<div bind:this={boxEl} tabindex="-1" class="modal-box max-h-[90vh] overflow-y-auto outline-none">
 		<h2 class="mb-3 text-xs font-semibold tracking-wide opacity-50 uppercase">
 			{m.user_profile_heading()}
 		</h2>

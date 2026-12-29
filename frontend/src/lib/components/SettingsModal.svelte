@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from "svelte";
+	import { tick, untrack } from "svelte";
 	import {
 		closeSettings,
 		getActiveSettingsTab,
@@ -31,6 +31,8 @@
 	];
 
 	let dialogEl: HTMLDialogElement | undefined;
+	let tabsEl: HTMLElement | undefined;
+	let detailEl: HTMLElement | undefined;
 	const open = $derived(isSettingsOpen());
 	const activeTab = $derived(getActiveSettingsTab());
 	const activeTabLabel = $derived(
@@ -52,10 +54,18 @@
 		if (open) {
 			dialogEl?.showModal();
 			untrack(() => (mobileView = activeTab ? "detail" : "list"));
+			void tick().then(focusContent);
 		} else {
 			dialogEl?.close();
 		}
 	});
+
+	/** Focuses the open section in the list, or on phones, where only one of
+	 *  both is shown, the section itself, instead of the button to close. */
+	function focusContent() {
+		const tab = tabsEl?.querySelector<HTMLElement>(".menu-active") ?? tabsEl?.querySelector("button");
+		(tab?.offsetParent ? tab : detailEl)?.focus();
+	}
 
 	function selectTab(tab: SettingsTab) {
 		setActiveSettingsTab(tab);
@@ -97,6 +107,7 @@
 		</div>
 		<div class="flex min-h-0 flex-1 sm:flex-row">
 			<ul
+				bind:this={tabsEl}
 				class="menu w-full shrink-0 flex-col gap-1 overflow-y-auto p-2 sm:flex sm:w-40 sm:border-r sm:border-base-300 sm:p-3 {mobileView ===
 				'list'
 					? 'flex'
@@ -117,7 +128,9 @@
 				{/each}
 			</ul>
 			<div
-				class="flex-1 overflow-y-auto p-4 sm:block {mobileView ===
+				bind:this={detailEl}
+				tabindex="-1"
+				class="flex-1 overflow-y-auto p-4 outline-none sm:block {mobileView ===
 				'detail'
 					? 'block'
 					: 'hidden'}"
