@@ -376,6 +376,12 @@
 			{/each}
 		</div>
 
+		<p class="text-sm opacity-70">
+			{m.data_tab_download_hint()}
+			{m.data_tab_export_not_encrypted()}
+			{#if exports('account')}{m.data_tab_export_account_readable()}{/if}
+			{#if exports('preferences')}{m.data_tab_export_keys_readable()}{/if}
+		</p>
 		<button
 			class="btn btn-primary self-start"
 			type="button"
@@ -384,12 +390,6 @@
 		>
 			{m.data_tab_download()}
 		</button>
-		<p class="text-xs opacity-60">
-			{m.data_tab_download_hint()}
-			{m.data_tab_export_not_encrypted()}
-			{#if exports('account')}{m.data_tab_export_account_readable()}{/if}
-			{#if exports('preferences')}{m.data_tab_export_keys_readable()}{/if}
-		</p>
 	</div>
 
 	<div class="divider"></div>

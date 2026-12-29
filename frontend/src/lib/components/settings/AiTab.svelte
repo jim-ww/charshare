@@ -6,6 +6,7 @@
 		resetAdvancedProviderDefaults
 	} from '$lib/state/preferences.svelte';
 	import type { ProviderConfig } from '$lib/types';
+	import { externalLink } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
 
 	const preferences = $derived(getPreferences());
@@ -21,6 +22,49 @@
 		}[provider.provider]
 	);
 
+	const terms = $derived(
+		{
+			openrouter: 'https://openrouter.ai/terms',
+			huggingface: 'https://huggingface.co/terms-of-service',
+			ollama: undefined,
+			openai_compatible: undefined
+		}[provider.provider]
+	);
+
+	interface AdvancedField {
+		key: 'temperature' | 'max_tokens' | 'context_size' | 'top_k' | 'top_p' | 'min_p' | 'repetition_penalty' | 'frequency_penalty';
+		label: () => string;
+		hint: () => string;
+		step?: number;
+		min?: number;
+		max?: number;
+		/** The ones that it's sent to (see core/ai/provider.go), if not all. */
+		providers?: ProviderConfig['provider'][];
+	}
+
+	const advanced: AdvancedField[] = [
+		{ key: 'temperature', label: m.ai_tab_temperature_label, hint: m.ai_tab_temperature_hint, step: 0.1 },
+		{ key: 'max_tokens', label: m.ai_tab_max_tokens_label, hint: m.ai_tab_max_tokens_hint },
+		{ key: 'context_size', label: m.ai_tab_context_size_label, hint: m.ai_tab_context_size_hint },
+		{ key: 'top_k', label: m.ai_tab_top_k_label, hint: m.ai_tab_top_k_hint, providers: ['ollama'] },
+		{ key: 'top_p', label: m.ai_tab_top_p_label, hint: m.ai_tab_top_p_hint, step: 0.1 },
+		{ key: 'min_p', label: m.ai_tab_min_p_label, hint: m.ai_tab_min_p_hint, step: 0.01, min: 0, max: 1 },
+		{
+			key: 'repetition_penalty',
+			label: m.ai_tab_repetition_penalty_label,
+			hint: m.ai_tab_repetition_penalty_hint,
+			step: 0.1,
+			providers: ['ollama', 'openrouter']
+		},
+		{
+			key: 'frequency_penalty',
+			label: m.ai_tab_frequency_penalty_label,
+			hint: m.ai_tab_frequency_penalty_hint,
+			step: 0.1,
+			providers: ['openrouter', 'huggingface', 'openai_compatible']
+		}
+	];
+
 	type KeysOf<T> = T extends unknown ? keyof T : never;
 	type AnyProviderKey = KeysOf<ProviderConfig>;
 
@@ -33,6 +77,7 @@
 </script>
 
 <div class="flex flex-col gap-3">
+	<p class="text-sm opacity-70">{m.ai_tab_about()}</p>
 	<label class="form-control">
 		<span class="label-text">{m.ai_tab_provider_label()}</span>
 		<select
@@ -49,14 +94,20 @@
 
 	<div class="relative flex flex-col gap-3">
 		{#if needsTosAgreement}
-			<div class="absolute inset-0 z-10 flex items-center justify-center">
-				<button
-					class="btn btn-primary"
-					type="button"
-					onclick={() => update('tosAgreed', true)}
-				>
-					{m.ai_tab_tos_agree_button({ provider: providerLabel })}
-				</button>
+			<div class="absolute inset-0 z-10 flex items-start justify-center pt-6">
+				<div class="rounded-box bg-base-200 flex max-w-sm flex-col items-center gap-3 p-4 text-center text-sm shadow-lg">
+					{#if terms}
+						<p>
+							{m.ai_tab_sent_to_company({ provider: providerLabel })}
+							<a class="link break-all" href={terms} target="_blank" rel="noreferrer" use:externalLink>{terms}</a>
+						</p>
+					{:else}
+						<p>{m.ai_tab_sent_to_server()}</p>
+					{/if}
+					<button class="btn btn-primary" type="button" onclick={() => update('tosAgreed', true)}>
+						{terms ? m.ai_tab_tos_agree_button({ provider: providerLabel }) : m.ai_tab_understood()}
+					</button>
+				</div>
 			</div>
 		{/if}
 		<div
@@ -153,7 +204,10 @@
 			checked={provider.disable_thinking}
 			onchange={(e) => update('disable_thinking', e.currentTarget.checked)}
 		/>
-		<span class="label-text">{m.ai_tab_disable_thinking_label()}</span>
+		<span>
+			<span class="label-text">{m.ai_tab_disable_thinking_label()}</span>
+			<span class="block whitespace-normal text-sm opacity-70">{m.ai_tab_disable_thinking_hint()}</span>
+		</span>
 	</label>
 
 	<div class="collapse-arrow bg-base-200 collapse">
@@ -161,87 +215,23 @@
 		<div class="collapse-title font-semibold">{m.ai_tab_advanced_heading()}</div>
 		<div class="collapse-content flex flex-col gap-3">
 			<div class="grid grid-cols-2 gap-3">
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_temperature_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						step="0.1"
-						value={provider.temperature}
-						oninput={(e) => update('temperature', Number(e.currentTarget.value))}
-					/>
-				</label>
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_max_tokens_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						value={provider.max_tokens}
-						oninput={(e) => update('max_tokens', Number(e.currentTarget.value))}
-					/>
-				</label>
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_context_size_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						value={provider.context_size}
-						oninput={(e) => update('context_size', Number(e.currentTarget.value))}
-					/>
-				</label>
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_top_k_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						value={provider.top_k}
-						oninput={(e) => update('top_k', Number(e.currentTarget.value))}
-					/>
-				</label>
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_top_p_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						step="0.1"
-						value={provider.top_p}
-						oninput={(e) => update('top_p', Number(e.currentTarget.value))}
-					/>
-				</label>
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_min_p_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						step="0.01"
-						min="0"
-						max="1"
-						value={provider.min_p}
-						oninput={(e) => update('min_p', Number(e.currentTarget.value))}
-					/>
-				</label>
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_repetition_penalty_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						step="0.1"
-						value={provider.repetition_penalty}
-						oninput={(e) => update('repetition_penalty', Number(e.currentTarget.value))}
-					/>
-				</label>
-				<label class="form-control">
-					<span class="label-text">{m.ai_tab_frequency_penalty_label()}</span>
-					<input
-						class="input input-bordered"
-						type="number"
-						step="0.1"
-						value={provider.frequency_penalty}
-						oninput={(e) => update('frequency_penalty', Number(e.currentTarget.value))}
-						disabled={provider.provider === 'ollama'}
-						title={provider.provider === 'ollama' ? m.ai_tab_frequency_penalty_unsupported() : undefined}
-					/>
-				</label>
+				{#each advanced as field (field.key)}
+					{@const used = field.providers?.includes(provider.provider) ?? true}
+					<label class="form-control">
+						<span class="label-text">{field.label()}</span>
+						<input
+							class="input input-bordered w-full"
+							type="number"
+							step={field.step}
+							min={field.min}
+							max={field.max}
+							value={provider[field.key]}
+							oninput={(e) => update(field.key, Number(e.currentTarget.value))}
+							disabled={!used}
+						/>
+						<span class="block text-xs opacity-70">{used ? field.hint() : m.ai_tab_frequency_penalty_unsupported()}</span>
+					</label>
+				{/each}
 				<label class="form-control">
 					<span class="label-text">{m.ai_tab_request_timeout_label()}</span>
 					<input
@@ -252,10 +242,9 @@
 						value={provider.request_timeout_seconds}
 						oninput={(e) => update('request_timeout_seconds', Number(e.currentTarget.value))}
 					/>
+					<span class="block text-xs opacity-70">{m.ai_tab_request_timeout_hint()}</span>
 				</label>
 			</div>
-			<span class="text-sm opacity-70">{m.ai_tab_request_timeout_hint()}</span>
-
 			<button
 				class="btn btn-sm self-start"
 				type="button"
