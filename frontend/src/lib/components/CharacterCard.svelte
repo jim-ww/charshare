@@ -13,13 +13,11 @@
 	} from "$lib/state/savedCharacters.svelte";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
 	import {
-		hideCharacter,
 		isAuthorBlocked,
 		isCharacterHidden,
 		unblockAuthor,
-		unhideCharacter,
 	} from "$lib/state/preferences.svelte";
-	import { blockWithUndo } from "$lib/state/blocking";
+	import { blockWithUndo, toggleHiddenWithUndo } from "$lib/state/blocking";
 	import { confirmDialog } from "$lib/state/confirmDialog.svelte";
 	import { characterTokens, formatTokenCount } from "$lib/ai/tokens.svelte";
 	import { getPreferences } from "$lib/state/preferences.svelte";
@@ -108,11 +106,7 @@
 	function toggleHidden(event: MouseEvent) {
 		event.preventDefault();
 		event.stopPropagation();
-		if (hidden) {
-			unhideCharacter(character.id);
-		} else {
-			hideCharacter(character.id);
-		}
+		void toggleHiddenWithUndo(character, !hidden);
 	}
 
 	function toggleAuthorBlocked(event: MouseEvent) {

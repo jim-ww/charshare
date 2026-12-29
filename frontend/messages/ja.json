@@ -182,6 +182,8 @@
 	"data_tab_remember_body": "システムのキーチェーンにパスフレーズを保存すると、起動するたびに入力する必要がなくなります。ただし、このコンピューターのアカウントを使える人なら誰でもCharshareを開けるようになります。",
 	"data_tab_remember_yes": "記憶する",
 	"data_tab_remember_no": "記憶しない",
+	"char_hidden_notice": "{name} を一覧から隠しました。一覧の上にある「非表示を表示」で元に戻せます。",
+	"char_unhidden_notice": "{name} は再び一覧に表示されます。",
 	"char_detail_comments_blocked": "ブロックした人のコメント {count}件",
 	"char_detail_comments_blocked_one": "ブロックした人のコメント 1件",
 	"char_detail_comment_blocked": "ブロックした人のコメント"

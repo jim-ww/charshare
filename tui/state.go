@@ -89,14 +89,14 @@ func (a *App) toggleHidden(c *data.Character) {
 	a.set("hiddenCharacterIds", toggle(a.preferences.HiddenCharacterIDs, c.ID))
 	isHidden := func() bool { return slices.Contains(a.preferences.HiddenCharacterIDs, c.ID) }
 	if name := ui.OneLine(c.Name); isHidden() {
-		n := a.notify(m("tui_hidden", "name", name), noticeSuccess, noticeTime)
+		n := a.notify(m("char_hidden_notice", "name", name), noticeSuccess, noticeTime)
 		n.label, n.do = m("author_blocked_undo"), func() {
 			if isHidden() {
 				a.toggleHidden(c)
 			}
 		}
 	} else {
-		a.notify(m("tui_unhidden", "name", name), noticeSuccess, noticeTime)
+		a.notify(m("char_unhidden_notice", "name", name), noticeSuccess, noticeTime)
 	}
 }
 

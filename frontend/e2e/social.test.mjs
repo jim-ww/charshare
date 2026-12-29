@@ -326,6 +326,10 @@ inEachBrowser((t) => {
 		await card('Blockable One').first().getByTitle('Block author').click();
 		await card('Blockable').first().waitFor({ state: 'detached' });
 		await press('Undo');
+		await card('Blockable Two').first().getByTitle('Hide character').click();
+		await t.page.getByText(/^Blockable Two is hidden from the list/).waitFor();
+		await card('Blockable Two').first().waitFor({ state: 'detached' });
+		await press('Undo');
 		await card('Blockable Two').first().getByTitle('Block author').click();
 		await card('Blockable').first().waitFor({ state: 'detached' });
 
