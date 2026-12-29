@@ -222,9 +222,16 @@ inEachBrowser((t) => {
 		await press('Unpublish');
 		await confirm('Unpublish');
 		await t.page.getByText('Not published anymore').waitFor();
+		// Nothing is left to delete there, so only this device's copy goes.
+		const everything = { authors: own.authors };
+		await published({ kinds: [5], ...everything }, (event) => event.created_at >= unpublished.created_at);
+		await t.page.waitForTimeout(1000);
+		const before = (await find(everything)).map((event) => event.id).sort();
 		await press('Delete');
 		await confirm('Delete');
 		await t.page.getByText('Deleted Zed Three.').waitFor();
+		await t.page.waitForTimeout(1000);
+		assert.deepEqual((await find(everything)).map((event) => event.id).sort(), before);
 		assert.equal(await t.page.getByRole('link', { name: /Zed Three/ }).count(), 0);
 		noErrors();
 	});
