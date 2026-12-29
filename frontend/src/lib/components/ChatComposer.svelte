@@ -11,9 +11,10 @@
 	import { countTokens, formatTokenCount } from "$lib/ai/tokens.svelte";
 	import { getPersona } from "$lib/state/personas.svelte";
 	import { run } from "$lib/storage";
-	import { getChatGenerationError, setChatGenerationError } from "$lib/state/chatGenerationError.svelte";
-	import { endChatGeneration, isChatGenerating, startChatGeneration, stopChatGeneration } from "$lib/state/chatGeneration.svelte";
+	import { getChatGenerationError } from "$lib/state/chatGenerationError.svelte";
+	import { isChatGenerating, runChatGeneration, stopChatGeneration } from "$lib/state/chatGeneration.svelte";
 	import { m } from '$lib/paraglide/messages.js';
+	import AiErrorMessage from "$lib/components/AiErrorMessage.svelte";
 	import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
 	import { startMicRecording, type MicRecording } from "$lib/audio/recordMic";
 	import {
@@ -76,11 +77,8 @@
 			.map((m) => m.content),
 	);
 
-	// `error` (local) covers mic/transcription failures, which only ever
-	// happen here; `getChatGenerationError` also picks up regenerate/continue/
-	// edit-resend failures from ChatBubble, surfacing them in this same place
-	// instead of a per-message action failing with nothing shown at all.
-	const displayError = $derived(error || getChatGenerationError(chat.id));
+	// Also has failures of the actions at each message, see ChatBubble.
+	const problem = $derived(getChatGenerationError(chat.id));
 
 	// Live "context usage" readout — the system prompt, full history, and the
 	// not-yet-sent draft, against the active provider's configured
@@ -151,37 +149,16 @@
 		// while the AI replies — restored below if the send doesn't pan out.
 		const backup = content;
 		if (trimmed) content = "";
-		const controller = startChatGeneration(chat.id);
-		setChatGenerationError(chat.id, null);
-		try {
-			if (trimmed) {
-				await sendMessage(chat, character, trimmed, {
-					signal: controller.signal,
-				});
-			} else {
-				await continueChat(chat, character, {
-					signal: controller.signal,
-				});
-			}
+		const done = await runChatGeneration(chat.id, (signal) =>
+			trimmed
+				? sendMessage(chat, character, trimmed, { signal })
+				: continueChat(chat, character, { signal }),
+		);
+		if (done) {
 			historyIndex = -1;
 			draftBackup = "";
-		} catch (err) {
+		} else {
 			content = backup;
-			if (
-				!(
-					err instanceof DOMException &&
-					err.name === "AbortError"
-				)
-			) {
-				setChatGenerationError(
-					chat.id,
-					m.error_generic({
-						message: err instanceof Error ? err.message : String(err),
-					}),
-				);
-			}
-		} finally {
-			endChatGeneration(chat.id);
 		}
 	}
 
@@ -342,31 +319,13 @@
 			stopChatGeneration(chat.id);
 			return;
 		}
-		const controller = startChatGeneration(chat.id);
 		generatingDraft = true;
-		setChatGenerationError(chat.id, null);
-		try {
-			content = await generateUserDraft(chat, character, { signal: controller.signal });
+		await runChatGeneration(chat.id, async (signal) => {
+			content = await generateUserDraft(chat, character, { signal });
 			historyIndex = -1;
 			draftBackup = "";
-		} catch (err) {
-			if (
-				!(
-					err instanceof DOMException &&
-					err.name === "AbortError"
-				)
-			) {
-				setChatGenerationError(
-					chat.id,
-					m.error_generic({
-						message: err instanceof Error ? err.message : String(err),
-					}),
-				);
-			}
-		} finally {
-			generatingDraft = false;
-			endChatGeneration(chat.id);
-		}
+		});
+		generatingDraft = false;
 	}
 </script>
 
@@ -522,8 +481,11 @@
 			})}
 		</p>
 	{/if}
-	{#if displayError}
-		<p class="text-error text-sm">{displayError}</p>
+	{#if error}
+		<p class="text-error text-sm">{error}</p>
+	{/if}
+	{#if problem}
+		<AiErrorMessage {problem} />
 	{/if}
 </form>
 

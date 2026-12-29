@@ -2,6 +2,23 @@
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"hello_world": "Hello, {name} from en!",
 	"error_generic": "Something went wrong: {message}",
+	"ai_error_unreachable": "Charshare needs an AI that writes the replies, and couldn't reach one at {address}. Start it, or choose another one in the AI settings.",
+	"ai_error_unreachable_web": "Charshare needs an AI that writes the replies, and couldn't reach one at {address}. Check that it's running and accepts requests from {origin}, or choose another one in the AI settings.",
+	"ai_error_unreachable_ollama_web": "Charshare needs an AI that writes the replies, and couldn't reach Ollama at {address}. Check that it's running. If it is, it may not accept this website yet: start it with OLLAMA_ORIGINS={origin}. You can also choose another AI in the AI settings.",
+	"ai_error_insecure": "Your browser doesn't let this website use the AI at {address}, because the address starts with http:// instead of https://. Use an https:// address, an AI on this device (localhost), or the desktop app.",
+	"ai_error_unreachable_service": "Couldn't reach {provider}, which writes the replies. Check your internet connection, or choose another AI in the AI settings.",
+	"ai_error_no_address": "Charshare needs an AI that writes the replies. Enter its address in the AI settings.",
+	"ai_error_model": "{provider} doesn't have the model \"{model}\". Choose another one in the AI settings.",
+	"ai_error_no_key": "{provider} needs an API key, which works like a password. Enter yours in the AI settings.",
+	"ai_error_key": "{provider} didn't accept the API key. Check it in the AI settings.",
+	"ai_error_credit": "Your {provider} account doesn't have enough credit for this. Add some there, or choose another model in the AI settings.",
+	"ai_error_not_found": "{provider} answered, but not like an AI. Check the address in the AI settings.",
+	"ai_error_busy": "{provider} gets too many requests right now. Wait a moment and try again.",
+	"ai_error_timeout": "{provider} took too long to answer. Try again, or allow more time under Advanced in the AI settings.",
+	"ai_error_interrupted": "{provider} stopped in the middle of the reply. Try again.",
+	"ai_error_refused": "{provider} couldn't write a reply. The technical details may say why.",
+	"ai_error_open_settings": "Open AI settings",
+	"ai_error_details": "Technical details",
 
 	"landing_hero_title": "Your characters. Your chats. Your rules.",
 	"landing_hero_subtitle": "Charshare is a decentralized platform for AI characters. No account required, no moderation queue, no subscription. Everything lives on your device first — publish to the network only if you want to.",
@@ -607,7 +624,6 @@
 	"tui_logout_confirm": "Log out of this account? Without a backup of it, it's gone for good. Your characters, chats, personas and settings, including API keys, stay on this computer.",
 	"account_tab_logout_confirm": "Log out of this account? Make sure you have downloaded a backup first — there is no way to recover this account without it.",
 
-
 	"general_tab_language_label": "Language",
 	"general_tab_theme_label": "Theme",
 	"general_tab_previous_theme": "Previous theme",
@@ -830,7 +846,6 @@
 	"data_category_chats_description": "Every conversation, with all branches.",
 	"data_category_preferences_label": "Preferences",
 	"data_category_preferences_description": "Theme, blocked tags, AI provider settings — including any API keys you've entered.",
-
 
 	"network_tab_relays_label": "Nostr relays (one per line, e.g. wss://relay.example)",
 	"network_tab_own_relays_label": "Your published relay list (NIP-65)",

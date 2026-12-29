@@ -4,6 +4,9 @@
 		type CharacterFieldContext,
 		type GeneratableField
 	} from "$lib/ai/characterFieldGenerate";
+	import { describeAiError, type AiProblem } from "$lib/ai/errors";
+	import { getPreferences } from "$lib/state/preferences.svelte";
+	import AiErrorMessage from "$lib/components/AiErrorMessage.svelte";
 	import { m } from '$lib/paraglide/messages.js';
 
 	interface Props {
@@ -17,18 +20,18 @@
 	let promptOpen = $state(false);
 	let extraInstructions = $state("");
 	let generating = $state(false);
-	let error = $state<string | null>(null);
+	let problem = $state<AiProblem | null>(null);
 
 	async function run(instructions: string) {
 		generating = true;
-		error = null;
+		problem = null;
 		try {
 			const result = await generateCharacterField(field, getContext(), instructions);
 			onresult(result);
 			promptOpen = false;
 			extraInstructions = "";
 		} catch (err) {
-			error = m.error_generic({ message: err instanceof Error ? err.message : String(err) });
+			problem = describeAiError(err, getPreferences().provider);
 		} finally {
 			generating = false;
 		}
@@ -70,7 +73,7 @@
 			onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), run(extraInstructions))}
 		/>
 	{/if}
-	{#if error}
-		<p class="text-error max-h-24 overflow-y-auto text-xs break-words whitespace-pre-wrap">{error}</p>
+	{#if problem}
+		<AiErrorMessage {problem} />
 	{/if}
 </div>

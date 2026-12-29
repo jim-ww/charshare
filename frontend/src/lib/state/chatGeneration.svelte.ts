@@ -1,3 +1,6 @@
+import { describeAiError } from '$lib/ai/errors';
+import { getPreferences } from '$lib/state/preferences.svelte';
+import { setChatGenerationError } from '$lib/state/chatGenerationError.svelte';
 import type { ChatId } from '$lib/types';
 
 /** Which chats currently have a completion in flight, and the AbortController
@@ -30,4 +33,23 @@ export function endChatGeneration(chatId: ChatId): void {
 
 export function stopChatGeneration(chatId: ChatId): void {
 	controllers[chatId]?.abort();
+}
+
+/** Runs an AI request for a chat unless one is running already. Failures are
+ *  shown at the composer. Returns whether it finished. */
+export async function runChatGeneration(chatId: ChatId, request: (signal: AbortSignal) => Promise<void>): Promise<boolean> {
+	if (isChatGenerating(chatId)) return false;
+	const { signal } = startChatGeneration(chatId);
+	setChatGenerationError(chatId, null);
+	try {
+		await request(signal);
+		return true;
+	} catch (error) {
+		if (!(error instanceof DOMException && error.name === 'AbortError')) {
+			setChatGenerationError(chatId, describeAiError(error, getPreferences().provider));
+		}
+		return false;
+	} finally {
+		endChatGeneration(chatId);
+	}
 }

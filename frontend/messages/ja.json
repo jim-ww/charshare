@@ -1,4 +1,21 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-	"hello_world": "Hello, {name} from ja!"
+	"hello_world": "Hello, {name} from ja!",
+	"ai_error_unreachable": "返信を書くAIが必要ですが、{address} に接続できませんでした。AIを起動するか、AI設定で別のものを選んでください。",
+	"ai_error_unreachable_web": "返信を書くAIが必要ですが、{address} に接続できませんでした。AIが起動していて {origin} からの接続を許可しているか確認するか、AI設定で別のものを選んでください。",
+	"ai_error_unreachable_ollama_web": "返信を書くAIが必要ですが、{address} のOllamaに接続できませんでした。起動しているか確認してください。起動している場合は、このサイトからの接続が許可されていない可能性があります。OLLAMA_ORIGINS={origin} を付けて起動してください。AI設定で別のAIを選ぶこともできます。",
+	"ai_error_insecure": "{address} は https:// ではなく http:// で始まるため、ブラウザがこのサイトからのAIの利用をブロックしています。https:// のアドレス、このデバイス上のAI (localhost)、またはデスクトップアプリを使ってください。",
+	"ai_error_unreachable_service": "返信を書く {provider} に接続できませんでした。インターネット接続を確認するか、AI設定で別のAIを選んでください。",
+	"ai_error_no_address": "返信を書くAIが必要です。AI設定でアドレスを入力してください。",
+	"ai_error_model": "{provider} にはモデル「{model}」がありません。AI設定で別のモデルを選んでください。",
+	"ai_error_no_key": "{provider} にはAPIキー(パスワードのようなもの)が必要です。AI設定で入力してください。",
+	"ai_error_key": "{provider} がAPIキーを受け付けませんでした。AI設定で確認してください。",
+	"ai_error_credit": "{provider} の残高が足りません。残高を追加するか、AI設定で別のモデルを選んでください。",
+	"ai_error_not_found": "{provider} から応答がありましたが、AIではないようです。AI設定でアドレスを確認してください。",
+	"ai_error_busy": "{provider} は現在混み合っています。少し待ってからもう一度お試しください。",
+	"ai_error_timeout": "{provider} の応答に時間がかかりすぎました。もう一度試すか、AI設定の詳細で待ち時間を延ばしてください。",
+	"ai_error_interrupted": "{provider} からの返信が途中で止まりました。もう一度お試しください。",
+	"ai_error_refused": "{provider} は返信を書けませんでした。技術的な詳細に理由が書かれている場合があります。",
+	"ai_error_open_settings": "AI設定を開く",
+	"ai_error_details": "技術的な詳細"
 }

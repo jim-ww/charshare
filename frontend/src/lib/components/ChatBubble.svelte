@@ -13,7 +13,6 @@
 	} from '$lib/state/chats.svelte';
 	import { continueMessage, editUserMessage, regenerateMessage } from '$lib/ai/chat';
 	import { getEditingMessageId, requestStartEdit, stopEditing } from '$lib/state/chatEditing.svelte';
-	import { setChatGenerationError } from '$lib/state/chatGenerationError.svelte';
 	import { getCurrentUser, getMyProfile, isAccountRegistered } from '$lib/state/auth.svelte';
 	import { getPersona, personaDisplayName } from '$lib/state/personas.svelte';
 	import { getPreferences, updatePreferences } from '$lib/state/preferences.svelte';
@@ -26,7 +25,7 @@
 	import { synthesize as synthesizeVoicevox } from '$lib/tts/voicevoxClient';
 	import { playWithPitch, type PitchedPlayback } from '$lib/tts/playback';
 	import { isMessageStreaming } from '$lib/state/messageStreaming.svelte';
-	import { endChatGeneration, isChatGenerating, startChatGeneration, stopChatGeneration } from '$lib/state/chatGeneration.svelte';
+	import { isChatGenerating, runChatGeneration, stopChatGeneration } from '$lib/state/chatGeneration.svelte';
 	import { isWailsDesktop } from '$lib/wails';
 	import Avatar from './Avatar.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
@@ -253,49 +252,17 @@
 	async function saveAndResend() {
 		stopEditing(message.id);
 		void setChatEditingMessage(chatId, null);
-		const controller = startChatGeneration(chatId);
-		setChatGenerationError(chat.id, null);
-		try {
-			await editUserMessage(chat, character, message.id, draft, { signal: controller.signal });
-		} catch (err) {
-			if (!(err instanceof DOMException && err.name === 'AbortError')) {
-				setChatGenerationError(chat.id, m.error_generic({ message: err instanceof Error ? err.message : String(err) }));
-			}
-		} finally {
-			endChatGeneration(chatId);
-		}
+		await runChatGeneration(chatId, (signal) => editUserMessage(chat, character, message.id, draft, { signal }));
 	}
 
 	async function handleRegenerate() {
-		if (regenerating) return;
-		const controller = startChatGeneration(chatId);
-		setChatGenerationError(chat.id, null);
-		try {
-			await regenerateMessage(chat, character, message.id, { signal: controller.signal });
-		} catch (err) {
-			if (!(err instanceof DOMException && err.name === 'AbortError')) {
-				setChatGenerationError(chat.id, m.error_generic({ message: err instanceof Error ? err.message : String(err) }));
-			}
-		} finally {
-			endChatGeneration(chatId);
-		}
+		await runChatGeneration(chatId, (signal) => regenerateMessage(chat, character, message.id, { signal }));
 	}
 
 	/** Appends to this message instead of branching a new one — for when a
 	 *  reply was good but cut off short, rather than rerolling it entirely. */
 	async function handleContinue() {
-		if (regenerating) return;
-		const controller = startChatGeneration(chatId);
-		setChatGenerationError(chat.id, null);
-		try {
-			await continueMessage(chat, character, message.id, { signal: controller.signal });
-		} catch (err) {
-			if (!(err instanceof DOMException && err.name === 'AbortError')) {
-				setChatGenerationError(chat.id, m.error_generic({ message: err instanceof Error ? err.message : String(err) }));
-			}
-		} finally {
-			endChatGeneration(chatId);
-		}
+		await runChatGeneration(chatId, (signal) => continueMessage(chat, character, message.id, { signal }));
 	}
 
 	// --- Read aloud (local text-to-speech) --------------------------------
