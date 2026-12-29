@@ -96,8 +96,8 @@ func (s *settings) drawData(c *ui.Column) {
 		c.Line()
 		c.Gap(1)
 	}
-	c.Heading(m("tui_data_local_heading"))
-	c.Faint(m("tui_data_local_body"))
+	c.Heading(m("data_tab_local_heading"))
+	c.Faint(m("data_tab_local_body"))
 	divide()
 
 	c.Heading(m("tui_encryption_heading"))
@@ -169,7 +169,7 @@ func (s *settings) drawData(c *ui.Column) {
 	if s.button(c, "export", m("tui_export_button"), enabled(ui.Primary, len(chosen) > 0)) {
 		a.exportData(chosen...)
 	}
-	c.Faint(m("tui_export_hint") + " " + m("tui_export_not_encrypted"))
+	c.Faint(m("data_tab_download_hint") + " " + m("tui_export_not_encrypted"))
 	divide()
 
 	c.Heading(m("data_tab_import_heading"))
@@ -287,7 +287,7 @@ func (s *settings) enableEncryption() {
 			a.remember(values[0])
 		})
 	}, &promptField{label: m("data_tab_encryption_new_passphrase_title"), password: true},
-		&promptField{label: m("tui_passphrase_repeat"), password: true})
+		&promptField{label: m("passphrase_repeat"), password: true})
 	d.check = checkRepeated
 }
 
@@ -300,7 +300,7 @@ func (s *settings) changePassphrase() {
 		})
 	}, &promptField{label: m("data_tab_encryption_current_passphrase_title"), password: true},
 		&promptField{label: m("data_tab_encryption_new_passphrase_title"), password: true},
-		&promptField{label: m("tui_passphrase_repeat"), password: true})
+		&promptField{label: m("passphrase_repeat"), password: true})
 	d.check = checkRepeated
 }
 

@@ -115,7 +115,7 @@ func (p *formPage) mayLeave(leave func()) bool {
 	if !p.ready || p.snapshot() == p.saved {
 		return true
 	}
-	p.app.ask(m("char_form_unsaved_changes_title"), m("tui_unsaved_message"), m("tui_unsaved_leave"), true, func() {
+	p.app.ask(m("char_form_unsaved_changes_title"), m("char_form_unsaved_changes_confirm"), m("char_form_unsaved_changes_leave"), true, func() {
 		p.saved = p.snapshot()
 		leave()
 	})
@@ -170,7 +170,7 @@ func (p *formPage) draw(r ui.Rect) {
 	case p.id != "":
 		heading = m("char_edit_heading")
 	case p.imported && p.taken():
-		note, color = m("tui_import_exists", "name", ui.OneLine(strings.TrimSpace(p.fields.Name))), a.Theme.Warning
+		note, color = m("char_import_exists", "name", ui.OneLine(strings.TrimSpace(p.fields.Name))), a.Theme.Warning
 	}
 	a.Print(x, r.Y, heading, ui.Style{Color: a.Theme.BaseContent, Bold: true})
 	a.Print(x, r.Y+1, ui.Truncate(note, width), ui.Style{Color: color})
@@ -324,7 +324,7 @@ func (p *formPage) submit() {
 	previous := a.ownCharacter(p.id)
 	republished := previous != nil && previous.Published && previous.Character != nil && previous.Character.Deleted
 	if republished {
-		a.ask(m("tui_publish_again_title"), m("tui_save_publishes"), m("tui_save_publishes_confirm"), false, func() { p.save(draft, localOnly, true) })
+		a.ask(m("char_detail_republish_confirm_title"), m("char_save_publishes_message"), m("char_save_publishes_confirm"), false, func() { p.save(draft, localOnly, true) })
 		return
 	}
 	p.save(draft, localOnly, false)
@@ -356,12 +356,12 @@ func (p *formPage) save(draft social.CharacterDraft, localOnly, republished bool
 		} else {
 			a.browser.reveal(own.ID)
 		}
-		done := "tui_character_saved"
+		done := "char_notice_saved"
 		switch {
 		case p.id == "" && own.Published, p.id != "" && republished:
-			done = "tui_published"
+			done = "char_notice_published"
 		case p.id == "":
-			done = "tui_character_created"
+			done = "char_notice_created"
 		}
 		a.notify(m(done, "name", own.Character.Name), noticeSuccess, noticeTime)
 	})
@@ -602,7 +602,7 @@ func (p *formPage) drawDetails(c *ui.Column) {
 	}
 	a.viewer("form/image", c.Row(height), view)
 	if waiting {
-		c.Faint(m("tui_char_form_preview_waits"))
+		c.Faint(m("char_form_image_preview_hint"))
 	}
 	c.Gap(1)
 	c.Label(m("char_form_language_label"))

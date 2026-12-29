@@ -47,7 +47,7 @@ inEachBrowser((t) => {
 		await t.page.goto(`${origin}/chats`);
 		await t.page.getByPlaceholder('Passphrase').fill('wrong');
 		await button('Unlock').click();
-		await seen('Incorrect passphrase.');
+		await seen('That passphrase is wrong.');
 		assert.equal(await t.page.getByPlaceholder('Passphrase').inputValue(), '');
 		assert.equal(await t.page.getByText('Secret chat').count(), 0);
 		await t.page.getByPlaceholder('Passphrase').fill(PASSPHRASE);

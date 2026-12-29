@@ -90,7 +90,7 @@ func (a *App) toggleHidden(c *data.Character) {
 	isHidden := func() bool { return slices.Contains(a.preferences.HiddenCharacterIDs, c.ID) }
 	if name := ui.OneLine(c.Name); isHidden() {
 		n := a.notify(m("tui_hidden", "name", name), noticeSuccess, noticeTime)
-		n.label, n.do = m("tui_undo"), func() {
+		n.label, n.do = m("author_blocked_undo"), func() {
 			if isHidden() {
 				a.toggleHidden(c)
 			}
@@ -124,7 +124,7 @@ func (a *App) toggleBlocked(author string) {
 	a.set("blockedAuthors", toggle(a.preferences.BlockedAuthors, author))
 	if name := a.mention(author); a.isBlocked(author) {
 		n := a.notify(m("tui_blocked_author", "name", name), noticeSuccess, noticeTime)
-		n.label, n.do = m("tui_undo"), func() {
+		n.label, n.do = m("author_blocked_undo"), func() {
 			if a.isBlocked(author) {
 				a.toggleBlocked(author)
 			}

@@ -186,7 +186,7 @@ func (d *profileDialog) draw() {
 		}
 		c.Gap(1)
 		flow := c.Flow()
-		if flow.Button("profile/characters", m("tui_profile_characters"), ui.Plain) {
+		if flow.Button("profile/characters", m("user_profile_characters"), ui.Plain) {
 			a.close(d)
 			a.visit(route{page: "characters", query: d.search})
 		}

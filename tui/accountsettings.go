@@ -60,7 +60,7 @@ func (s *settings) drawAccount(c *ui.Column) {
 					f.view = ""
 					a.showAccount(account)
 					a.profileSynced = true
-					n := a.notify(m("tui_account_created_notice"), noticeWarning, 0)
+					n := a.notify(m("account_tab_publish_backup_notice"), noticeWarning, 0)
 					n.label, n.do = m("tui_save_account_backup"), func() { a.exportData(backup.Account) }
 					n.stays, a.backupNotice = true, n
 					if s.then != nil {
@@ -160,7 +160,7 @@ func (s *settings) drawLogin(c *ui.Column) {
 		s.signIn(f.key)
 	}
 	c.Faint("── " + m("account_tab_login_or") + " ──")
-	c.Faint(m("tui_login_file_body"))
+	c.Faint(m("account_tab_login_file_body"))
 	if s.button(c, "key-file", m("tui_choose_file"), enabled(ui.Plain, !f.busy)) {
 		a.openFile(m("account_tab_login_heading"), "", []string{".json"}, func(_ string, content []byte) { s.signIn(string(content)) })
 	}
@@ -173,9 +173,9 @@ func (s *settings) drawProfile(c *ui.Column) {
 	case a.policy.Allow(network.Read) != nil:
 		c.Faint(m("tui_profile_offline"))
 	case a.profileSynced:
-		c.Faint("✓ " + m("tui_profile_current"))
+		c.Faint("✓ " + m("account_tab_synced"))
 	default:
-		c.Faint(m("tui_profile_checking"))
+		c.Faint(m("account_tab_syncing"))
 	}
 	c.Gap(1)
 	var profile identity.ProfileFields
@@ -211,13 +211,13 @@ func (s *settings) drawProfile(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 	c.Heading(m("account_tab_backup_heading"))
-	c.Faint(m("tui_account_backup_body"))
+	c.Faint(m("account_tab_backup_body"))
 	if s.button(c, "account-export", m("tui_save_account_backup"), ui.Plain) {
 		a.exportData(backup.Account)
 	}
 	c.Gap(1)
 	c.Heading(m("account_tab_switch_heading"))
-	c.Faint(m("tui_switch_body"))
+	c.Faint(m("account_tab_switch_body"))
 	if !f.switching {
 		if s.button(c, "switch", m("account_tab_switch_button"), ui.Plain) {
 			f.switching, f.keyError, f.imported = true, "", false

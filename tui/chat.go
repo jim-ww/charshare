@@ -146,7 +146,7 @@ func (p *chatPage) shown(group chatGroup) *data.Chat {
 func messageCount(chat *data.Chat) string {
 	count := len(chat.ActivePath())
 	if count == 1 {
-		return m("tui_chat_message_count_one")
+		return m("chat_message_count_one")
 	}
 	return m("chat_message_count", "count", strconv.Itoa(count))
 }
@@ -510,7 +510,7 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 		a.chooseChatPersona(chat.ID)
 	}
 	c.Gap(1)
-	c.Label(m("tui_chat_ai_label"))
+	c.Label(m("chat_settings_ai_label"))
 	if model := strings.TrimSpace(a.preferences.Provider.Model); model != "" {
 		c.Faint(m("tui_chat_ai_model", "model", model))
 	}
@@ -561,7 +561,7 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 		}
 	}
 	if p.badURL {
-		c.Error(m("tui_background_invalid"))
+		c.Error(m("chat_settings_background_invalid"))
 	}
 }
 

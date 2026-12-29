@@ -67,7 +67,7 @@ func (a *App) drawUnlock() {
 	}
 	flow.End()
 	c.Gap(1)
-	c.Faint(m("tui_unlock_forgotten"))
+	c.Faint(m("unlock_gate_forgotten"))
 	if unlock || entered && look == ui.Primary {
 		a.tryUnlock()
 	}
@@ -90,7 +90,7 @@ func (a *App) tryUnlock() {
 		f.busy = false
 		switch {
 		case errors.Is(err, vault.ErrPassphrase):
-			f.passphrase, f.failure = "", m("tui_unlock_wrong_passphrase")
+			f.passphrase, f.failure = "", m("unlock_gate_wrong_passphrase")
 			a.Focus("unlock/passphrase")
 		case err != nil:
 			f.failure = err.Error()

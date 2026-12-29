@@ -229,7 +229,7 @@
 							oninput={(e) => update(field.key, Number(e.currentTarget.value))}
 							disabled={!used}
 						/>
-						<span class="block text-xs opacity-70">{used ? field.hint() : m.ai_tab_frequency_penalty_unsupported()}</span>
+						<span class="block text-xs opacity-70">{used ? field.hint() : m.ai_tab_not_used()}</span>
 					</label>
 				{/each}
 				<label class="form-control">

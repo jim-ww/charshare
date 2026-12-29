@@ -198,9 +198,9 @@ func (p *characterPage) drawTop(c *ui.Column) {
 	flow := c.Flow()
 	switch {
 	case character.Deleted && mine:
-		flow.Badge(m("tui_char_unpublished"), t.NeutralContent, t.Neutral)
+		flow.Badge(m("char_detail_unpublished_badge"), t.NeutralContent, t.Neutral)
 	case character.Deleted:
-		flow.Badge(m("tui_char_deleted"), t.WarningContent, t.Warning)
+		flow.Badge(m("char_detail_deleted_badge"), t.WarningContent, t.Warning)
 	case !mine:
 		flow.Badge(m("char_detail_from_network"), t.NeutralContent, t.Neutral)
 	case a.isLocalOnly(p.id):
@@ -327,13 +327,13 @@ func (p *characterPage) drawActions(c *ui.Column) {
 			a.openSiteImport(func(_ card.Draft, history []data.Message) { a.startChat(character, history) })
 		}},
 	})
-	if flow.Button("character/export", m("tui_export_json"), ui.Plain) {
+	if flow.Button("character/export", m("char_detail_export"), ui.Plain) {
 		a.saveFile(safeName(character.Name, "character")+".json", func() ([]byte, error) { return jsonx.MarshalIndent(character) }, nil)
 	}
-	if flow.Button("character/card", m("tui_export_card"), ui.Plain) {
+	if flow.Button("character/card", m("char_detail_export_card"), ui.Plain) {
 		a.saveFile(safeName(character.Name, "character")+".png", func() ([]byte, error) { return a.characterCard(character) }, nil)
 	}
-	if !character.Deleted && !a.isLocalOnly(p.id) && flow.Button("character/link", m("tui_copy_link"), ui.Plain) {
+	if !character.Deleted && !a.isLocalOnly(p.id) && flow.Button("character/link", m("char_detail_copy_link"), ui.Plain) {
 		a.Copy(share.CharacterLink(webURL, p.id))
 		a.notify(m("tui_link_copied"), noticeSuccess, noticeTime)
 	}
@@ -377,28 +377,28 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	case !own.Published:
 		action("publish", m("char_detail_publish"), m("char_detail_publishing"), ui.Primary, func() {
 			a.withAccount(func() {
-				p.change("publish", "tui_published", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
+				p.change("publish", "char_notice_published", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
 			})
 		})
 	case character.Deleted:
-		action("restore", m("tui_publish_again"), m("char_detail_publishing"), ui.Primary, func() {
-			a.ask(m("tui_publish_again_title"), m("tui_publish_again_message"), m("tui_publish_again"), false, func() {
-				p.change("restore", "tui_published", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.RestoreCharacter(ctx, p.id) })
+		action("restore", m("char_detail_republish"), m("char_detail_publishing"), ui.Primary, func() {
+			a.ask(m("char_detail_republish_confirm_title"), m("char_detail_republish_restore_confirm_message"), m("char_detail_republish"), false, func() {
+				p.change("restore", "char_notice_published", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.RestoreCharacter(ctx, p.id) })
 			})
 		})
 	default:
-		action("unpublish", m("tui_unpublish"), m("tui_unpublishing"), ui.Plain, p.unpublish)
+		action("unpublish", m("char_detail_unpublish"), m("char_detail_unpublishing"), ui.Plain, p.unpublish)
 		keep := own.KeepPublished != nil && *own.KeepPublished
 		if !keep {
-			action("republish", m("tui_send_again"), m("tui_sending"), ui.Plain, func() {
-				a.ask(m("tui_send_again_title"), m("tui_send_again_message"), m("tui_send_again"), false, func() {
-					p.change("republish", "tui_sent_again", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
+			action("republish", m("char_detail_send_again"), m("char_detail_sending"), ui.Plain, func() {
+				a.ask(m("char_detail_send_again_title"), m("char_detail_republish_confirm_message"), m("char_detail_send_again"), false, func() {
+					p.change("republish", "char_notice_sent", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
 				})
 			})
 		}
 		defer func() {
 			c.Gap(1)
-			if c.Checkbox("character/keep", m("tui_keep_published_label"), &keep) {
+			if c.Checkbox("character/keep", m("char_detail_keep_published_label"), &keep) {
 				stored(a, func() (*data.OwnCharacter, error) { return a.Social.KeepPublished(p.id, keep) }, func(own *data.OwnCharacter, err error) {
 					if err != nil {
 						a.notifyError(err)
@@ -411,7 +411,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 				})
 			}
 			inside := &ui.Column{UI: a.UI, X: c.X + 4, Y: c.Y, W: c.W - 4}
-			inside.Faint(m("tui_keep_published_hint"))
+			inside.Faint(m("char_detail_keep_published_hint"))
 			c.Y = inside.Y
 		}()
 	}
@@ -448,8 +448,8 @@ func (p *characterPage) editable() bool {
 
 func (p *characterPage) unpublish() {
 	a := p.app
-	a.ask(m("tui_unpublish_title"), m("tui_unpublish_message"), m("tui_unpublish"), false, func() {
-		p.change("unpublish", "tui_unpublished", func(ctx context.Context) (*data.OwnCharacter, error) {
+	a.ask(m("char_detail_unpublish_title"), m("char_detail_unpublish_message"), m("char_detail_unpublish"), false, func() {
+		p.change("unpublish", "char_notice_unpublished", func(ctx context.Context) (*data.OwnCharacter, error) {
 			return a.Social.DeleteCharacter(ctx, p.id, false)
 		})
 	})
@@ -457,12 +457,12 @@ func (p *characterPage) unpublish() {
 
 func (p *characterPage) delete() {
 	a := p.app
-	message := m("tui_delete_published_message")
+	message := m("char_detail_delete_confirm_message_published")
 	switch {
 	case a.isLocalOnly(p.id):
 		message = m("char_detail_delete_confirm_message_local")
 	case p.character.Deleted:
-		message = m("tui_delete_unpublished_message")
+		message = m("char_detail_delete_confirm_message_unpublished")
 	}
 	question := confirmation{title: m("char_detail_delete_confirm_title"), confirm: m("char_detail_delete"), danger: true}
 	switch chats := len(a.chatsWith(p.id)); {
@@ -493,7 +493,7 @@ func (p *characterPage) delete() {
 					a.deleteChat(chat.ID)
 				}
 			}
-			a.notify(m("tui_deleted", "name", p.character.Name), noticeSuccess, noticeTime)
+			a.notify(m("char_notice_deleted", "name", p.character.Name), noticeSuccess, noticeTime)
 			if a.page == p {
 				a.visit(route{page: "characters"})
 			}

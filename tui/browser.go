@@ -433,7 +433,7 @@ func (b *browser) drawResults(c *ui.Column, results []*data.Character, height in
 	wanted := b.wanted()
 	// Relays are only asked once the user presses Enter.
 	unasked := wanted != "" && wanted != b.foundQuery && !b.searching && (everywhere || alone(wanted)) && a.policy.Allow(network.Read) == nil
-	hint := m("tui_search_hint", "query", ui.Truncate(ui.OneLine(wanted), 60))
+	hint := m("char_list_search_hint", "query", ui.Truncate(ui.OneLine(wanted), 60))
 	if len(results) == 0 {
 		c.Gap(1)
 	}
@@ -612,7 +612,7 @@ func (b *browser) actions(c *data.Character) (save, others []cardAction) {
 	}
 	others = append(others, hide)
 	if !mine {
-		others = append(others, cardAction{id + "/block", m("tui_card_block"), func() { a.toggleBlocked(c.Author) }})
+		others = append(others, cardAction{id + "/block", m("user_profile_block"), func() { a.toggleBlocked(c.Author) }})
 	}
 	return save, others
 }
@@ -753,7 +753,7 @@ func (b *browser) badges(c *data.Character) []string {
 		case a.isLocalOnly(c.ID):
 			out[0] = m("char_card_local_only")
 		case c.Deleted:
-			out[0] = m("tui_char_unpublished")
+			out[0] = m("char_detail_unpublished_badge")
 		}
 	}
 	if c.NSFW {

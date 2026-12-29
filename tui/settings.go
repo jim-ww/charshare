@@ -409,7 +409,7 @@ func (s *settings) drawNetwork(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 
-	c.Label(m("tui_relays_label"))
+	c.Label(m("network_tab_relays_label"))
 	s.area(c, "relays", &s.relays, "", 5)
 	c.Faint(m("tui_relays_hint"))
 	c.Gap(1)
@@ -439,7 +439,7 @@ func (s *settings) drawNetwork(c *ui.Column) {
 		}
 	default:
 		s.area(c, "own-relays", &s.ownRelays, "", 5)
-		c.Faint(m("tui_own_relays_hint"))
+		c.Faint(m("network_tab_own_relays_hint"))
 		c.Error(s.ownRelaysError)
 		c.Gap(1)
 		if s.saveButton(c, "own-relays-save", m("network_tab_save"), enabled(ui.Primary, s.ownRelaysState == ownRelaysReady)) {
@@ -481,11 +481,8 @@ func (s *settings) drawAI(c *ui.Column) {
 	names := make([]string, len(providers))
 	for i, provider := range providers {
 		names[i] = m("ai_tab_provider_" + string(provider))
-		if provider == data.OpenAICompatible {
-			names[i] = m("tui_ai_provider_other")
-		}
 	}
-	c.Faint(m("tui_ai_about"))
+	c.Faint(m("ai_tab_about"))
 	c.Faint(m("tui_saved_automatically"))
 	c.Gap(1)
 	selected := slices.Index(providers, p.Provider)
@@ -516,9 +513,9 @@ func (s *settings) drawAI(c *ui.Column) {
 	case data.HuggingFace:
 		text("apiKey", "ai_tab_huggingface_key_label", "ai_tab_stored_locally", "", p.APIKey, true)
 	case data.Ollama:
-		text("baseUrl", "ai_tab_ollama_url_label", "tui_ai_ollama_hint", "", p.BaseURL, false)
+		text("baseUrl", "ai_tab_ollama_url_label", "ai_tab_ollama_hint", "", p.BaseURL, false)
 	default:
-		text("baseUrl", "ai_tab_openai_compatible_url_label", "tui_ai_other_url_hint", "https://api.example.com/v1", p.BaseURL, false)
+		text("baseUrl", "ai_tab_openai_compatible_url_label", "ai_tab_openai_compatible_url_hint", "https://api.example.com/v1", p.BaseURL, false)
 		text("apiKey", "ai_tab_openai_compatible_key_label", "ai_tab_openai_compatible_key_hint", "", p.APIKey, true)
 	}
 	text("model", "ai_tab_model_label", "", "", p.Model, false)
@@ -536,7 +533,7 @@ func (s *settings) drawAI(c *ui.Column) {
 	if c.Checkbox("settings/ai/thinking", m("ai_tab_disable_thinking_label"), &quick) {
 		a.setProvider("disable_thinking", quick)
 	}
-	c.Faint(m("tui_ai_thinking_hint"))
+	c.Faint(m("ai_tab_disable_thinking_hint"))
 	c.Gap(1)
 	c.Collapse("settings/advanced", m("ai_tab_advanced_heading"), false, func(c *ui.Column) {
 		c.Gap(1)
@@ -559,7 +556,7 @@ func (s *settings) drawAI(c *ui.Column) {
 				left.Y = max(left.Y, right.Y)
 				right.Y = left.Y
 			}
-			hint := "tui_ai_" + field.label + "_hint"
+			hint := "ai_tab_" + field.label + "_hint"
 			if field.name == "request_timeout_seconds" {
 				hint = "ai_tab_request_timeout_hint"
 			}
@@ -582,11 +579,11 @@ var termsOf = map[data.Provider]string{
 // drawTerms says who gets the conversations, which the user has to agree to.
 func (s *settings) drawTerms(c *ui.Column, provider data.Provider) {
 	a, terms := s.app, termsOf[provider]
-	name, agree := m("ai_tab_provider_"+string(provider)), m("tui_ai_understood")
+	name, agree := m("ai_tab_provider_"+string(provider)), m("ai_tab_understood")
 	if terms == "" {
-		c.Label(m("tui_ai_sent_to_server"))
+		c.Label(m("ai_tab_sent_to_server"))
 	} else {
-		c.Label(m("tui_ai_sent_to_company", "provider", name))
+		c.Label(m("ai_tab_sent_to_company", "provider", name))
 		if s.button(c, "terms", terms, ui.Plain) {
 			a.openURL(terms)
 		}
@@ -618,7 +615,7 @@ func (s *settings) drawNumber(c *ui.Column, name, label string, value float64, h
 	if !usable {
 		a.Print(c.X+1, c.Y, number(value), ui.Style{Color: a.Theme.Border()})
 		c.Gap(1)
-		c.Faint(m("tui_ai_not_used"))
+		c.Faint(m("ai_tab_not_used"))
 		return
 	}
 	text, known := s.numbers[name]
@@ -667,11 +664,11 @@ func (s *settings) drawContent(c *ui.Column) {
 	c.Line()
 	c.Gap(1)
 
-	c.Label(m("tui_blocked_authors_label"))
+	c.Label(m("content_tab_blocked_authors_label"))
 	c.Faint(m("tui_blocked_authors_hint"))
 	c.Gap(1)
 	for _, author := range a.preferences.BlockedAuthors {
-		label := m("tui_unblock")
+		label := m("user_profile_unblock")
 		button := ui.Rect{X: c.X + c.W - ui.ButtonWidth(label) - 1, Y: c.Y, W: ui.ButtonWidth(label), H: 1}
 		name := ui.Truncate(ui.OneLine(a.browser.author(author)), max(button.X-c.X-20, 8))
 		x := c.X + a.Print(c.X, c.Y, name, ui.Style{Color: a.Theme.BaseContent, Bold: true})
@@ -685,11 +682,11 @@ func (s *settings) drawContent(c *ui.Column) {
 	}
 	a.browser.loadNames()
 	if len(a.preferences.BlockedAuthors) == 0 {
-		c.Faint(m("tui_no_blocked_authors"))
+		c.Faint(m("content_tab_no_blocked_authors"))
 	}
 	c.Gap(1)
 	r := c.Row(1)
-	block := m("tui_card_block")
+	block := m("user_profile_block")
 	button := ui.Rect{X: r.X + r.W - ui.ButtonWidth(block) - 1, Y: r.Y, W: ui.ButtonWidth(block), H: 1}
 	r.W = button.X - r.X - 1
 	_, entered := a.Edit("settings/block", r, &s.author, ui.Field{Placeholder: m("tui_block_author_placeholder"), Submit: true, Brief: true})

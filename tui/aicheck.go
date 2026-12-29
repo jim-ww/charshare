@@ -62,7 +62,7 @@ func (s *settings) drawCheck(c *ui.Column) {
 	if failure.command != "" && flow.Button("settings/ai/command", m("tui_ai_copy_command"), ui.Plain) {
 		a.copyText(failure.command)
 	}
-	if failure.details != "" && flow.Button("settings/ai/details", m("tui_ai_details"), ui.Plain) {
+	if failure.details != "" && flow.Button("settings/ai/details", m("ai_error_details"), ui.Plain) {
 		check.details = !check.details
 	}
 	flow.End()

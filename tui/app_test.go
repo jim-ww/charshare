@@ -254,7 +254,7 @@ func TestAIProblems(t *testing.T) {
 	f.fill("settings/ai/baseUrl", good)
 	f.send(tcell.KeyEscape, 0)
 	f.send(tcell.KeyEscape, 0)
-	f.unsee(m("tui_ai_details"))
+	f.unsee(m("ai_error_details"))
 	f.until(func() bool { return f.menu == nil && f.Focused(composerID) })
 	f.enter(composerID, "Hello")
 	f.see("Answer")
@@ -356,7 +356,7 @@ func TestCharacterForm(t *testing.T) {
 		}
 		id = f.own[0].ID
 	})
-	f.noticed(m("tui_character_created", "name", "Bob"))
+	f.noticed(m("char_notice_created", "name", "Bob"))
 	f.until(func() bool { return f.Focused("characters/card/" + id) })
 
 	f.visit(route{page: "edit", id: id})
@@ -387,7 +387,7 @@ func TestCharacterForm(t *testing.T) {
 	f.do(func() { f.page.(*formPage).importFile() })
 	f.enter("file/path", path)
 	f.see("Builds things.")
-	f.see(m("tui_import_exists", "name", "Robert"))
+	f.see(m("char_import_exists", "name", "Robert"))
 	f.press("form/submit")
 	f.until(func() bool { return len(f.own) == 2 && f.own[1].Character.Name == "Robert" })
 	f.until(func() bool { return f.Focused("characters/card/" + f.own[1].ID) })
@@ -437,7 +437,7 @@ func TestPublish(t *testing.T) {
 	f.press("settings/create")
 	f.fill("settings/profile/username", "bob")
 	f.press("settings/profile/save")
-	f.see(m("tui_profile_current"))
+	f.see(m("account_tab_synced"))
 
 	f.settings("network")
 	f.press("network/" + string(network.Download))
@@ -496,20 +496,20 @@ func TestDeletePublished(t *testing.T) {
 	f.press("settings/create")
 	f.fill("settings/profile/username", "alice")
 	f.press("settings/profile/save")
-	f.see(m("tui_profile_current"))
+	f.see(m("account_tab_synced"))
 	f.do(func() { f.menu = nil })
 	f.visit(route{page: "character", id: id})
 	f.press("character/publish")
 	f.until(func() bool { return !f.isLocalOnly(id) })
 	f.focus("character/keep")
-	f.see(m("tui_keep_published_label"))
+	f.see(m("char_detail_keep_published_label"))
 	f.press("character/unpublish")
 	f.press("confirm/yes")
 	f.until(func() bool { return f.character(id).Deleted })
 	f.do(func() { f.ScrollToStart("character/scroll") })
-	f.see(m("tui_char_unpublished"))
+	f.see(m("char_detail_unpublished_badge"))
 	f.unsee(m("char_detail_unreachable_badge"))
-	f.noticed(m("tui_unpublished", "name", "Aria"))
+	f.noticed(m("char_notice_unpublished", "name", "Aria"))
 	f.visit(route{page: "edit", id: id})
 	f.fill("form/description", "Changed.")
 	f.press("form/submit") // which asks before it's public again
@@ -520,7 +520,7 @@ func TestDeletePublished(t *testing.T) {
 		}
 	})
 	f.press("form/cancel")
-	f.see(m("tui_unsaved_leave"))
+	f.see(m("char_form_unsaved_changes_leave"))
 	f.press("confirm/yes")
 	f.press("character/restore")
 	f.press("confirm/yes")
@@ -642,7 +642,7 @@ func TestBlock(t *testing.T) {
 	shown("Aria", "Mine")
 	f.do(func() { f.browser.selected = f.browser.results()[0].ID })
 	f.write("x")
-	f.see(m("tui_undo"))
+	f.see(m("author_blocked_undo"))
 	f.until(func() bool { return len(f.browser.results()) == 1 })
 	f.do(func() { f.notices[len(f.notices)-1].do() })
 	shown("Aria", "Mine")
@@ -674,7 +674,7 @@ func TestSearch(t *testing.T) {
 	prepare(t, network.Download, nil)
 	f := start(t, relays)
 	f.see("Zed")
-	hint := func(query string) string { return m("tui_search_hint", "query", query) }
+	hint := func(query string) string { return m("char_list_search_hint", "query", query) }
 	for _, query := range []string{"@bob", "fork:x", "nobody"} {
 		f.fill("nav/search", query)
 		f.see(hint(query))
@@ -715,7 +715,7 @@ func TestTypedAddress(t *testing.T) {
 	f.press("form/section/media")
 	f.press("form/media/add")
 	f.write(server.URL + "/me.png")
-	f.see(m("tui_char_form_preview_waits"))
+	f.see(m("char_form_image_preview_hint"))
 	f.do(func() {
 		if len(f.pictures.byURL) > 0 {
 			t.Errorf("asked for %v", f.pictures.byURL)
@@ -1051,7 +1051,7 @@ func TestEncryption(t *testing.T) {
 	f.see("[ ] " + m("unlock_gate_remember")) // as last chosen
 	f.write("one")
 	f.send(tcell.KeyEnter, 0)
-	f.see(m("tui_unlock_wrong_passphrase"))
+	f.see(m("unlock_gate_wrong_passphrase"))
 	f.write("two") // replaces it
 	f.click(m("unlock_gate_remember"))
 	f.see("[✓] " + m("unlock_gate_remember"))
@@ -1104,7 +1104,7 @@ func TestBlocked(t *testing.T) {
 	f.settings("content")
 	f.see("oldoak  abababab…")
 	f.press("settings/unblock/" + key)
-	f.see(m("tui_no_blocked_authors"))
+	f.see(m("content_tab_no_blocked_authors"))
 	f.press("settings/blocked-tag/male")
 	f.until(func() bool { return len(f.preferences.BlockedTags) == 1 && len(f.preferences.BlockedAuthors) == 0 })
 	f.enter("settings/block", "@"+strings.ToUpper(key))
@@ -1214,10 +1214,10 @@ func TestSettingsScroll(t *testing.T) {
 	prepare(t, network.Offline, nil)
 	f := start(t, nil)
 	f.settings("data")
-	f.see(m("tui_data_local_heading"))
+	f.see(m("data_tab_local_heading"))
 	f.until(func() bool { return f.Focused("settings/tab/data") })
 	f.send(tcell.KeyPgDn, 0)
-	f.unsee(m("tui_data_local_heading"))
+	f.unsee(m("data_tab_local_heading"))
 }
 
 func TestAICheck(t *testing.T) {
@@ -1782,7 +1782,7 @@ func TestNoticesCoverNothing(t *testing.T) {
 		t.Errorf("the page isn't just further down:\n%s", got)
 	}
 	f.settings("data")
-	f.see(m("tui_data_local_heading"))
+	f.see(m("data_tab_local_heading"))
 	f.see("Hello")
 	f.see("╰") // the end of the settings
 	f.see("Esc " + m("user_profile_close"))

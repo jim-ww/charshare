@@ -110,7 +110,7 @@ func (p *aiProblem) draw(a *App, c *ui.Column) {
 	if p.command != "" && flow.Button("chat/problem/command", m("tui_ai_copy_command"), ui.Plain) {
 		a.copyText(p.command)
 	}
-	if p.details != "" && flow.Button("chat/problem/details", m("tui_ai_details"), ui.Plain) {
+	if p.details != "" && flow.Button("chat/problem/details", m("ai_error_details"), ui.Plain) {
 		p.detailed = !p.detailed
 	}
 	flow.End()
