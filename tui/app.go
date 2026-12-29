@@ -17,6 +17,7 @@ import (
 	"charshare/core/api"
 	"charshare/core/data"
 	"charshare/core/network"
+	"charshare/core/share"
 	"charshare/core/social"
 	"charshare/core/store"
 	"charshare/frontend/messages"
@@ -147,8 +148,8 @@ func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 	return a
 }
 
-// Run shows the app until the user quits, starting at a share link if there
-// is one.
+// Run shows the app until the user quits, starting at a link to a chat or
+// character if there is one.
 func (a *App) Run(link string) {
 	a.start(link)
 	a.UI.Run(a.draw)
@@ -156,6 +157,10 @@ func (a *App) Run(link string) {
 }
 
 func (a *App) start(link string) {
+	if id := share.CharacterID(link); id != "" {
+		a.history[a.at] = route{page: "character", id: id}
+		link = ""
+	}
 	if _, encoded, ok := strings.Cut(link, "d="); ok {
 		link = encoded
 	}
@@ -590,8 +595,13 @@ func (a *App) drawNavBar(r ui.Rect) {
 func (a *App) submitSearch() {
 	query := strings.TrimSpace(a.browser.query)
 	if _, shared, ok := strings.Cut(query, "/shared?d="); ok {
-		a.browser.query = ""
+		a.browser.query = a.browser.shown.query
 		a.visit(route{page: "shared", id: shared})
+		return
+	}
+	if id := share.CharacterID(query); id != "" {
+		a.browser.query = a.browser.shown.query
+		a.visit(route{page: "character", id: id})
 		return
 	}
 	r := route{page: "characters", query: query, tags: strings.Join(a.browser.tags, ",")}

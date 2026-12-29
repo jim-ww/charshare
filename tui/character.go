@@ -15,6 +15,7 @@ import (
 	"charshare/core/jsonx"
 	"charshare/core/languages"
 	"charshare/core/network"
+	"charshare/core/share"
 	"charshare/core/social"
 	"charshare/tui/ui"
 )
@@ -316,6 +317,10 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	}
 	if flow.Button("character/card", m("char_detail_export_card"), ui.Plain) {
 		a.saveFile(safeName(character.Name, "character")+".png", func() ([]byte, error) { return a.characterCard(character) }, nil)
+	}
+	if !character.Deleted && !a.isLocalOnly(p.id) && flow.Button("character/link", m("tui_copy_link"), ui.Plain) {
+		a.Copy(share.CharacterLink(webURL, p.id))
+		a.notify(m("tui_link_copied"), noticeSuccess, noticeTime)
 	}
 	action := func(id, label, working string, look ui.Look, do func()) {
 		if p.busy == id {

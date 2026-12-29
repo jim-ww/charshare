@@ -21,6 +21,7 @@ import (
 	"charshare/core/identity"
 	"charshare/core/network"
 	"charshare/core/nostr/nostrtest"
+	"charshare/core/share"
 	"charshare/core/social"
 )
 
@@ -558,6 +559,12 @@ func TestBlock(t *testing.T) {
 	f.see(m("tui_author_is_blocked", "name", "@bob"))
 	f.press("characters/unblock")
 	shown("Aria", "Zed")
+	f.enter("nav/search", share.CharacterLink(webURL, author+":nothing"))
+	f.until(func() bool {
+		return f.route() == route{page: "character", id: author + ":nothing"} && f.browser.query == "@bob"
+	})
+	f.see(m("char_not_found"))
+	f.do(func() { f.step(-1) })
 	f.do(func() {
 		if got := f.route().query; got != "@bob" && got != "@"+author {
 			t.Errorf("searched for %q", got)

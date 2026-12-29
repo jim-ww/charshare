@@ -829,6 +829,8 @@
 	"tui_unblocked_author": "Unblocked {name}.",
 	"tui_author_is_blocked": "You have blocked {name}, so their characters aren't shown.",
 	"tui_profile_characters": "Their characters",
+	"tui_copy_link": "Copy link",
+	"tui_link_copied": "Link copied. Anyone can open it in a browser, or paste it into the search here.",
 	"tui_undo": "Undo",
 	"tui_search_hint": "Press Enter to search the network for \"{query}\".",
 	"tui_key_open": "Open",

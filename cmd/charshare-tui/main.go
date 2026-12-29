@@ -21,7 +21,7 @@ import (
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [share link]\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [link to a chat or character]\n", os.Args[0])
 		flag.PrintDefaults()
 	}
 	noSixel := flag.Bool("no-sixel", false, "draw images with characters only")
