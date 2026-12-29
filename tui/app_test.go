@@ -365,6 +365,17 @@ func TestCharacterForm(t *testing.T) {
 	f.press("form/submit")
 	f.unsee(m("char_edit_heading"))
 	f.see("Robert")
+	f.until(func() bool { return f.route().page == "characters" })
+	f.visit(route{page: "character", id: id})
+	f.press("character/edit")
+	f.fill("form/name", "Bobby")
+	f.press("form/submit")
+	f.until(func() bool { return f.route() == route{page: "character", id: id} })
+	f.see("Bobby")
+	f.visit(route{page: "edit", id: id})
+	f.fill("form/name", "Robert")
+	f.press("form/submit")
+	f.see("Robert")
 
 	// Export and import it again.
 	path := filepath.Join(t.TempDir(), "card.png")

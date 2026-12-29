@@ -349,6 +349,10 @@ func (p *formPage) save(draft social.CharacterDraft, localOnly, republished bool
 		}
 		if len(history) > 0 {
 			a.createChat(own.Character, "", history)
+		} else if a.at > 0 && a.history[a.at-1] == (route{page: "character", id: p.id}) {
+			a.at-- // where the user came from
+			a.history[a.at].id = own.ID
+			a.showRoute()
 		} else {
 			a.browser.reveal(own.ID)
 		}
