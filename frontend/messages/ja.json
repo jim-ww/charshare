@@ -150,8 +150,10 @@
 	"network_tab_hint": "リレーは、公開されたものを保存するサーバーです。Charshareはここからキャラクター、コメント、プロフィールを取得し、あなたのものをここに公開します。変更は次回アプリを読み込んだときに有効になります。1つもない場合はオフラインになります。",
 	"content_tab_blocked_tags_hint": "これらのタグが付いたキャラクターは、自分のものを除いて表示されません。",
 	"content_tab_blocked_authors_label": "ブロックした作者",
-	"content_tab_blocked_authors_hint": "これらの人のキャラクターは表示されません。自分だけの設定で、相手には通知されません。ブロックするには、相手のプロフィールを開くか、キャラクターのカードにあるボタンを使ってください。",
+	"content_tab_blocked_authors_hint": "これらの人のキャラクターは表示されません。自分だけの設定で、相手には通知されません。相手のプロフィールや、キャラクターのカードにあるボタンからもブロックできます。",
 	"content_tab_no_blocked_authors": "誰もブロックしていません。",
+	"content_tab_block_author_placeholder": "@名前または公開鍵",
+	"content_tab_block_author_unknown": "{name} という人は見つかりませんでした。",
 	"unlock_gate_wrong_passphrase": "パスフレーズが違います。もう一度入力してください。",
 	"unlock_gate_forgotten": "忘れたパスフレーズは、誰にも復元やリセットができません。"
 }

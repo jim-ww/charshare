@@ -282,6 +282,9 @@ inEachBrowser((t) => {
 		const secret = key(nextKey++);
 		const { id } = await character(secret, 'Blockable One');
 		await character(secret, 'Blockable Two');
+		const username = `blockable${nextKey}`;
+		await publish(secret, { kind: 0, content: JSON.stringify({ name: username }), created_at: now() - 100 });
+		await publish(secret, { kind: 31334, content: '{"claimed_at":1,"deleted":false}', created_at: now() - 100, tags: [['d', username]] });
 		await seedPage(t.page, { 'charshare:preferences': { nostrRelays: [url] } });
 		await t.page.goto(`${origin}/characters/${id}`);
 		const card = (name) => t.page.getByRole('link', { name: new RegExp(name) });
@@ -300,7 +303,27 @@ inEachBrowser((t) => {
 		await press('See what you have blocked');
 		await press('Unblock');
 		await t.page.getByText("You haven't blocked anyone.").waitFor();
-		await t.page.reload();
+
+		// By name or key, listed by name.
+		const settings = t.page.locator('dialog[open]');
+		const block = async (author) => {
+			await settings.getByPlaceholder('@name or public key').fill(author);
+			await settings.getByRole('button', { name: 'Block', exact: true }).click();
+		};
+		await block('@nobody at all');
+		await settings.getByText('Nobody called nobody at all was found.').waitFor();
+		await block(`@${username}`);
+		await settings.getByText(`@${username}`).waitFor();
+		await t.page.goto(`${origin}/characters?q=@${username}`);
+		await t.page.getByText('You have blocked this author').waitFor();
+		await press('See what you have blocked');
+		await settings.getByText(`@${username}`).waitFor();
+		await press('Unblock');
+		await block(getPublicKey(secret));
+		await settings.getByText(`@${username}`).waitFor();
+		await press('Unblock');
+		await t.page.getByText("You haven't blocked anyone.").waitFor();
+		await t.page.goto(`${origin}/characters?q=@${getPublicKey(secret)}`);
 		await card('Blockable Two').first().waitFor();
 
 		await t.page.goto(`${origin}/characters`);

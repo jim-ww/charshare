@@ -207,6 +207,14 @@ func (c *Core) socialOperations() map[string]operation {
 		"profile.get": withSocial(c, func(ctx context.Context, s *social.Client, pubkey string) (*data.Profile, error) {
 			return s.Profile(ctx, pubkey)
 		}),
+		// The public key for a username or public key, or "".
+		"profile.find": withSocial(c, func(ctx context.Context, s *social.Client, author string) (string, error) {
+			return s.FindAuthor(ctx, author)
+		}),
+		// The usernames for public keys, as far as they are known.
+		"profile.names": withSocial(c, func(ctx context.Context, s *social.Client, pubkeys []string) (map[string]string, error) {
+			return s.Usernames(ctx, pubkeys)
+		}),
 		"relays.list": withSocial(c, func(ctx context.Context, s *social.Client, _ nothing) ([]string, error) {
 			return s.OwnRelays(ctx)
 		}),

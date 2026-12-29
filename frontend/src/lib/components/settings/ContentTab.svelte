@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { getPreferences, unblockAuthor, updatePreferences } from '$lib/state/preferences.svelte';
-	import { getProfile } from '$lib/profiles';
+	import { blockAuthor, getPreferences, unblockAuthor, updatePreferences } from '$lib/state/preferences.svelte';
+	import { findAuthor, getUsernames } from '$lib/profiles';
 	import type { PubKey } from '$lib/types';
 	import { m } from '$lib/paraglide/messages.js';
 	import TagCollapse from '$lib/components/TagCollapse.svelte';
@@ -11,12 +11,36 @@
 	let names = $state<Record<PubKey, string>>({});
 
 	$effect(() => {
-		for (const author of preferences.blockedAuthors) {
-			if (untrack(() => author in names)) continue;
-			names[author] = '';
-			getProfile(author).then((profile) => (names[author] = profile?.username ?? ''), () => {});
-		}
+		const unnamed = preferences.blockedAuthors.filter((author) => untrack(() => !(author in names)));
+		if (unnamed.length === 0) return;
+		for (const author of unnamed) names[author] = '';
+		getUsernames(unnamed).then((found) => Object.assign(names, found), () => {});
 	});
+
+	let typedAuthor = $state('');
+	let blocking = $state(false);
+	let blockError = $state('');
+
+	async function handleBlock(event: SubmitEvent) {
+		event.preventDefault();
+		const typed = typedAuthor.trim().replace(/^@/, '');
+		if (!typed || blocking) return;
+		blocking = true;
+		blockError = '';
+		try {
+			const author = await findAuthor(typed);
+			if (author) {
+				await blockAuthor(author);
+				typedAuthor = '';
+			} else {
+				blockError = m.content_tab_block_author_unknown({ name: typed });
+			}
+		} catch (error) {
+			blockError = m.error_generic({ message: error instanceof Error ? error.message : String(error) });
+		} finally {
+			blocking = false;
+		}
+	}
 
 	function handleToggleTag(tag: string) {
 		const tags = blockedTags.has(tag)
@@ -45,6 +69,19 @@
 			<li class="text-sm opacity-60">{m.content_tab_no_blocked_authors()}</li>
 		{/each}
 	</ul>
+	<form class="flex gap-2" onsubmit={handleBlock}>
+		<input
+			class="input input-bordered input-sm min-w-0 grow"
+			bind:value={typedAuthor}
+			oninput={() => (blockError = '')}
+			aria-label={m.content_tab_block_author_placeholder()}
+			placeholder={m.content_tab_block_author_placeholder()}
+		/>
+		<button class="btn btn-sm" type="submit" disabled={blocking || !typedAuthor.trim()}>{m.user_profile_block()}</button>
+	</form>
+	{#if blockError}
+		<p class="text-error text-sm">{blockError}</p>
+	{/if}
 	<p class="text-sm opacity-70">
 		{m.content_tab_blocked_authors_hint()}
 	</p>

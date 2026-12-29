@@ -13,11 +13,13 @@
 	import { getSavedCharacters } from "$lib/state/savedCharacters.svelte";
 	import { getCurrentUser } from "$lib/state/auth.svelte";
 	import { openSettings } from "$lib/state/settingsModal.svelte";
+	import { findAuthor } from "$lib/profiles";
 	import CharacterCard from "$lib/components/CharacterCard.svelte";
 	import PullToRefresh from "$lib/components/PullToRefresh.svelte";
 	import TagCarousel from "$lib/components/TagCarousel.svelte";
 	import {
 		getPreferences,
+		isAuthorBlocked,
 		isCharacterBlocked,
 		isCharacterHidden,
 		isOfflineMode,
@@ -131,9 +133,20 @@
 		const wanted = /^(@|fork:)/.test(query) ? query : effectiveQuery();
 		return query && wanted !== getSearchedQuery() ? query : "";
 	});
-	const blockedAuthorSearched = $derived(
-		getPreferences().blockedAuthors.some((author) => getSearchedQuery().toLowerCase() === `@${author}`),
-	);
+	// The public key of the author whose characters were searched.
+	let searchedAuthor = $state<string | null>(null);
+	$effect(() => {
+		const query = getSearchedQuery();
+		searchedAuthor = null;
+		if (!query.startsWith("@") || !blocksAnything) return;
+		findAuthor(query).then(
+			(author) => {
+				if (query === getSearchedQuery()) searchedAuthor = author;
+			},
+			() => {},
+		);
+	});
+	const blockedAuthorSearched = $derived(searchedAuthor !== null && isAuthorBlocked(searchedAuthor));
 	const blocksAnything = $derived(
 		getPreferences().blockedAuthors.length > 0 || getPreferences().blockedTags.length > 0,
 	);

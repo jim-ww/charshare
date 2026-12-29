@@ -689,7 +689,7 @@ func (s *settings) drawContent(c *ui.Column) {
 	block := m("user_profile_block")
 	button := ui.Rect{X: r.X + r.W - ui.ButtonWidth(block) - 1, Y: r.Y, W: ui.ButtonWidth(block), H: 1}
 	r.W = button.X - r.X - 1
-	_, entered := a.Edit("settings/block", r, &s.author, ui.Field{Placeholder: m("tui_block_author_placeholder"), Submit: true, Brief: true})
+	_, entered := a.Edit("settings/block", r, &s.author, ui.Field{Placeholder: m("content_tab_block_author_placeholder"), Submit: true, Brief: true})
 	usable := !s.blocking && strings.TrimSpace(s.author) != ""
 	if (a.Button("settings/block/add", button, block, enabled(ui.Plain, usable)) || entered) && usable {
 		s.blockAuthor()
@@ -709,7 +709,7 @@ func (s *settings) blockAuthor() {
 		case err != nil:
 			s.blockError = problem(err)
 		case author == "":
-			s.blockError = m("tui_block_author_unknown", "name", typed)
+			s.blockError = m("content_tab_block_author_unknown", "name", typed)
 		default:
 			s.author = ""
 			if !slices.Contains(a.preferences.BlockedAuthors, author) {
