@@ -104,6 +104,7 @@ func (s *settings) draw() {
 		view := ui.Rect{X: c.X, Y: top, W: c.W, H: height - 2}
 		current, end := "settings/tab/"+s.tab, a.Group("settings/tabs")
 		a.Home(current)
+		a.MainScroll("settings/" + s.tab)
 		a.StartGroup("settings/tabs", current)
 		if width >= 70 {
 			c.Heading(m("settings_heading"))
@@ -516,24 +517,26 @@ func (s *settings) drawAI(c *ui.Column) {
 		text("apiKey", "ai_tab_huggingface_key_label", "ai_tab_stored_locally", "", p.APIKey, true)
 	case data.Ollama:
 		text("baseUrl", "ai_tab_ollama_url_label", "tui_ai_ollama_hint", "", p.BaseURL, false)
-		s.drawNumber(c, "keep_alive_minutes", "ai_tab_ollama_keep_alive_label", p.KeepAliveMinutes, "", true)
-		c.Faint(m("ai_tab_ollama_keep_alive_hint"))
-		c.Gap(1)
 	default:
 		text("baseUrl", "ai_tab_openai_compatible_url_label", "tui_ai_other_url_hint", "https://api.example.com/v1", p.BaseURL, false)
 		text("apiKey", "ai_tab_openai_compatible_key_label", "ai_tab_openai_compatible_key_hint", "", p.APIKey, true)
 	}
 	text("model", "ai_tab_model_label", "", "", p.Model, false)
+	if p.Provider == data.Ollama {
+		s.drawSetup(c)
+	}
+	s.drawCheck(c)
+	c.Gap(1)
+	if p.Provider == data.Ollama {
+		s.drawNumber(c, "keep_alive_minutes", "ai_tab_ollama_keep_alive_label", p.KeepAliveMinutes, "", true)
+		c.Faint(m("ai_tab_ollama_keep_alive_hint"))
+		c.Gap(1)
+	}
 	quick := p.DisableThinking
 	if c.Checkbox("settings/ai/thinking", m("ai_tab_disable_thinking_label"), &quick) {
 		a.setProvider("disable_thinking", quick)
 	}
 	c.Faint(m("tui_ai_thinking_hint"))
-	c.Gap(1)
-	if p.Provider == data.Ollama {
-		s.drawSetup(c)
-	}
-	s.drawCheck(c)
 	c.Gap(1)
 	c.Collapse("settings/advanced", m("ai_tab_advanced_heading"), false, func(c *ui.Column) {
 		c.Gap(1)

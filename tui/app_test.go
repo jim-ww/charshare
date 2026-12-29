@@ -1208,6 +1208,16 @@ func TestAISettings(t *testing.T) {
 	})
 }
 
+func TestSettingsScroll(t *testing.T) {
+	prepare(t, network.Offline, nil)
+	f := start(t, nil)
+	f.settings("data")
+	f.see(m("tui_data_local_heading"))
+	f.until(func() bool { return f.Focused("settings/tab/data") })
+	f.send(tcell.KeyPgDn, 0)
+	f.unsee(m("tui_data_local_heading"))
+}
+
 func TestAICheck(t *testing.T) {
 	server := newFakeAI(t)
 	prepare(t, network.Offline, func(s *api.Services) { server.use(t, s) })
