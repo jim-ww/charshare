@@ -104,6 +104,8 @@ type promptDialog struct {
 	fields  []*promptField
 	confirm string
 	then    func(values []string)
+	check   func(values []string) string // says what is wrong, if set
+	failure string
 }
 
 type promptField struct {
@@ -114,12 +116,14 @@ type promptField struct {
 }
 
 // prompt asks for texts, none of which may be empty.
-func (a *App) prompt(title, confirm string, then func(values []string), fields ...*promptField) {
+func (a *App) prompt(title, confirm string, then func(values []string), fields ...*promptField) *promptDialog {
 	if confirm == "" {
 		confirm = m("prompt_dialog_default_confirm")
 	}
-	a.dialogs = append(a.dialogs, &promptDialog{a, title, fields, confirm, then})
+	d := &promptDialog{app: a, title: title, fields: fields, confirm: confirm, then: then}
+	a.dialogs = append(a.dialogs, d)
 	a.Forget("prompt")
+	return d
 }
 
 func (d *promptDialog) draw() {
@@ -127,9 +131,11 @@ func (d *promptDialog) draw() {
 	complete := !slices.ContainsFunc(d.fields, func(f *promptField) bool { return strings.TrimSpace(f.value) == "" })
 	submit := func() {
 		if !complete {
+			// Enter goes on to what is still missing.
+			empty := slices.IndexFunc(d.fields, func(f *promptField) bool { return strings.TrimSpace(f.value) == "" })
+			a.Focus("prompt/" + string(rune('a'+empty)))
 			return
 		}
-		a.close(d)
 		var values []string
 		for _, f := range d.fields {
 			if !f.password { // spaces around a passphrase are part of it
@@ -137,9 +143,19 @@ func (d *promptDialog) draw() {
 			}
 			values = append(values, f.value)
 		}
+		if d.check != nil {
+			if d.failure = d.check(values); d.failure != "" {
+				return
+			}
+		}
+		a.close(d)
 		d.then(values)
 	}
-	if a.Modal("prompt", 60, 6+2*len(d.fields), func(c *ui.Column) {
+	height := 6 + 2*len(d.fields)
+	if d.failure != "" {
+		height += len(ui.Wrap([]ui.Span{{Text: d.failure}}, min(60, a.Screen().W)-5)) + 1
+	}
+	if a.Modal("prompt", 60, height, func(c *ui.Column) {
 		c.Heading(d.title)
 		c.Gap(1)
 		for i, f := range d.fields {
@@ -158,6 +174,10 @@ func (d *promptDialog) draw() {
 			if _, entered := a.Edit(id, r, &f.value, ui.Field{Placeholder: f.label, Password: f.password && !f.reveal, Submit: true}); entered {
 				submit()
 			}
+			c.Gap(1)
+		}
+		if d.failure != "" {
+			c.Error(d.failure)
 			c.Gap(1)
 		}
 		flow := c.Flow()

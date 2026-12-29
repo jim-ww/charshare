@@ -717,6 +717,8 @@
 	"data_tab_encryption_current_passphrase_title": "Enter your current passphrase",
 	"data_tab_encryption_new_passphrase_title": "Enter a new passphrase",
 	"data_tab_encryption_wrong_passphrase_error": "Incorrect passphrase.",
+	"tui_passphrase_repeat": "Enter the new passphrase again",
+	"tui_passphrase_mismatch": "The new passphrases are not the same. You can look at them with the eye buttons.",
 	"data_tab_encryption_enabled_done": "Local data is now encrypted.",
 	"data_tab_encryption_disabled_done": "Encryption disabled — local data is stored unencrypted again.",
 	"data_tab_encryption_passphrase_changed_done": "Passphrase changed.",

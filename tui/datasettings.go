@@ -302,26 +302,39 @@ func (a *App) remember(passphrase string) {
 	})
 }
 
+// checkRepeated compares the last two values, as a typo in a passphrase that
+// can't be seen would lock the user out.
+func checkRepeated(values []string) string {
+	if n := len(values); values[n-1] != values[n-2] {
+		return m("tui_passphrase_mismatch")
+	}
+	return ""
+}
+
 func (s *settings) enableEncryption() {
 	a := s.app
-	a.prompt(m("data_tab_encryption_set_passphrase_title"), "", func(values []string) {
+	d := a.prompt(m("data_tab_encryption_set_passphrase_title"), "", func(values []string) {
 		s.changeEncryption(func() error { return a.Vault.Enable(values[0]) }, func() {
 			s.data.encrypted = true
 			a.notify(m("data_tab_encryption_enabled_done"), noticeSuccess, noticeTime)
 			a.remember(values[0])
 		})
-	}, &promptField{label: m("data_tab_encryption_new_passphrase_title"), password: true})
+	}, &promptField{label: m("data_tab_encryption_new_passphrase_title"), password: true},
+		&promptField{label: m("tui_passphrase_repeat"), password: true})
+	d.check = checkRepeated
 }
 
 func (s *settings) changePassphrase() {
 	a := s.app
-	a.prompt(m("data_tab_encryption_change_passphrase_title"), "", func(values []string) {
+	d := a.prompt(m("data_tab_encryption_change_passphrase_title"), "", func(values []string) {
 		s.changeEncryption(func() error { return a.Vault.ChangePassphrase(values[0], values[1]) }, func() {
 			a.notify(m("data_tab_encryption_passphrase_changed_done"), noticeSuccess, noticeTime)
 			a.remember(values[1])
 		})
 	}, &promptField{label: m("data_tab_encryption_current_passphrase_title"), password: true},
-		&promptField{label: m("data_tab_encryption_new_passphrase_title"), password: true})
+		&promptField{label: m("data_tab_encryption_new_passphrase_title"), password: true},
+		&promptField{label: m("tui_passphrase_repeat"), password: true})
+	d.check = checkRepeated
 }
 
 func (s *settings) disableEncryption() {

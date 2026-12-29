@@ -809,16 +809,26 @@ func TestEncryption(t *testing.T) {
 	f := start(t, nil)
 	f.settings("data")
 	f.press("settings/encryption/enable")
-	f.enter("prompt/a", "one")
+	f.fill("prompt/a", "one")
+	f.enter("prompt/b", "onw")
+	f.see("are not the same")
+	f.do(func() {
+		if status, err := f.Vault.Status(); err != nil || status.Encrypted {
+			t.Errorf("got %+v, %v", status, err)
+		}
+	})
+	f.enter("prompt/b", "one") // the first one is still there
 	f.noticed(m("data_tab_encryption_enabled_done"))
 	f.press("confirm/no") // doesn't remember it
 	f.press("settings/encryption/change")
 	f.fill("prompt/a", "wrong")
-	f.enter("prompt/b", "two")
+	f.fill("prompt/b", "two")
+	f.enter("prompt/c", "two")
 	f.noticed(m("data_tab_encryption_wrong_passphrase_error"))
 	f.press("settings/encryption/change")
 	f.fill("prompt/a", "one")
-	f.enter("prompt/b", "two")
+	f.fill("prompt/b", "two")
+	f.enter("prompt/c", "two")
 	f.noticed(m("data_tab_encryption_passphrase_changed_done"))
 	f.press("confirm/no")
 	f.quit()
@@ -837,7 +847,8 @@ func TestEncryption(t *testing.T) {
 	f.until(func() bool { return f.keychainOff && f.secret == "" })
 	f.press("settings/encryption/change") // without an offer to remember it
 	f.fill("prompt/a", "two")
-	f.enter("prompt/b", "two")
+	f.fill("prompt/b", "two")
+	f.enter("prompt/c", "two")
 	f.noticed(m("data_tab_encryption_passphrase_changed_done"))
 	f.do(func() {
 		if len(f.dialogs) > 0 {
