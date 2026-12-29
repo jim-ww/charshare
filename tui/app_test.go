@@ -464,6 +464,7 @@ func TestDeletePublished(t *testing.T) {
 	f.press("character/unpublish")
 	f.press("confirm/yes")
 	f.until(func() bool { return f.character(id).Deleted })
+	f.do(func() { f.ScrollToStart("character/scroll") })
 	f.see(m("tui_char_unpublished"))
 	f.unsee(m("char_detail_unreachable_badge"))
 	f.press("character/restore")
@@ -658,6 +659,27 @@ func TestFormInSmallTerminal(t *testing.T) {
 			t.Errorf("skipped to %s", at)
 		}
 	})
+}
+
+func TestChatIsInView(t *testing.T) {
+	var id string
+	prepare(t, network.Offline, func(s *api.Services) {
+		own := addCharacter(t, s, "Aria")
+		id = own.ID
+		if _, err := s.Data.CreateChat(id, "Talk", ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+	f := start(t, nil)
+	for _, size := range []vt.Coord{{X: 80, Y: 24}, {X: 120, Y: 36}} {
+		f.term.SetSize(size)
+		f.until(func() bool { return f.Screen().W == int(size.X) })
+		f.visit(route{page: "characters"})
+		f.visit(route{page: "character", id: id})
+		f.see(m("char_detail_continue_latest_chat"))
+		f.see(m("char_detail_start_new_chat"))
+		f.until(func() bool { return f.Focused("character/continue") })
+	}
 }
 
 func TestComplete(t *testing.T) {

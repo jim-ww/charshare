@@ -137,6 +137,7 @@ func (p *characterPage) draw(r ui.Rect) {
 			}
 			return
 		}
+		p.drawTop(c)
 		left := &ui.Column{UI: a.UI, X: c.X, Y: c.Y, W: w}
 		right := left
 		if w >= 90 {
@@ -170,15 +171,10 @@ func (p *characterPage) shortcuts() []shortcut {
 	return append(out, shortcut{"f", m("tui_key_save"), a.press("character/save"), ""}, a.blockShortcut(p.character.Author))
 }
 
-func (p *characterPage) drawAbout(c *ui.Column) {
+// drawTop has what most people come for, so that it's in view at first.
+func (p *characterPage) drawTop(c *ui.Column) {
 	a, t, character := p.app, p.app.Theme, p.character
 	mine := character.Author == a.pubkey()
-	height := min(int(float64(c.W)/a.CellRatio()*4/3), max(a.Screen().H*6/10, 8))
-	view := viewer{media: character.Media, name: character.Name, index: p.image, change: func(index int) { p.image = index }}
-	view.press = func() { a.enlarge(view) }
-	a.viewer("character/image", c.Row(height), view)
-	c.Gap(1)
-
 	c.Heading(ui.OneLine(character.Name))
 	flow := c.Flow()
 	switch {
@@ -207,6 +203,37 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 	c.Gap(1)
 
 	flow = c.Flow()
+	look := ui.Primary
+	if chats := a.chatsWith(p.id); len(chats) > 0 {
+		if flow.Button("character/continue", m("char_detail_continue_latest_chat"), ui.Primary) {
+			a.visit(route{page: "chats", id: chats[0].ID})
+		}
+		look = ui.Plain
+	}
+	if flow.Button("character/start", m("char_detail_start_new_chat"), look) {
+		a.startChat(character, nil)
+	}
+	name := m("persona_selector_placeholder")
+	if persona := a.selectedPersona(p.id); persona != nil {
+		name = a.personaName(persona)
+	}
+	if flow.Button("character/persona", m("persona_selector_playing_as", "name", name)+" ▾", ui.Plain) {
+		a.choosePersona(p.id)
+	}
+	flow.End()
+	c.Gap(1)
+}
+
+func (p *characterPage) drawAbout(c *ui.Column) {
+	a, t, character := p.app, p.app.Theme, p.character
+	mine := character.Author == a.pubkey()
+	height := min(int(float64(c.W)/a.CellRatio()*4/3), max(a.Screen().H*6/10, 8))
+	view := viewer{media: character.Media, name: character.Name, index: p.image, change: func(index int) { p.image = index }}
+	view.press = func() { a.enlarge(view) }
+	a.viewer("character/image", c.Row(height), view)
+	c.Gap(1)
+
+	flow := c.Flow()
 	by := m("char_detail_by")
 	place := flow.Next(ui.Width(by), 1)
 	a.Print(place.X, place.Y, by, ui.Style{Color: t.Faint()})
@@ -265,7 +292,7 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 	if character.Description != "" {
 		c.Gap(1)
 		c.Label(character.Description)
-		if tokens.Description > 0 {
+		if tokens := a.tokensOf(character); tokens.Description > 0 {
 			c.Faint(m("char_detail_total_tokens_badge", "count", itoa(tokens.Description)))
 		} else {
 			c.Gap(1) // so that nothing moves once they are counted
@@ -277,29 +304,6 @@ func (p *characterPage) drawAbout(c *ui.Column) {
 func (p *characterPage) drawActions(c *ui.Column) {
 	a, character := p.app, p.character
 	mine := character.Author == a.pubkey()
-	name := m("persona_selector_placeholder")
-	if persona := a.selectedPersona(p.id); persona != nil {
-		name = a.personaName(persona)
-	}
-	if a.Button("character/persona", c.Row(1), m("persona_selector_playing_as", "name", name)+" ▾", ui.Plain) {
-		a.choosePersona(p.id)
-	}
-	c.Gap(1)
-	chats := a.chatsWith(p.id)
-	if len(chats) > 0 {
-		if a.Button("character/continue", c.Row(1), m("char_detail_continue_latest_chat"), ui.Primary) {
-			a.visit(route{page: "chats", id: chats[0].ID})
-		}
-		c.Gap(1)
-	}
-	look := ui.Primary
-	if len(chats) > 0 {
-		look = ui.Plain
-	}
-	if a.Button("character/start", c.Row(1), m("char_detail_start_new_chat"), look) {
-		a.startChat(character, nil)
-	}
-	c.Gap(1)
 	c.Line()
 	c.Gap(1)
 
@@ -312,10 +316,10 @@ func (p *characterPage) drawActions(c *ui.Column) {
 			a.openSiteImport(func(_ card.Draft, history []data.Message) { a.startChat(character, history) })
 		}},
 	})
-	if flow.Button("character/export", m("char_detail_export"), ui.Plain) {
+	if flow.Button("character/export", m("tui_export_json"), ui.Plain) {
 		a.saveFile(safeName(character.Name, "character")+".json", func() ([]byte, error) { return jsonx.MarshalIndent(character) }, nil)
 	}
-	if flow.Button("character/card", m("char_detail_export_card"), ui.Plain) {
+	if flow.Button("character/card", m("tui_export_card"), ui.Plain) {
 		a.saveFile(safeName(character.Name, "character")+".png", func() ([]byte, error) { return a.characterCard(character) }, nil)
 	}
 	if !character.Deleted && !a.isLocalOnly(p.id) && flow.Button("character/link", m("tui_copy_link"), ui.Plain) {
@@ -402,6 +406,11 @@ func (p *characterPage) drawActions(c *ui.Column) {
 		action("delete", m("char_detail_delete"), m("tui_deleting"), ui.Danger, p.delete)
 	}
 	flow.End()
+	c.Faint(m("tui_fork_hint"))
+	if !mine && !a.isOwn(p.id) {
+		c.Faint(m("tui_save_hint"))
+	}
+	chats := a.chatsWith(p.id)
 	if len(chats) == 0 {
 		return
 	}
@@ -543,7 +552,7 @@ func (p *characterPage) drawComments(c *ui.Column) {
 		})
 	}
 	if !a.registered() {
-		c.Faint(m("char_detail_account_needed_notice"))
+		c.Faint(m("tui_comment_account_needed"))
 	}
 	c.Gap(1)
 
