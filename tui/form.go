@@ -461,7 +461,7 @@ func (p *formPage) drawTexts(c *ui.Column) {
 	p.section(c, "form/section/media", m("char_form_image_urls_heading")+p.number(len(f.Media)), false,
 		func() string { return first("form/media", len(f.Media)) }, p.drawMedia)
 	c.Gap(1)
-	text("personality", m("char_form_personality_heading"), m("char_form_personality_placeholder"), tokens.Personality, false, &f.Personality)
+	text("personality", m("char_form_personality_heading"), m("tui_char_form_personality_placeholder"), tokens.Personality, false, &f.Personality)
 	text("scenario", m("char_form_scenario_heading"), m("char_form_scenario_placeholder"), tokens.Scenario, false, &f.Scenario)
 	text("first_message", m("char_form_first_message_heading"), m("tui_char_form_first_message_placeholder"), tokens.FirstMessage, false, &f.FirstMessage)
 	list := func(field, heading, add, remove, placeholder string, count, rows int, values *[]string) {
@@ -490,8 +490,8 @@ func (p *formPage) drawTexts(c *ui.Column) {
 			flow.End()
 		})
 	}
-	list("alternate_greetings", m("char_form_alternate_greetings_heading"), m("char_form_add_greeting"), m("char_form_remove_greeting"),
-		m("char_form_greeting_placeholder"), tokens.Greetings, 3, &f.AlternateGreetings)
+	list("alternate_greetings", m("tui_first_messages_other"), m("tui_first_messages_add"), m("tui_first_messages_remove"),
+		m("tui_first_messages_placeholder"), tokens.Greetings, 3, &f.AlternateGreetings)
 	list("example_dialogues", m("char_form_example_dialogues_heading"), m("char_form_add_example"), m("char_form_remove_example_dialogue"),
 		"{{user}}: What are you doing here?\n{{char}}: *glances over* Waiting for you, obviously.", tokens.Dialogues, 4, &f.ExampleDialogues)
 	section("system_prompt", m("char_form_system_prompt_heading"), tokens.SystemPrompt, false, func() string { return "form/system_prompt" }, func(c *ui.Column) {

@@ -548,7 +548,11 @@ func (p *characterPage) drawDefinition(c *ui.Column) {
 	}
 	section("scenario", m("char_detail_scenario_heading"), tokens.Scenario, character.Scenario)
 	section("personality", m("char_detail_personality_heading"), tokens.Personality, character.Personality)
-	section("greetings", m("char_detail_first_messages_heading"), tokens.FirstMessage+tokens.Greetings,
+	greetings := m("char_form_first_message_heading")
+	if len(character.AlternateGreetings) > 0 {
+		greetings = m("tui_first_messages")
+	}
+	section("greetings", greetings, tokens.FirstMessage+tokens.Greetings,
 		append([]string{character.FirstMessage}, character.AlternateGreetings...)...)
 	section("dialogues", m("char_detail_example_dialogues_heading"), tokens.Dialogues, slices.Clone(character.ExampleDialogues)...)
 	section("prompt", m("char_detail_system_prompt_heading"), tokens.SystemPrompt, character.SystemPrompt)
