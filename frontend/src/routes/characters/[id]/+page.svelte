@@ -12,7 +12,7 @@
 	} from "$lib/state/auth.svelte";
 	import { notify, notifyError } from "$lib/state/notifications.svelte";
 	import { openSettings } from "$lib/state/settingsModal.svelte";
-	import { confirmDialog } from "$lib/state/confirmDialog.svelte";
+	import { confirmDialog, confirmDialogWithExtra } from "$lib/state/confirmDialog.svelte";
 	import { languageName } from "$lib/languages";
 	import { characterTokens } from "$lib/ai/tokens.svelte";
 	import {
@@ -40,6 +40,7 @@
 		addMessage,
 		chatLastMessageAt,
 		createChat,
+		deleteChat,
 		describeMessageCount,
 		getChats,
 		importChat,
@@ -163,6 +164,8 @@
 	const isMine = $derived(
 		character !== null && getCurrentUser() === character.author,
 	);
+	// Deleted characters are only shown to look at, as from a chat with one.
+	const editable = $derived(isMine && !(character?.deleted && !isCharacterInMyCharacters(id)));
 	const authorFollowed = $derived(
 		character !== null && isAuthorFollowed(character.author),
 	);
@@ -447,19 +450,25 @@
 	async function handleDelete() {
 		if (!character) return;
 		const { id, name } = character;
-		const confirmed = await confirmDialog({
-			title: m.char_detail_delete_confirm_title(),
-			message: localOnly
-				? m.char_detail_delete_confirm_message_local()
-				: character.deleted
-					? m.char_detail_delete_confirm_message_unpublished()
-					: m.char_detail_delete_confirm_message_published(),
-			confirmLabel: m.char_detail_delete(),
-			danger: true,
-		});
-		if (!confirmed) return;
+		const chats = pastChats;
+		const message = localOnly
+			? m.char_detail_delete_confirm_message_local()
+			: character.deleted
+				? m.char_detail_delete_confirm_message_unpublished()
+				: m.char_detail_delete_confirm_message_published();
+		const request = { title: m.char_detail_delete_confirm_title(), message, confirmLabel: m.char_detail_delete(), danger: true };
+		const answer =
+			chats.length === 0
+				? await confirmDialog(request)
+				: await confirmDialogWithExtra({
+						...request,
+						message: `${message} ${chats.length === 1 ? m.char_detail_delete_chats_stay_one() : m.char_detail_delete_chats_stay({ count: String(chats.length) })}`,
+						extraLabel: chats.length === 1 ? m.char_detail_delete_with_chats_one() : m.char_detail_delete_with_chats(),
+					});
+		if (!answer || answer === "cancel") return;
 		try {
 			await deleteMyCharacter(id, { removeLocal: true });
+			if (answer === "extra") for (const chat of chats) await deleteChat(chat.id);
 		} catch (error) {
 			notifyError(error);
 			return;
@@ -790,7 +799,7 @@
 							{m.char_detail_copy_link()}
 						</button>
 					{/if}
-					{#if isMine}
+					{#if editable}
 						<a
 							class="btn btn-sm btn-ghost"
 							href={resolve('/characters/[id]/edit', { id: character.id })}

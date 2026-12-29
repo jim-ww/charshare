@@ -227,12 +227,23 @@ inEachBrowser((t) => {
 		await published({ kinds: [5], ...everything }, (event) => event.created_at >= unpublished.created_at);
 		await t.page.waitForTimeout(1000);
 		const before = (await find(everything)).map((event) => event.id).sort();
+		await press('Start new chat');
+		await t.page.waitForURL(/\/chats\//);
+		await t.page.goto(link);
 		await press('Delete');
-		await confirm('Delete');
+		await t.page.getByText(/Your chat with it stays/).waitFor();
+		await confirm('Delete with its chat');
 		await t.page.getByText('Deleted Zed Three.').waitFor();
 		await t.page.waitForTimeout(1000);
 		assert.deepEqual((await find(everything)).map((event) => event.id).sort(), before);
 		assert.equal(await t.page.getByRole('link', { name: /Zed Three/ }).count(), 0);
+		await t.page.goto(link);
+		await t.page.getByRole('heading', { name: 'Zed Three' }).waitFor();
+		await t.page.getByRole('button', { name: 'Fork', exact: true }).waitFor();
+		assert.equal(await t.page.getByRole('link', { name: 'Edit', exact: true }).count(), 0);
+		await t.page.goto(`${origin}/chats`);
+		await t.page.getByText(/^Select a conversation/).waitFor();
+		assert.equal(await t.page.getByText('Zed Three').count(), 0);
 		noErrors();
 	});
 

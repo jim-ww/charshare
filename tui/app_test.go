@@ -1844,7 +1844,7 @@ func TestDeleteWithChats(t *testing.T) {
 	f := start(t, nil)
 	f.visit(route{page: "character", id: kept})
 	f.press("character/delete")
-	f.see(m("tui_delete_with_chats"))
+	f.see(m("char_detail_delete_with_chats"))
 	f.see("2 chats with it stay")
 	f.press("confirm/yes")
 	f.until(func() bool { return f.route().page == "characters" && len(f.own) == 1 })

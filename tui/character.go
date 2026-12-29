@@ -467,11 +467,11 @@ func (p *characterPage) delete() {
 	question := confirmation{title: m("char_detail_delete_confirm_title"), confirm: m("char_detail_delete"), danger: true}
 	switch chats := len(a.chatsWith(p.id)); {
 	case chats == 1:
-		message += "\n\n" + m("tui_delete_chats_stay_one")
-		question.extra = m("tui_delete_with_chats_one")
+		message += "\n\n" + m("char_detail_delete_chats_stay_one")
+		question.extra = m("char_detail_delete_with_chats_one")
 	case chats > 1:
-		message += "\n\n" + m("tui_delete_chats_stay", "count", itoa(chats))
-		question.extra = m("tui_delete_with_chats")
+		message += "\n\n" + m("char_detail_delete_chats_stay", "count", itoa(chats))
+		question.extra = m("char_detail_delete_with_chats")
 	}
 	question.message, question.then = message, func(answer answer) {
 		if answer == canceled {

@@ -186,5 +186,9 @@
 	"char_unhidden_notice": "{name} は再び一覧に表示されます。",
 	"char_detail_comments_blocked": "ブロックした人のコメント {count}件",
 	"char_detail_comments_blocked_one": "ブロックした人のコメント 1件",
-	"char_detail_comment_blocked": "ブロックした人のコメント"
+	"char_detail_comment_blocked": "ブロックした人のコメント",
+	"char_detail_delete_chats_stay_one": "このキャラクターとのチャットは残ります。続けるには、チャットに別のキャラクターを選ぶ必要があります。",
+	"char_detail_delete_chats_stay": "このキャラクターとのチャット {count}件は残ります。続けるには、チャットに別のキャラクターを選ぶ必要があります。",
+	"char_detail_delete_with_chats_one": "チャットも削除",
+	"char_detail_delete_with_chats": "すべてのチャットも削除"
 }
