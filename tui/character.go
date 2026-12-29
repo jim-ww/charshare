@@ -99,8 +99,9 @@ func (p *characterPage) loadComments() {
 	})
 }
 
-// change runs an action that gives a new version of the user's character.
-func (p *characterPage) change(name string, do func(context.Context) (*data.OwnCharacter, error)) {
+// change runs an action that gives a new version of the user's character, and
+// then shows the text called done.
+func (p *characterPage) change(name, done string, do func(context.Context) (*data.OwnCharacter, error)) {
 	p.busy = name
 	fetched(p.app, do, func(own *data.OwnCharacter, err error) {
 		if p.busy = ""; err != nil {
@@ -111,6 +112,7 @@ func (p *characterPage) change(name string, do func(context.Context) (*data.OwnC
 		if own.Character != nil {
 			p.character = own.Character
 		}
+		p.app.notify(m(done, "name", p.character.Name), noticeSuccess, noticeTime)
 	})
 }
 
@@ -344,6 +346,8 @@ func (p *characterPage) drawActions(c *ui.Column) {
 				return
 			}
 			a.showOwn(own)
+			a.browser.selected = own.ID
+			a.notify(m("tui_forked", "name", own.Character.Name), noticeSuccess, noticeTime)
 			a.visit(route{page: "edit", id: own.ID})
 		})
 	}
@@ -364,13 +368,13 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	case !own.Published:
 		action("publish", m("char_detail_publish"), m("char_detail_publishing"), ui.Primary, func() {
 			if !a.needAccount() {
-				p.change("publish", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
+				p.change("publish", "tui_published", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
 			}
 		})
 	case character.Deleted:
 		action("restore", m("tui_publish_again"), m("char_detail_publishing"), ui.Primary, func() {
 			a.ask(m("tui_publish_again_title"), m("tui_publish_again_message"), m("tui_publish_again"), false, func() {
-				p.change("restore", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.RestoreCharacter(ctx, p.id) })
+				p.change("restore", "tui_published", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.RestoreCharacter(ctx, p.id) })
 			})
 		})
 	default:
@@ -379,7 +383,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 		if !keep {
 			action("republish", m("tui_send_again"), m("tui_sending"), ui.Plain, func() {
 				a.ask(m("tui_send_again_title"), m("tui_send_again_message"), m("tui_send_again"), false, func() {
-					p.change("republish", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
+					p.change("republish", "tui_sent_again", func(ctx context.Context) (*data.OwnCharacter, error) { return a.Social.PublishCharacter(ctx, p.id) })
 				})
 			})
 		}
@@ -430,7 +434,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 func (p *characterPage) unpublish() {
 	a := p.app
 	a.ask(m("tui_unpublish_title"), m("tui_unpublish_message"), m("tui_unpublish"), false, func() {
-		p.change("unpublish", func(ctx context.Context) (*data.OwnCharacter, error) {
+		p.change("unpublish", "tui_unpublished", func(ctx context.Context) (*data.OwnCharacter, error) {
 			return a.Social.DeleteCharacter(ctx, p.id, false)
 		})
 	})
@@ -457,6 +461,7 @@ func (p *characterPage) delete() {
 			a.own = slices.DeleteFunc(a.own, func(own *data.OwnCharacter) bool { return own.ID == p.id })
 			delete(a.cache, p.id)
 			a.browser.forget(p.id)
+			a.notify(m("tui_deleted", "name", p.character.Name), noticeSuccess, noticeTime)
 			if a.page == p {
 				a.visit(route{page: "characters"})
 			}

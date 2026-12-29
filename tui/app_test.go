@@ -347,6 +347,8 @@ func TestCharacterForm(t *testing.T) {
 		}
 		id = f.own[0].ID
 	})
+	f.noticed(m("tui_character_created", "name", "Bob"))
+	f.until(func() bool { return f.Focused("characters/card/" + id) })
 
 	f.visit(route{page: "edit", id: id})
 	f.see(m("char_edit_heading"))
@@ -365,8 +367,17 @@ func TestCharacterForm(t *testing.T) {
 	f.do(func() { f.page.(*formPage).importFile() })
 	f.enter("file/path", path)
 	f.see("Builds things.")
+	f.see(m("tui_import_exists", "name", "Robert"))
 	f.press("form/submit")
 	f.until(func() bool { return len(f.own) == 2 && f.own[1].Character.Name == "Robert" })
+	f.until(func() bool { return f.Focused("characters/card/" + f.own[1].ID) })
+
+	f.visit(route{page: "character", id: id})
+	f.press("character/fork")
+	f.see(m("tui_edit_fork_heading"))
+	f.see(m("tui_edit_fork_note"))
+	f.press("form/submit")
+	f.until(func() bool { return len(f.own) == 3 && f.Focused("characters/card/"+f.own[2].ID) })
 }
 
 // TestPublish has two people on the same relay.
@@ -467,6 +478,19 @@ func TestDeletePublished(t *testing.T) {
 	f.do(func() { f.ScrollToStart("character/scroll") })
 	f.see(m("tui_char_unpublished"))
 	f.unsee(m("char_detail_unreachable_badge"))
+	f.noticed(m("tui_unpublished", "name", "Aria"))
+	f.visit(route{page: "edit", id: id})
+	f.fill("form/description", "Changed.")
+	f.press("form/submit") // which asks before it's public again
+	f.press("confirm/no")
+	f.do(func() {
+		if !f.character(id).Deleted {
+			t.Error("published without asking")
+		}
+	})
+	f.press("form/cancel")
+	f.see(m("tui_unsaved_leave"))
+	f.press("confirm/yes")
 	f.press("character/restore")
 	f.press("confirm/yes")
 	f.until(func() bool { return !f.character(id).Deleted })

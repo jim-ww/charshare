@@ -28,6 +28,7 @@ type formPage struct {
 	fields    data.CharacterFields
 	saved     string // the fields before any changes
 	localOnly bool
+	imported  bool
 	history   []data.Message // that came with an imported character
 	image     int
 	typing    string // ID of the field with the keyboard, as its address isn't finished
@@ -114,7 +115,7 @@ func (p *formPage) mayLeave(leave func()) bool {
 	if !p.ready || p.snapshot() == p.saved {
 		return true
 	}
-	p.app.ask(m("char_form_unsaved_changes_title"), m("char_form_unsaved_changes_confirm"), m("char_form_unsaved_changes_leave"), true, func() {
+	p.app.ask(m("char_form_unsaved_changes_title"), m("tui_unsaved_message"), m("tui_unsaved_leave"), true, func() {
 		p.saved = p.snapshot()
 		leave()
 	})
@@ -130,7 +131,7 @@ func (p *formPage) importFile() {
 			return
 		}
 		p.set(fields)
-		p.history = nil
+		p.history, p.imported = nil, true
 	})
 }
 
@@ -141,7 +142,15 @@ func (p *formPage) importSite() {
 			history = nil
 		}
 		p.set(fields)
-		p.history = history
+		p.history, p.imported = history, true
+	})
+}
+
+// taken is whether the user has another character with this name already.
+func (p *formPage) taken() bool {
+	name := strings.TrimSpace(p.fields.Name)
+	return slices.ContainsFunc(p.app.own, func(own *data.OwnCharacter) bool {
+		return own.Character != nil && strings.EqualFold(strings.TrimSpace(own.Character.Name), name)
 	})
 }
 
@@ -150,10 +159,21 @@ func (p *formPage) draw(r ui.Rect) {
 	width := min(r.W-2, 150)
 	x := r.X + (r.W-width)/2
 	heading := m("char_new_heading")
-	if p.id != "" {
+	note, color := "", a.Theme.Faint()
+	own := a.ownCharacter(p.id)
+	switch {
+	case own != nil && own.Character != nil && own.Character.ForkedFrom != "":
+		heading = m("tui_edit_fork_heading")
+		if note = m("tui_edit_fork_published"); !own.Published {
+			note = m("tui_edit_fork_note")
+		}
+	case p.id != "":
 		heading = m("char_edit_heading")
+	case p.imported && p.taken():
+		note, color = m("tui_import_exists", "name", ui.OneLine(strings.TrimSpace(p.fields.Name))), a.Theme.Warning
 	}
 	a.Print(x, r.Y, heading, ui.Style{Color: a.Theme.BaseContent, Bold: true})
+	a.Print(x, r.Y+1, ui.Truncate(note, width), ui.Style{Color: color})
 	switch {
 	case p.notFound:
 		a.Print(x, r.Y+2, m("char_not_found"), ui.Style{Color: a.Theme.Error})
@@ -301,6 +321,17 @@ func (p *formPage) submit() {
 	if p.id != "" {
 		localOnly = a.isLocalOnly(p.id)
 	}
+	previous := a.ownCharacter(p.id)
+	republished := previous != nil && previous.Published && previous.Character != nil && previous.Character.Deleted
+	if republished {
+		a.ask(m("tui_publish_again_title"), m("tui_save_publishes"), m("tui_save_publishes_confirm"), false, func() { p.save(draft, localOnly, true) })
+		return
+	}
+	p.save(draft, localOnly, false)
+}
+
+func (p *formPage) save(draft social.CharacterDraft, localOnly, republished bool) {
+	a := p.app
 	p.saving = true
 	history, snapshot := p.history, p.snapshot()
 	fetched(a, func(ctx context.Context) (*data.OwnCharacter, error) {
@@ -319,8 +350,16 @@ func (p *formPage) submit() {
 		if len(history) > 0 {
 			a.createChat(own.Character, "", history)
 		} else {
-			a.visit(route{page: "characters"})
+			a.browser.reveal(own.ID)
 		}
+		done := "tui_character_saved"
+		switch {
+		case p.id == "" && own.Published, p.id != "" && republished:
+			done = "tui_published"
+		case p.id == "":
+			done = "tui_character_created"
+		}
+		a.notify(m(done, "name", own.Character.Name), noticeSuccess, noticeTime)
 	})
 }
 

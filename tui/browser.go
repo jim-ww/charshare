@@ -133,6 +133,21 @@ func (b *browser) forget(id string) {
 	b.network, b.found = slices.DeleteFunc(b.network, is), slices.DeleteFunc(b.found, is)
 }
 
+// reveal goes to the list with a character selected, whatever was filtered.
+func (b *browser) reveal(id string) {
+	b.app.visit(route{page: "characters"})
+	b.selected = id
+	shown := func() bool {
+		return slices.ContainsFunc(b.results(), func(c *data.Character) bool { return c.ID == id })
+	}
+	if !shown() {
+		b.filter, b.subscribed, b.hideForks = "", false, false
+	}
+	if shown() {
+		b.app.Focus("characters/card/" + id)
+	}
+}
+
 func (b *browser) sort(characters []*data.Character) {
 	slices.SortStableFunc(characters, func(x, y *data.Character) int {
 		if b.oldestFirst {
