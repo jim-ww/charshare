@@ -67,6 +67,7 @@
 	"chat_settings_persona_hint": "このチャットだけが変わります。以前のメッセージでのあなたの名前も変わります。",
 	"chat_settings_ai_label": "返信を書くAI",
 	"chat_settings_ai_hint": "すべてのチャットで使われます。",
+	"chat_settings_background_invalid": "画像のウェブアドレスではありません。https:// または http:// で始まるアドレスを入力してください。",
 	"char_form_image_preview_hint": "入力欄を離れるとプレビューが読み込まれます。",
 	"char_form_unsaved_changes_confirm": "ここでの変更は保存されていません。ページを離れると失われます。",
 	"char_form_unsaved_changes_leave": "破棄して離れる",

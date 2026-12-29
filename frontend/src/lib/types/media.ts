@@ -25,6 +25,15 @@ export function firstImageUrl(media: MediaItem[] | undefined): string | undefine
 	return media?.find((m) => m.type === "image")?.url;
 }
 
+export function isWebAddress(text: string): boolean {
+	return /^https?:\/\//i.test(text) && URL.canParse(text);
+}
+
+/** For a background-image style. */
+export function cssUrl(url: string): string {
+	return `url(${JSON.stringify(url)})`;
+}
+
 // Matches mediaProxyPort in mediaproxy.go.
 const MEDIA_PROXY_PORT = 8788;
 

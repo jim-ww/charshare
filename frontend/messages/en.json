@@ -367,6 +367,7 @@
 	"chat_settings_background_delete": "Delete background",
 	"chat_settings_background_placeholder": "https://…",
 	"chat_settings_background_add": "Add",
+	"chat_settings_background_invalid": "That isn't the web address of an image. It starts with https:// or http://.",
 	"tui_chat_persona_label": "You play as",
 	"tui_chat_message_count_one": "1 message",
 	"tui_chat_delete_message": "This deletes \"{name}\" with {count}, last used on {date}. It can't be undone.",

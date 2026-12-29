@@ -87,6 +87,18 @@ inEachBrowser((t) => {
 		await t.page.locator('.chat-end').getByText('Wizard').waitFor();
 	});
 
+	it('only takes web addresses as backgrounds', async () => {
+		await t.page.getByRole('button', { name: 'Chat settings' }).click();
+		const address = t.page.getByPlaceholder('https://…');
+		await address.fill('blue');
+		await button('Add').click();
+		await seen("That isn't the web address of an image.");
+		await address.fill('http://127.0.0.1:1/it\'s.png');
+		await button('Add').click();
+		await t.page.locator('[style*="it\'s.png"]').first().waitFor();
+		assert.equal(await t.page.getByText("That isn't the web address").count(), 0);
+	});
+
 	it('asks before deleting a message', async () => {
 		await t.page.locator('.chat').first().hover();
 		await button('Delete message').click();

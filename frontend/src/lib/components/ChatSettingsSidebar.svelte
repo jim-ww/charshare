@@ -15,6 +15,7 @@
 	import PersonaSelectorButton from './PersonaSelectorButton.svelte';
 	import { TTS_VOICES, type TtsVoiceId } from '$lib/tts/ttsClient';
 	import { providerLabel } from '$lib/ai/errors';
+	import { cssUrl, isWebAddress } from '$lib/types/media';
 	import { fetchSpeakers, type VoicevoxSpeaker } from '$lib/tts/voicevoxClient';
 	import { isWailsDesktop } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
@@ -29,10 +30,14 @@
 	const provider = $derived(getPreferences().provider);
 
 	let newUrl = $state('');
+	let invalidUrl = $state(false);
 
 	function handleAdd() {
-		if (!newUrl.trim()) return;
-		void addChatBackground(chat.id, newUrl);
+		const url = newUrl.trim();
+		if (!url) return;
+		invalidUrl = !isWebAddress(url);
+		if (invalidUrl) return;
+		void addChatBackground(chat.id, url);
 		newUrl = '';
 	}
 
@@ -167,7 +172,7 @@
 						class="h-12 w-full rounded border-2 bg-cover bg-center"
 						class:border-primary={chat.active_background === url}
 						class:border-transparent={chat.active_background !== url}
-						style="background-image: url('{url}')"
+						style:background-image={cssUrl(url)}
 						type="button"
 						title={url}
 						onclick={() => setChatActiveBackground(chat.id, url)}
@@ -191,10 +196,14 @@
 				type="url"
 				placeholder={m.chat_settings_background_placeholder()}
 				bind:value={newUrl}
+				oninput={() => (invalidUrl = false)}
 				onkeydown={(e) => e.key === 'Enter' && handleAdd()}
 			/>
 			<button class="btn btn-sm" type="button" onclick={handleAdd}>{m.chat_settings_background_add()}</button>
 		</div>
+		{#if invalidUrl}
+			<p class="text-error text-sm">{m.chat_settings_background_invalid()}</p>
+		{/if}
 	</div>
 
 	{#if !isWailsDesktop()}

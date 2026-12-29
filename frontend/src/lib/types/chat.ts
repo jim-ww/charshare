@@ -23,9 +23,9 @@ export interface Message {
 export interface Chat {
   id: ChatId;
   character_id: CharacterId;
-  // Which persona the user was "playing as" when this chat was created —
-  // fixed for the chat's lifetime so switching personas later doesn't
-  // rewrite history. Null for chats created before personas existed.
+  // Which persona the user plays as. Only changes in the chat's settings, not
+  // when another one is chosen for new chats. Null for chats created before
+  // personas existed.
   persona_id: PersonaId | null;
   name: string;
   // Every message node that has ever existed in this chat, across every
