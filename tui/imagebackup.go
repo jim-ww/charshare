@@ -12,7 +12,7 @@ import (
 
 	"charshare/core/data"
 	"charshare/core/network"
-	"charshare/core/store"
+	"charshare/native"
 )
 
 // imageBackup keeps copies of character images, for when the original ones
@@ -24,18 +24,13 @@ type imageBackup struct {
 	done, total int
 }
 
-func imageBackupDir() (string, error) {
-	dir, err := store.DefaultDir()
-	return filepath.Join(dir, "images"), err
-}
-
 func imageBackupName(address string) string {
 	sum := sha256.Sum256([]byte(address))
 	return hex.EncodeToString(sum[:])
 }
 
 func readImageBackup(address string) ([]byte, error) {
-	dir, err := imageBackupDir()
+	dir, err := native.ImageBackupDir()
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +38,7 @@ func readImageBackup(address string) ([]byte, error) {
 }
 
 func writeImageBackup(address string, content []byte) error {
-	dir, err := imageBackupDir()
+	dir, err := native.ImageBackupDir()
 	if err != nil {
 		return err
 	}
@@ -62,7 +57,7 @@ func (b *imageBackup) list() {
 		return
 	}
 	fetched(b.app, func(context.Context) (map[string]bool, error) {
-		dir, err := imageBackupDir()
+		dir, err := native.ImageBackupDir()
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +145,7 @@ func (b *imageBackup) run() {
 
 func (b *imageBackup) clear(done func()) {
 	fetched(b.app, func(context.Context) (struct{}, error) {
-		dir, err := imageBackupDir()
+		dir, err := native.ImageBackupDir()
 		if err == nil {
 			err = os.RemoveAll(dir)
 		}

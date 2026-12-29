@@ -9,6 +9,7 @@
 		message: string;
 		confirmLabel?: string;
 		danger?: boolean;
+		confirmDisabled?: boolean;
 		onconfirm: () => void;
 		oncancel: () => void;
 		children?: Snippet;
@@ -24,6 +25,7 @@
 		message,
 		confirmLabel = m.confirm_dialog_default_confirm(),
 		danger = false,
+		confirmDisabled = false,
 		onconfirm,
 		oncancel,
 		children,
@@ -81,6 +83,7 @@
 			<button
 				class="btn btn-sm {danger ? 'btn-error' : 'btn-primary'}"
 				type="button"
+				disabled={confirmDisabled}
 				onclick={onconfirm}
 			>
 				{confirmLabel}

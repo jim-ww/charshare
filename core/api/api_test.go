@@ -201,3 +201,27 @@ func TestImportSome(t *testing.T) {
 		t.Errorf("preferences %s, %v", out, err)
 	}
 }
+
+func TestEraseStopsOthers(t *testing.T) {
+	c := newCore(t)
+	started := make(chan struct{})
+	c.operations["slow"] = func(ctx context.Context, _ []byte, _ func([]byte)) ([]byte, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, c.Vault.Set("charshare:chats", 1)
+	}
+	if _, err := c.call("storage.set", []byte(`{"key":"charshare:personas","value":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.call("storage.encrypt", []byte(`"p"`)); err != nil {
+		t.Fatal(err)
+	}
+	go c.Call("slow", "slow", nil, func([]byte) {})
+	<-started
+	if _, err := c.call("storage.erase", []byte("null")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := c.call("storage.status", []byte("null")); err != nil || string(out) != `{"encrypted":false,"locked":false,"empty":true}` {
+		t.Errorf("got %s, %v", out, err)
+	}
+}

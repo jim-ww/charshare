@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"time"
 
 	"charshare/core/vault"
 )
@@ -28,6 +29,24 @@ func withStore[In, Out any](c *Core, f func(In) (Out, error)) operation {
 	})
 }
 
+// stopOthers cancels all calls, as they could save something later, and waits
+// for all but the one it runs in.
+func (c *Core) stopOthers() error {
+	for range 1000 {
+		c.runningMu.Lock()
+		for _, cancel := range c.running {
+			cancel()
+		}
+		others := len(c.running) - 1
+		c.runningMu.Unlock()
+		if others == 0 {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return errors.New("something else is still being saved")
+}
+
 func (c *Core) storageOperations() map[string]operation {
 	return map[string]operation{
 		"storage.status": withStore(c, func(nothing) (vault.Status, error) {
@@ -51,6 +70,13 @@ func (c *Core) storageOperations() map[string]operation {
 		"storage.decrypt": withStore(c, func(passphrase string) (nothing, error) { return nothing{}, c.Vault.Disable(passphrase) }),
 		"storage.changePassphrase": withStore(c, func(in changePassphraseInput) (nothing, error) {
 			return nothing{}, c.Vault.ChangePassphrase(in.Current, in.Next)
+		}),
+		// Deletes everything, also while locked.
+		"storage.erase": withStore(c, func(nothing) (nothing, error) {
+			if err := c.stopOthers(); err != nil {
+				return nothing{}, err
+			}
+			return nothing{}, c.Vault.Erase()
 		}),
 		"storage.import": withStore(c, func(documents map[string]jsontext.Value) (nothing, error) {
 			return nothing{}, c.Vault.Import(documents)

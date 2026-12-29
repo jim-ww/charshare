@@ -22,6 +22,7 @@
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
 	import * as encryption from '$lib/storage';
 	import { isWailsDesktop, secretServiceDelete, secretServiceEnabled, secretServiceSet, secretServiceUse } from '$lib/wails';
+	import EraseDialog from './EraseDialog.svelte';
 	import PromptDialog from '../PromptDialog.svelte';
 	import PassphraseSetupDialog from '../PassphraseSetupDialog.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -294,6 +295,7 @@
 		});
 	}
 
+	let askingToErase = $state(false);
 	let deletingAllChats = $state(false);
 
 	async function handleDeleteAllChats() {
@@ -587,8 +589,21 @@
 				{m.data_tab_delete_all_chats_button()}
 			</button>
 		</div>
+		<div class="mt-4">
+			<h4 class="font-semibold">{m.data_tab_erase_heading()}</h4>
+			<p class="text-sm opacity-70">{m.data_tab_erase_hint()}</p>
+			<button class="btn btn-sm btn-error mt-2" type="button" onclick={() => (askingToErase = true)}>
+				{m.data_tab_erase_button()}
+			</button>
+		</div>
 	</div>
 </div>
+
+<EraseDialog
+	open={askingToErase}
+	onbackup={() => exportCategories(['account'])}
+	onclose={() => (askingToErase = false)}
+/>
 
 <PassphraseSetupDialog
 	open={passphraseSetup !== null}

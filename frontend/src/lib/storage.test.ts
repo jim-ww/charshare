@@ -18,7 +18,15 @@ beforeEach(async () => {
 	callCore.mockReset();
 	notify.mockReset();
 	desktop.value = false;
+	saved.clear();
 	await clear();
+});
+
+// Like localStorage.
+const saved = new Map<string, string>();
+vi.stubGlobal('localStorage', {
+	getItem: (key: string) => saved.get(key) ?? null,
+	setItem: (key: string, value: string) => saved.set(key, value)
 });
 
 describe('storage', () => {
@@ -86,5 +94,33 @@ describe('openStorage', () => {
 		callCore.mockResolvedValue(status(true));
 		await storage.openStorage();
 		expect(imports()).toEqual([]);
+	});
+
+	it("doesn't bring back data that was erased in the terminal app", async () => {
+		callCore.mockResolvedValue(status(false));
+		await storage.openStorage();
+		callCore.mockResolvedValue(status(true));
+		await storage.openStorage();
+		expect(imports()).toEqual([]);
+	});
+
+	// Last, as nothing works after it until the page is reloaded.
+	it('erases also what is still in the webview, and saves nothing after it', async () => {
+		callCore.mockImplementation(async (operation) => {
+			if (operation === 'storage.erase') throw new Error('disk full');
+		});
+		await expect(storage.erase()).rejects.toThrow('disk full');
+		await storage.set('charshare:a', 1);
+		expect(await entries()).toHaveLength(3);
+
+		callCore.mockReset();
+		callCore.mockResolvedValue(null);
+		void storage.set('charshare:a', 1);
+		await storage.erase();
+		void storage.set('charshare:a', 1);
+		void storage.runAlongside('ai.chat', null);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(callCore.mock.calls.map(([operation]) => operation)).toEqual(['storage.erase']);
+		expect(await entries()).toEqual([['unrelated', 1]]);
 	});
 });

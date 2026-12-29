@@ -28,11 +28,11 @@ func (a *App) askToErase() {
 func (d *eraseDialog) draw() {
 	a := d.app
 	if a.Modal("erase", 72, max(a.ScrollHeight("erase/scroll"), 14)+2, func(c *ui.Column) {
-		c.Text(m("tui_erase_heading"), ui.Style{Color: a.Theme.Error, Bold: true})
+		c.Text(m("data_tab_erase_heading"), ui.Style{Color: a.Theme.Error, Bold: true})
 		c.Gap(1)
-		c.Label(m("tui_erase_body"))
+		c.Label(m("data_tab_erase_body") + " " + m("tui_erase_same_data"))
 		c.Gap(1)
-		c.Label(m("tui_erase_stays"))
+		c.Label(m("data_tab_erase_stays"))
 		if a.registered() {
 			flow := c.Flow()
 			if flow.Button("erase/characters", m("tui_erase_characters"), ui.Plain) {
@@ -49,7 +49,7 @@ func (d *eraseDialog) draw() {
 		}
 		c.Gap(1)
 		if a.registered() {
-			c.Error(m("tui_erase_account", "name", ui.OneLine(a.accountName())))
+			c.Error(m("data_tab_erase_account", "name", ui.OneLine(a.accountName())))
 			flow := c.Flow()
 			if flow.Button("erase/backup", m("account_tab_backup_current"), ui.Primary) {
 				a.exportData(backup.Account)
@@ -57,8 +57,8 @@ func (d *eraseDialog) draw() {
 			flow.End()
 			c.Gap(1)
 		}
-		word := m("tui_erase_word")
-		c.Label(m("tui_erase_type", "word", word))
+		word := m("data_tab_erase_word")
+		c.Label(m("data_tab_erase_type", "word", word))
 		a.Home("erase/word")
 		a.Edit("erase/word", c.Row(1), &d.typed, ui.Field{Brief: true})
 		c.Gap(1)
@@ -66,7 +66,7 @@ func (d *eraseDialog) draw() {
 		if flow.Button("erase/no", m("confirm_dialog_cancel"), ui.Plain) {
 			a.close(d)
 		}
-		if flow.Button("erase/yes", m("tui_erase_button"), enabled(ui.Danger, strings.EqualFold(strings.TrimSpace(d.typed), word))) {
+		if flow.Button("erase/yes", m("data_tab_erase_button"), enabled(ui.Danger, strings.EqualFold(strings.TrimSpace(d.typed), word))) {
 			a.eraseEverything()
 		}
 		flow.End()
@@ -89,7 +89,7 @@ func (a *App) eraseEverything() {
 		if err := a.Vault.Erase(); err != nil {
 			return nil, err
 		}
-		dir, err := imageBackupDir()
+		dir, err := native.ImageBackupDir()
 		if err == nil {
 			err = os.RemoveAll(dir)
 		}
@@ -104,9 +104,9 @@ func (a *App) eraseEverything() {
 		a.reload()
 		switch {
 		case err != nil:
-			a.notify(m("tui_erase_failed", "message", err.Error()), noticeError, 0)
+			a.notify(m("data_tab_erase_failed", "message", err.Error()), noticeError, 0)
 		case left != nil:
-			a.notify(m("tui_erase_incomplete", "message", left.Error()), noticeWarning, 0)
+			a.notify(m("data_tab_erase_incomplete", "message", left.Error()), noticeWarning, 0)
 		default:
 			a.notify(m("tui_erase_done"), noticeSuccess, noticeTime)
 		}

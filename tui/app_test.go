@@ -1144,7 +1144,7 @@ func TestErase(t *testing.T) {
 	})
 	f.settings("data")
 	f.press("settings/erase")
-	f.see(m("tui_erase_heading"))
+	f.see(m("data_tab_erase_heading"))
 	f.write("eras")
 	f.do(func() {
 		if f.Reachable("erase/yes") {

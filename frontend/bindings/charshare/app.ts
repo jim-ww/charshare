@@ -38,6 +38,13 @@ export function CoreEvents(id: string): $CancellablePromise<string[]> {
 }
 
 /**
+ * EraseRest deletes what the desktop app keeps outside of the core's data.
+ */
+export function EraseRest(): $CancellablePromise<string> {
+    return $Call.ByID(2356551487);
+}
+
+/**
  * ProxyImportRequests returns the JSON of the requests that have come since
  * the last time.
  */

@@ -126,6 +126,68 @@ inEachBrowser((t) => {
 		assert.equal(after['charshare:preferences'].theme, 'dark');
 	});
 
+	it('erases everything here, also for other tabs', async () => {
+		const secretKey = '01'.repeat(32);
+		const id = getPublicKey(Buffer.from(secretKey, 'hex'));
+		await seed({
+			'charshare:keyring': { publicKey: id, secretKey }, 'charshare:account-registered': true,
+			'charshare:own-profile': { id, username: 'first', description: '', created_at: 1, updated_at: 1, deleted: false, deleted_at: null },
+			'charshare:chats': { a: chat('a', 'My chat') }, unrelated: 1
+		}, PASSPHRASE);
+		const unlocked = async (page) => {
+			await page.goto(`${origin}/chats`);
+			await page.getByPlaceholder('Passphrase').fill(PASSPHRASE);
+			await page.getByRole('button', { name: 'Unlock' }).click();
+			await page.getByText('My chat').first().waitFor();
+		};
+		const other = await t.context.newPage();
+		await unlocked(other);
+		await unlocked(t.page);
+		const images = (page) => page.evaluate(async () => {
+			const database = await new Promise((resolve) => {
+				const request = indexedDB.open('charshare-media-backup');
+				request.onupgradeneeded = () => request.result.createObjectStore('media');
+				request.onsuccess = () => resolve(request.result);
+			});
+			const store = database.transaction('media', 'readwrite').objectStore('media');
+			const count = await new Promise((resolve) => (store.count().onsuccess = (event) => resolve(event.target.result)));
+			store.put(new Blob(['x']), 'https://example.com/x.png');
+			await new Promise((resolve) => (store.transaction.oncomplete = resolve));
+			database.close();
+			return count;
+		});
+		assert.equal(await images(t.page), 0);
+		await t.page.evaluate(async () => {
+			await (await caches.open('transformers-cache')).put('/voice', new Response('x'));
+			localStorage.setItem('charshare:a', '1');
+			localStorage.setItem('other', '1');
+		});
+
+		await openSettings('Data');
+		await button('Erase everything').click();
+		const dialog = t.page.locator('dialog[open]').last();
+		const confirm = dialog.locator('.modal-action').getByRole('button', { name: 'Erase everything' });
+		assert.equal(await confirm.isEnabled(), false);
+		const saved = t.page.waitForEvent('download');
+		await dialog.getByRole('button', { name: 'Back up current account' }).click();
+		assert.match(await readFile(await (await saved).path(), 'utf8'), /nsec1/);
+		await dialog.getByLabel(/^Type erase/).fill('Erase');
+		await confirm.click();
+		await t.page.waitForURL(`${origin}/`);
+		await other.getByText(/^Select a conversation/).first().waitFor();
+		await t.page.waitForTimeout(500);
+
+		// The apps have started again, and saved a new guest at most.
+		const after = await stored();
+		assert.equal(after['charshare:encryption-meta'], undefined);
+		assert.ok('unrelated' in after);
+		assert.ok(!JSON.stringify(after).includes(secretKey));
+		assert.equal(await images(t.page), 0);
+		assert.deepEqual(await t.page.evaluate(async () => [await caches.has('transformers-cache'), Object.keys(localStorage)]), [false, ['other']]);
+		assert.deepEqual(after['charshare:chats'] ?? {}, {});
+		assert.deepEqual(t.errors, []);
+	});
+
 	it('keeps changes made right before a reload, or asks before leaving', async () => {
 		let asked = false;
 		t.page.on('dialog', async (dialog) => {

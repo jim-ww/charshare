@@ -168,6 +168,14 @@ export async function secretServiceUse(use: boolean): Promise<void> {
 	if (err) throw new Error(err);
 }
 
+/** Deletes what the desktop app keeps outside of the core's data, like the
+ *  stored passphrase. Throws if something is left. */
+export async function eraseRest(): Promise<void> {
+	const App = await loadApp();
+	const err = await App.EraseRest();
+	if (err) throw new Error(err);
+}
+
 /** Opens a URL in the user's default system browser. Plain `<a
  *  target="_blank">` clicks don't reliably escape Wails' webview (notably
  *  webkitgtk on Linux), so external links must go through this instead. */

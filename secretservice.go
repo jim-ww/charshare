@@ -23,3 +23,6 @@ func (a *App) SecretServiceOff() bool { return native.KeychainOff() }
 func (a *App) SecretServiceUse(use bool) string { return message(native.UseKeychain(use)) }
 
 func (a *App) SecretServiceDelete() string { return message(native.ForgetPassphrase()) }
+
+// EraseRest deletes what the desktop app keeps outside of the core's data.
+func (a *App) EraseRest() string { return message(native.EraseRest()) }
