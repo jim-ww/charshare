@@ -210,9 +210,9 @@ func (p *formPage) draw(r ui.Rect) {
 		}
 		left := &ui.Column{UI: a.UI, X: x, Y: c.Y, W: width / 3}
 		right := &ui.Column{UI: a.UI, X: x + left.W + 3, Y: c.Y, W: width - left.W - 3}
-		p.drawTexts(right)
 		p.drawName(left)
 		p.drawDetails(left)
+		p.drawTexts(right)
 		c.Y = max(left.Y, right.Y)
 	})
 	p.opened = p.sections

@@ -424,7 +424,11 @@ func (u *UI) Scroll(id string, r Rect, follow bool, draw func(*Column)) {
 		}
 	}
 	if hasFocus && u.focusMoved && u.focusRect != focusBefore {
+		// All of a text field, unless only the cursor's part fits.
 		u.reveal = &u.focusRect
+		if whole := u.focusRects[slices.Index(u.focusOrder, u.focus)]; whole.H < r.H {
+			u.reveal = &whole
+		}
 	}
 	if u.reveal != nil {
 		if top := u.reveal.Y - r.Y; top < 0 || u.reveal.H >= r.H {
