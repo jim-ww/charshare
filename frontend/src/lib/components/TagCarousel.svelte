@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PREDEFINED_TAGS, type PredefinedTagType } from "$lib/data/tags";
+	import { PREDEFINED_TAGS, splitTags, type PredefinedTagType } from "$lib/data/tags";
 	import { m } from '$lib/paraglide/messages.js';
 	import TagSuggestionsList from "./TagSuggestionsList.svelte";
 
@@ -67,7 +67,7 @@
 	let suggestionsHighlight = $state(-1);
 
 	const suggestions = $derived.by(() => {
-		const query = customInput.trim().toLowerCase();
+		const query = customInput.slice(customInput.lastIndexOf(",") + 1).trim().toLowerCase();
 		// Typing a category name (e.g. "kink") lists every tag in it, instead
 		// of only tags whose name happens to contain that string.
 		const categoryMatch = categories.find((c) => c === query);
@@ -85,15 +85,20 @@
 		suggestionsHighlight = -1;
 	});
 
-	function addCustomTag() {
-		const tag = customInput.trim().toLowerCase().replace(/\s+/g, "-");
-		if (!tag) return;
-		if (!selected.has(tag)) ontoggle(tag);
+	function addTags(text: string) {
+		for (const tag of splitTags(text)) {
+			if (!selected.has(tag)) ontoggle(tag);
+		}
+	}
+
+	function addCustomTags() {
+		addTags(customInput);
 		customInput = "";
 	}
 
+	/** The suggestion replaces what was typed after the last comma. */
 	function pickSuggestion(name: string) {
-		if (!selected.has(name)) ontoggle(name);
+		addTags(`${customInput.slice(0, customInput.lastIndexOf(",") + 1)}${name}`);
 		customInput = "";
 		customInputEl?.focus();
 	}
@@ -187,7 +192,7 @@
 			class="flex items-center gap-1"
 			onsubmit={(e) => {
 				e.preventDefault();
-				addCustomTag();
+				addCustomTags();
 			}}
 		>
 			<div class="dropdown w-32">

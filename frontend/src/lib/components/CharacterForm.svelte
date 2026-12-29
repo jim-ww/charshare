@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
 	import { beforeNavigate, goto } from "$app/navigation";
+	import { gotoAfterDialog } from "$lib/dialogNavigation";
 	import ConfirmDialog from "./ConfirmDialog.svelte";
 	import type { Character, CharacterDraft, MediaItem } from "$lib/types";
 	import { inferMediaType } from "$lib/types/media";
@@ -42,6 +43,16 @@
 		untrack(() => [...((initial ?? draft)?.media ?? [])]),
 	);
 	let viewerIndex = $state(0);
+	// Typing must not request each unfinished address.
+	let previewUrls = $state<string[]>([]);
+	const previewMedia = $derived(
+		mediaRows.map((row) => ({ url: row.url.trim(), type: row.type })).filter((row) => previewUrls.includes(row.url)),
+	);
+
+	function updatePreview() {
+		previewUrls = mediaRows.map((row) => row.url.trim()).filter((url) => URL.canParse(url));
+	}
+	untrack(updatePreview);
 
 	function addImageUrl() {
 		mediaRows.push({ url: "", type: "image" });
@@ -55,15 +66,14 @@
 		mediaRows[index] = { url, type: inferMediaType(url) };
 	}
 
-	// The viewer only shows non-empty, trimmed urls, so a row's position in
-	// `mediaRows` doesn't line up with its position there if blank entries
-	// sit before it — count how many non-empty urls precede it instead.
+	// The viewer skips empty and unfinished rows.
 	function showInViewer(index: number) {
 		const url = mediaRows[index]?.url.trim();
 		if (!url) return;
+		updatePreview();
 		viewerIndex = mediaRows
 			.slice(0, index)
-			.filter((m) => m.url.trim()).length;
+			.filter((row) => previewUrls.includes(row.url.trim())).length;
 	}
 
 	// Pointer-event driven rather than native HTML5 drag-and-drop
@@ -282,7 +292,7 @@
 		pendingNavigationUrl = null;
 		if (!url) return;
 		savedSnapshot = snapshot();
-		goto(url);
+		gotoAfterDialog(url);
 	}
 
 	onMount(() => {
@@ -381,9 +391,7 @@
 			<div class="form-control">
 				<span class="label-text">{m.char_form_image_label()}</span>
 				<CharacterImageViewer
-					media={mediaRows
-						.map((m) => ({ url: m.url.trim(), type: m.type }))
-						.filter((m) => m.url)}
+					media={previewMedia}
 					name={name || "?"}
 					bind:index={viewerIndex}
 				/>
@@ -602,6 +610,9 @@
 									{m.char_form_add_image()}
 								</button>
 							</div>
+							{#if mediaRows.length}
+								<p class="text-xs opacity-60">{m.char_form_image_preview_hint()}</p>
+							{/if}
 							{#each mediaRows as row, i}
 								<div
 									role="listitem"
@@ -648,6 +659,7 @@
 												(e.currentTarget as HTMLInputElement)
 													.value,
 											)}
+										onchange={updatePreview}
 										placeholder={m.char_form_image_url_placeholder()}
 									/>
 									<select

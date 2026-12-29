@@ -5,6 +5,7 @@
 	import type { MessageRole } from '$lib/types/chat';
 	import {
 		createOrEditCharacter,
+		getMyCharacters,
 		isCharacterLocalOnly,
 	} from '$lib/state/characters.svelte';
 	import { addMessage, createChat } from '$lib/state/chats.svelte';
@@ -130,6 +131,9 @@
 			<ChatSiteImportPanel bind:this={chatSiteImportPanel} onimport={handleChatSiteImport} />
 		</div>
 	</div>
+	{#if importedDraft && getMyCharacters().some((character) => character.name === importedDraft?.name)}
+		<p class="alert alert-info mx-auto mb-4 max-w-6xl">{m.char_import_exists({ name: importedDraft.name })}</p>
+	{/if}
 	{#key formKey}
 		<CharacterForm
 			draft={importedDraft}
