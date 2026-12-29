@@ -192,7 +192,8 @@ type personaForm struct {
 func (s *settings) drawPersonas(c *ui.Column) {
 	a, f := s.app, &s.personas
 	c.Heading(m("personas_tab_heading"))
-	c.Faint(m("personas_tab_body"))
+	c.Faint(m("tui_personas_body"))
+	c.Faint(m("tui_personas_use"))
 	c.Gap(1)
 	c.Error(f.failure)
 	done := func(then func()) func(error) {
@@ -204,7 +205,7 @@ func (s *settings) drawPersonas(c *ui.Column) {
 			then()
 		}
 	}
-	for _, p := range a.personas {
+	for i, p := range a.personas {
 		id := "settings/persona/" + p.ID
 		if f.editing == p.ID {
 			a.Edit(id+"/name", c.Row(1), &f.name, ui.Field{Placeholder: m("personas_tab_name_placeholder")})
@@ -232,6 +233,13 @@ func (s *settings) drawPersonas(c *ui.Column) {
 		c.Text(a.personaName(p), ui.Style{Color: a.Theme.BaseContent, Bold: true})
 		if p.Description != "" {
 			c.Faint(p.Description)
+		}
+		if i == 0 {
+			about := m("tui_persona_first")
+			if p.AutoName && (a.account == nil || a.account.Profile == nil || a.account.Profile.Username == "") {
+				about += " " + m("tui_persona_unnamed")
+			}
+			c.Faint(about)
 		}
 		flow := c.Flow()
 		if flow.Button(id+"/edit", m("personas_tab_edit"), ui.Plain) {
@@ -268,7 +276,10 @@ func (s *settings) drawPersonas(c *ui.Column) {
 		}, done(then))
 	}
 	if s.button(c, "persona-create", m("personas_tab_create"), enabled(ui.Primary, name != "")) {
-		create(name, description, func() { f.creatingName, f.creatingDescription = "", "" })
+		create(name, description, func() {
+			f.creatingName, f.creatingDescription = "", ""
+			a.notify(m("tui_persona_created", "name", name), noticeSuccess, noticeTime)
+		})
 	}
 	c.Gap(1)
 	c.Heading(m("personas_tab_import_heading"))
