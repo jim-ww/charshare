@@ -1652,3 +1652,30 @@ func TestChatList(t *testing.T) {
 	f.write("y")
 	f.until(func() bool { return len(f.chats) == 1 && f.Focused(row) && !f.Reachable("chats/each/"+ids[0]) })
 }
+
+// TestNoticesCoverNothing compares the page with and without some.
+func TestNoticesCoverNothing(t *testing.T) {
+	prepare(t, network.Offline, func(s *api.Services) { addCharacter(t, s, "Aria") })
+	f := start(t, nil)
+	f.see("Aria")
+	below := func(skip int) string {
+		lines := strings.Split(strings.TrimRight(f.text(), "\n"), "\n")
+		return strings.Join(lines[skip:len(lines)-1], "\n")
+	}
+	before := below(2)
+	f.do(func() { f.notify("Hello", noticeInfo, 0) })
+	f.see("Hello")
+	if got := below(2); got != before {
+		t.Errorf("a notice changed the page:\n%s", got)
+	}
+	f.do(func() { f.notify("Another one", noticeInfo, 0) })
+	f.see("Another one")
+	if got := below(3); !strings.HasPrefix(before, got[:strings.LastIndexByte(got, '\n')]) {
+		t.Errorf("the page isn't just further down:\n%s", got)
+	}
+	f.settings("data")
+	f.see(m("tui_data_local_heading"))
+	f.see("Hello")
+	f.see("╰") // the end of the settings
+	f.see("Esc " + m("user_profile_close"))
+}

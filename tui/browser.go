@@ -399,7 +399,7 @@ func (b *browser) draw(r ui.Rect) {
 	a.Scroll("characters", view, false, func(c *ui.Column) {
 		defer a.Group("characters/cards")()
 		c.X, c.W = c.X+1, c.W-2
-		b.drawResults(c, results, view.H)
+		b.drawResults(c, results, view.H+max(a.noticeRows-1, 0)) // cards keep their size
 	})
 }
 

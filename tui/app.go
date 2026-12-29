@@ -54,6 +54,7 @@ type App struct {
 	page         page
 	dialogs      []dialog
 	notices      []*notice
+	noticeRows   int       // above the page
 	backupNotice *notice   // asks to back up a new account
 	menu         *settings // nil when closed
 	settingsTab  string    // shown last
@@ -443,6 +444,11 @@ func (a *App) draw() {
 		a.Print(0, 0, m("tui_too_small"), ui.Style{Color: a.Theme.BaseContent})
 		return
 	}
+	notices, rows := a.shownNotices()
+	a.Below, a.noticeRows = 1, rows
+	if a.InModal() {
+		a.Below, a.noticeRows = 1+rows, 0
+	}
 	switch a.phase {
 	case opening:
 		a.Spinner(screen.W/2-1, screen.H/2)
@@ -468,7 +474,8 @@ func (a *App) draw() {
 		a.combos()
 		a.drawNavBar(ui.Rect{W: screen.W, H: 1})
 		a.Column(ui.Rect{Y: 1, W: screen.W}).Line()
-		view := ui.Rect{Y: 2, W: screen.W, H: screen.H - 3}
+		top := 1 + max(a.noticeRows, 1) // a short notice covers just the line
+		view := ui.Rect{Y: top, W: screen.W, H: screen.H - 1 - top}
 		a.Within(view, func() { a.page.draw(view) })
 		if a.menu != nil {
 			a.menu.draw()
@@ -477,7 +484,7 @@ func (a *App) draw() {
 	for _, d := range slices.Clone(a.dialogs) {
 		d.draw()
 	}
-	a.drawNotices()
+	a.drawNotices(notices)
 	a.keys()
 	a.drawStatus(ui.Rect{Y: screen.H - 1, W: screen.W, H: 1})
 }
@@ -699,58 +706,80 @@ func (a *App) notifyError(err error) {
 	}
 }
 
-func (a *App) drawNotices() {
-	screen, y := a.Screen(), 2
-	for i, n := range slices.Clone(a.notices) {
-		if n.stays && len(a.dialogs) > 0 { // it can wait
+// shownNotice is a notice with its text in lines.
+type shownNotice struct {
+	*notice
+	at    int // in all notices
+	lines []ui.Line
+}
+
+// color returns the colors of the text and the background.
+func (n *notice) color(t *ui.Theme) (ui.Color, ui.Color) {
+	switch n.kind {
+	case noticeSuccess:
+		return t.SuccessContent, t.Success
+	case noticeWarning:
+		return t.WarningContent, t.Warning
+	case noticeError:
+		return t.ErrorContent, t.Error
+	}
+	return t.InfoContent, t.Info
+}
+
+// shownNotices returns the notices there is space for, and their rows.
+func (a *App) shownNotices() (out []shownNotice, rows int) {
+	screen := a.Screen()
+	for i, n := range a.notices {
+		left := max(screen.H/3, 1) - rows
+		if n.stays && len(a.dialogs) > 0 || left <= 0 { // it can wait
 			continue
 		}
-		t := a.Theme
-		color, fill := t.InfoContent, t.Info
-		switch n.kind {
-		case noticeSuccess:
-			color, fill = t.SuccessContent, t.Success
-		case noticeWarning:
-			color, fill = t.WarningContent, t.Warning
-		case noticeError:
-			color, fill = t.ErrorContent, t.Error
-		}
-		style := ui.Style{Color: color}
-		w := min(max(24, min(ui.Width(ui.OneLine(n.text)), 56))+6, screen.W)
-		lines := ui.Wrap([]ui.Span{{Text: n.text, Style: style}}, w-6)
-		h := len(lines)
+		width := screen.W - 6
 		if n.label != "" {
-			h++
+			width -= ui.ButtonWidth(n.label) + 1
 		}
-		r := ui.Rect{X: screen.W - w, Y: y, W: w, H: h}
-		if y += h + 1; r.Y+h > screen.H-1 {
-			break
-		}
-		id := fmt.Sprintf("notice/%d", i)
+		color, _ := n.color(a.Theme)
+		lines := ui.Wrap([]ui.Span{{Text: n.text, Style: ui.Style{Color: color}}}, width)
+		lines = lines[:min(len(lines), left)]
+		out, rows = append(out, shownNotice{n, i, lines}), rows+len(lines)
+	}
+	return out, rows
+}
+
+// drawNotices shows them in rows of their own: below the navigation bar, or
+// below a dialog if there is one.
+func (a *App) drawNotices(notices []shownNotice) {
+	screen, y := a.Screen(), 1
+	if a.noticeRows == 0 {
+		y = screen.H - a.Below
+	}
+	for _, n := range notices {
+		r := ui.Rect{Y: y, W: screen.W, H: len(n.lines)}
+		y += r.H
+		id := fmt.Sprintf("notice/%d", n.at)
+		color, fill := n.color(a.Theme)
 		a.Popup(r, false, func() {
 			a.Fill(r, fill)
-			for i, line := range lines {
-				a.PrintLine(r.X+2, r.Y+i, line)
+			for i, line := range n.lines {
+				a.PrintLine(r.X+1, r.Y+i, line)
 			}
 			cross := ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}
+			if w := ui.ButtonWidth(n.label); n.label != "" && a.Button(id+"/do", ui.Rect{X: cross.X - w - 1, Y: r.Y, W: w, H: 1}, n.label, ui.Plain) {
+				if !n.stays {
+					a.dismiss(n.notice)
+				}
+				n.do()
+				return
+			}
 			focused, closed := a.Pressable(id+"/close", cross)
-			look := style
-			look.Bold = true
+			look := ui.Style{Color: color, Bold: true}
 			if focused {
 				a.Fill(cross, color)
 				look.Color = fill
 			}
 			a.Print(cross.X+1, cross.Y, "✕", look)
-			if n.label != "" && a.Button(id+"/do", ui.Rect{X: r.X + 2, Y: r.Y + h - 1, W: ui.ButtonWidth(n.label), H: 1}, n.label, ui.Plain) {
-				if !n.stays {
-					a.dismiss(n)
-				}
-				n.do()
-				return
-			}
-			// What it covers can be reached with a click on it.
 			if closed || a.Clicked(r) {
-				a.dismiss(n)
+				a.dismiss(n.notice)
 			}
 		})
 	}

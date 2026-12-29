@@ -351,7 +351,8 @@ func (d *fileDialog) draw() {
 	if d.saving {
 		label = m("prompt_dialog_default_confirm")
 	}
-	if a.Modal("file", 76, 24, func(c *ui.Column) {
+	const width, height = 76, 24
+	if a.Modal("file", width, height, func(c *ui.Column) {
 		c.Heading(d.title)
 		if d.hint != "" {
 			c.Faint(d.hint)
@@ -362,8 +363,8 @@ func (d *fileDialog) draw() {
 		}
 		c.Gap(1)
 		c.Error(d.failure)
-		height := min(24, a.Screen().H)
-		list := c.Row(max((a.Screen().H-height)/2+height-4-c.Y, 4))
+		box := a.ModalRect(width, height)
+		list := c.Row(max(box.Y+box.H-4-c.Y, 4))
 		a.Scroll("file/list/"+folder, list, false, func(c *ui.Column) {
 			show := func(name, path string) {
 				if a.Button("file/entry/"+name, c.Row(1), name, ui.Ghost) {

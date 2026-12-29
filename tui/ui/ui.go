@@ -59,6 +59,8 @@ type UI struct {
 	Vim bool
 	// MovingBlocks draws images with characters while they move.
 	MovingBlocks bool
+	// Below is how many rows at the end of the screen dialogs don't cover.
+	Below int
 
 	screen tcell.Screen
 	width  int

@@ -41,7 +41,9 @@ func (d *networkDialog) draw() {
 	a.Modal("network", 76, max(a.ScrollHeight("network/scroll"), 20)+2, func(c *ui.Column) {
 		c.Heading(m("tui_network_heading"))
 		c.Faint(m("tui_network_body"))
-		c.Gap(1)
+		if a.Screen().H > 24 { // it just fits
+			c.Gap(1)
+		}
 		a.drawNetworkChoice(c, &d.choice)
 		c.Gap(1)
 		look := ui.Primary

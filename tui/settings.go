@@ -91,8 +91,8 @@ func (s *settings) load() {
 
 func (s *settings) draw() {
 	a := s.app
-	screen := a.Screen()
-	width, height := min(104, screen.W), min(40, screen.H-1) // the footer has the key to close it
+	box := a.ModalRect(104, 40)
+	width, height := box.W, box.H
 	if a.Modal("settings", width, height, func(c *ui.Column) {
 		draw := map[string]func(*ui.Column){
 			"account": s.drawAccount, "personas": s.drawPersonas, "general": s.drawGeneral, "network": s.drawNetwork,

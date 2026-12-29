@@ -477,11 +477,18 @@ func (u *UI) scrollbar(id string, r Rect, s *scroll, bottom int) {
 // InModal reports whether something covers the page and takes all keys.
 func (u *UI) InModal() bool { return len(u.modalsBefore) > 0 }
 
+// ModalRect is where Modal draws a box.
+func (u *UI) ModalRect(width, height int) Rect {
+	room := max(u.height-u.Below, 0)
+	r := Rect{W: min(width, u.width), H: min(height, room)}
+	r.X, r.Y = (u.width-r.W)/2, min((u.height-r.H)/2, room-r.H)
+	return r
+}
+
 // Modal draws a box in the middle of the screen. It returns whether the user
 // wants to close it, with Escape or a click outside.
 func (u *UI) Modal(id string, width, height int, draw func(*Column)) (closed bool) {
-	r := Rect{W: min(width, u.width), H: min(height, u.height)}
-	r.X, r.Y = (u.width-r.W)/2, (u.height-r.H)/2
+	r := u.ModalRect(width, height)
 	layer, wasOpen := u.modalsBefore[id]
 	// Notices don't keep it from closing, but aren't outside either.
 	above := u.menuWasOpen || slices.ContainsFunc(u.before, func(a area) bool { return a.modal && a.layer > layer })
