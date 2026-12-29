@@ -223,10 +223,10 @@
 			value={getSearchQuery()}
 			oninput={(e) => setSearchQuery(e.currentTarget.value)}
 		/>
+		<!-- Not disabled while searching, as Enter would do nothing then. -->
 		<button
 			class="btn btn-primary shrink-0"
 			type="submit"
-			disabled={isSearching()}
 		>
 			{isSearching() ? "…" : m.navbar_search_button()}
 		</button>
