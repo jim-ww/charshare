@@ -1189,7 +1189,7 @@ func TestKeys(t *testing.T) {
 	f.send(tcell.KeyEscape, 0)
 	f.write("?")
 	f.see(m("tui_help_everywhere"))
-	f.click(m("navbar_account_settings"))
+	f.clickNth(m("navbar_account_settings"), 1) // after the one in the navigation bar
 	f.see(m("settings_tab_personas"))
 	f.unsee(m("tui_help_everywhere"))
 	f.send(tcell.KeyEscape, 0)

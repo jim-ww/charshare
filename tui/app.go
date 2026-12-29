@@ -516,7 +516,7 @@ func (a *App) userName() string {
 	case a.account == nil:
 		return ""
 	case !a.account.Registered:
-		return m("navbar_guest_sign_in")
+		return m("tui_guest")
 	}
 	return a.accountName()
 }
@@ -549,8 +549,14 @@ func (a *App) drawNavBar(r ui.Rect) {
 		}
 		return ui.Ghost
 	}
-	add, name := m("navbar_new_character"), "⚙ "+ui.Truncate(ui.OneLine(a.userName()), 24)
+	add, settings := m("navbar_new_character"), "⚙ "+m("navbar_account_settings")
 	left, right := 0, r.W
+	drawSettings := func(label string) {
+		if a.Button("nav/settings", ui.Rect{X: r.W - ui.ButtonWidth(label), Y: r.Y, W: ui.ButtonWidth(label), H: 1}, label, ui.Ghost) {
+			a.openSettings("")
+		}
+		a.Explain("nav/settings", m("tui_settings_tip"))
+	}
 	place := func(label string) ui.Rect {
 		w := ui.ButtonWidth(label)
 		left += w
@@ -561,23 +567,25 @@ func (a *App) drawNavBar(r ui.Rect) {
 			{Label: m("navbar_nav_characters"), Do: func() { a.visit(route{page: "characters"}) }},
 			{Label: m("navbar_nav_chats"), Do: func() { a.visit(route{page: "chats"}) }},
 			{Label: add, Do: func() { a.visit(route{page: "new"}) }},
-			{Label: name, Do: func() { a.openSettings("") }},
+			{Label: settings, Do: func() { a.openSettings("") }},
 			{Label: m("tui_about"), Do: func() { a.visit(route{page: "about"}) }},
 		}
 		a.Menu("nav/menu", place("☰"), "☰", ui.Ghost, items)
+		if r.W >= 60 {
+			defer drawSettings(settings)
+			right -= ui.ButtonWidth(settings)
+		}
 	} else {
 		for _, link := range []struct{ page, label string }{{"characters", "1 " + m("navbar_nav_characters")}, {"chats", "2 " + m("navbar_nav_chats")}} {
 			if a.Button("nav/"+link.page, place(link.label), link.label, section(link.page)) {
 				a.visit(route{page: link.page})
 			}
 		}
-		right -= ui.ButtonWidth(name)
-		defer func(x int) {
-			if a.Button("nav/settings", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(name), H: 1}, name, ui.Ghost) {
-				a.openSettings("")
-			}
-			a.Explain("nav/settings", m("navbar_account_settings"))
-		}(right)
+		if name := ui.OneLine(a.userName()); name != "" {
+			settings += " · " + ui.Truncate(name, 16)
+		}
+		defer drawSettings(settings)
+		right -= ui.ButtonWidth(settings)
 		right -= ui.ButtonWidth(add) + 1
 		defer func(x int) {
 			if a.Button("nav/new", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(add), H: 1}, add, ui.Primary) {

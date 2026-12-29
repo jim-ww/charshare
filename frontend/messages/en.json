@@ -480,6 +480,8 @@
 	"tag_carousel_category_misc": "Other",
 
 	"navbar_guest_sign_in": "Guest — sign in",
+	"tui_guest": "Guest",
+	"tui_settings_tip": "Your account, personas, AI server, network access and data",
 	"navbar_nav_characters": "Characters",
 	"navbar_nav_chats": "Chats",
 	"navbar_search_placeholder": "Search by name, tag, or @username/@pubkey…",
