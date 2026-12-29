@@ -129,7 +129,11 @@ func (f *fixture) do(run func()) {
 	select {
 	case <-done:
 	case <-f.ended:
-		f.t.Fatal("the app ended")
+		select {
+		case <-done: // it was the last thing that ran
+		default:
+			f.t.Fatal("the app ended")
+		}
 	}
 }
 
