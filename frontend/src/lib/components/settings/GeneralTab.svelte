@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getPreferences, updatePreferences } from '$lib/state/preferences.svelte';
 	import { DAISYUI_THEMES, type ThemeMode } from '$lib/types';
+	import { isWebAddress } from '$lib/types/media';
 	import { m } from '$lib/paraglide/messages.js';
 	import { getLocale, setLocale, type Locale } from '$lib/paraglide/runtime';
 	import { AVAILABLE_LOCALES, LOCALE_NAMES } from '$lib/i18n';
@@ -56,8 +57,12 @@
 		setLocale((event.currentTarget as HTMLSelectElement).value as Locale);
 	}
 
+	let invalidBackground = $state(false);
+
 	function handleDefaultBackgroundChange(event: Event) {
-		updatePreferences({ defaultBackground: (event.currentTarget as HTMLInputElement).value });
+		const url = (event.currentTarget as HTMLInputElement).value.trim();
+		invalidBackground = url !== '' && !isWebAddress(url);
+		if (!invalidBackground) updatePreferences({ defaultBackground: url });
 	}
 
 	function handleChatOpacityChange(event: Event) {
@@ -189,6 +194,9 @@
 			value={preferences.defaultBackground}
 			onchange={handleDefaultBackgroundChange}
 		/>
+		{#if invalidBackground}
+			<span class="text-error mt-1 text-sm">{m.chat_settings_background_invalid()}</span>
+		{/if}
 		<span class="mt-1 text-sm opacity-70">
 			{m.general_tab_default_background_hint()}
 		</span>
