@@ -79,6 +79,18 @@ func (p *pictures) get(address string) *picture {
 	return entry
 }
 
+// complete is whether an address can be loaded, as opposed to one that is
+// only typed in part.
+func complete(address string) bool {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	at := strings.LastIndexByte(host, '.')
+	return host == "localhost" || strings.Contains(host, ":") || at > 0 && at < len(host)-1
+}
+
 // shrink drops the images that weren't used for the longest time.
 func (p *pictures) shrink() {
 	for p.size > maxCacheBytes {

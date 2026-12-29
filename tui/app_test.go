@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -569,6 +570,49 @@ func TestSearch(t *testing.T) {
 	f.see("Aria")
 	f.see(m("char_list_sort_newest"))
 	f.unsee("Press Enter")
+}
+
+// TestTypedAddress makes sure that nobody is asked for half an address.
+func TestTypedAddress(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, r.URL.Path)
+		png.Encode(w, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	}))
+	defer server.Close()
+	prepare(t, network.Full, nil)
+	f := start(t, nil)
+	f.write("n")
+	f.press("form/section/media")
+	f.press("form/media/add")
+	f.write(server.URL + "/me.png")
+	f.see(m("tui_char_form_preview_waits"))
+	f.do(func() {
+		if len(f.pictures.byURL) > 0 {
+			t.Errorf("asked for %v", f.pictures.byURL)
+		}
+	})
+	f.focus("form/name")
+	f.until(func() bool { p := f.pictures.byURL[server.URL+"/me.png"]; return p != nil && p.Picture != nil })
+	mu.Lock()
+	defer mu.Unlock()
+	if got := strings.Join(asked, " "); got != "/me.png" {
+		t.Errorf("asked for %s", got)
+	}
+}
+
+func TestComplete(t *testing.T) {
+	for address, want := range map[string]bool{
+		"https://example.com/a.png": true, " http://example.com ": true, "http://127.0.0.1:80/a": true, "http://[::1]/a": true, "http://localhost/a": true,
+		"": false, "https://": false, "https://exam": false, "https://exam.": false, "example.com/a.png": false, "file:///a.b": false,
+	} {
+		if got := complete(address); got != want {
+			t.Errorf("%q: got %v", address, got)
+		}
+	}
 }
 
 func TestOffline(t *testing.T) {

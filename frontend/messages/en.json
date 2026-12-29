@@ -876,6 +876,7 @@
 	"tui_network_settings": "Network settings",
 	"tui_characters_offline": "You're offline, so only your own and saved characters are listed here.",
 	"tui_char_form_first_message_placeholder": "The message {{char}} sends to open the conversation…",
+	"tui_char_form_preview_waits": "The preview loads when you leave the field.",
 	"tui_char_form_slideshow_label": "Slideshow — cycle through media while the card is selected",
 	"tui_delete_unpublished_message": "It isn't published anymore, so this removes your own copy from this computer for good. People who saved a copy can keep it.",
 	"tui_move_up": "Move up",

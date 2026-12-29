@@ -30,6 +30,7 @@ type formPage struct {
 	localOnly bool
 	history   []data.Message // that came with an imported character
 	image     int
+	typing    string // ID of the field with the keyboard, as its address isn't finished
 	picker    tagPicker
 	writing   map[string]*fieldWriter
 	saving    bool
@@ -464,7 +465,7 @@ func (p *formPage) drawMedia(c *ui.Column) {
 		}
 		show := itoa(i + 1)
 		if a.Button(id+"/show", ui.Rect{X: r.X, Y: r.Y, W: 4, H: 1}, show, ui.Ghost) {
-			p.image = len(trimmedMedia((*media)[:i]))
+			p.image = len(slices.DeleteFunc(trimmedMedia((*media)[:i]), func(item data.Media) bool { return !complete(item.URL) }))
 		}
 		a.Explain(id+"/show", m("char_form_preview_image"))
 		if changed, _ := a.Edit(id, ui.Rect{X: r.X + 4, Y: r.Y, W: r.W - w - 15, H: 1}, &item.URL, ui.Field{Placeholder: m("char_form_image_url_placeholder")}); changed {
@@ -498,9 +499,28 @@ func (p *formPage) drawMedia(c *ui.Column) {
 	flow.End()
 }
 
+// preview returns the media that may be loaded: hosts shouldn't be asked for
+// an address that is still being typed.
+func (p *formPage) preview() (media []data.Media, waiting bool) {
+	if a := p.app; len(a.dialogs) == 0 && a.menu == nil { // which only take the keyboard for a while
+		p.typing = a.Current()
+	}
+	for i, item := range p.fields.Media {
+		item.URL = strings.TrimSpace(item.URL)
+		switch {
+		case item.URL == "":
+		case p.typing == "form/media/"+itoa(i) && p.app.pictures.byURL[item.URL] == nil:
+			waiting = true
+		case complete(item.URL):
+			media = append(media, item)
+		}
+	}
+	return media, waiting
+}
+
 func (p *formPage) drawDetails(c *ui.Column) {
 	a, f := p.app, &p.fields
-	media := trimmedMedia(f.Media)
+	media, waiting := p.preview()
 	c.Label(m("char_form_image_label"))
 	view := viewer{media: media, name: f.Name, index: p.image, cover: true, change: func(index int) { p.image = index }}
 	view.press = func() { a.enlarge(view) }
@@ -509,6 +529,9 @@ func (p *formPage) drawDetails(c *ui.Column) {
 		height = 3
 	}
 	a.viewer("form/image", c.Row(height), view)
+	if waiting {
+		c.Faint(m("tui_char_form_preview_waits"))
+	}
 	c.Gap(1)
 	c.Label(m("char_form_name_label"))
 	a.Edit("form/name", c.Row(1), &f.Name, ui.Field{Placeholder: m("char_form_name_placeholder")})
