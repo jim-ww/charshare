@@ -1546,7 +1546,9 @@ func TestChatKeys(t *testing.T) {
 		}
 	})
 	f.send(tcell.KeyBackspace, 0)
-	f.see("Alt+Shift+D " + m("tui_key_delete"))
+	if got := (shortcut{key: "D", combo: "ctrl+shift+d"}).name(true); got != "Alt+Shift+D" {
+		t.Errorf("the key to delete is called %s", got)
+	}
 	f.do(func() { f.Handle(tcell.NewEventKey(tcell.KeyRune, "s", tcell.ModAlt), f.App.draw) })
 	f.see(m("settings_tab_personas"))
 	f.send(tcell.KeyEscape, 0)
@@ -1585,8 +1587,14 @@ func TestChatSettings(t *testing.T) {
 	f := start(t, nil)
 	f.visit(route{page: "chats", id: id})
 	f.see("I'm Aria.")
-	f.tap("chat/options")
-	f.press("chat/persona")
+	f.until(func() bool { return f.Focused(composerID) })
+	f.send(tcell.KeyTab, 0)
+	f.until(func() bool { return f.Focused("chat/options") })
+	f.send(tcell.KeyEnter, 0)
+	f.until(func() bool { return f.Focused("chat/persona") })
+	f.see("✓ " + m("chat_settings_background_none"))
+	f.send(tcell.KeyEnter, 0)
+	f.until(func() bool { return strings.HasPrefix(f.Current(), "persona/pick/") })
 	f.fill("persona/name", "Wren")
 	f.fill("persona/description", "Keeps a lighthouse.")
 	f.press("persona/create")
@@ -1643,6 +1651,13 @@ func TestChatList(t *testing.T) {
 	f.see("2 messages")
 	f.visit(route{page: "chats", id: ids[0]})
 	f.see("1 message ") // of the open one
+	f.do(func() { f.focusChats() })
+	f.write("?") // is about the list, as the keyboard was there
+	f.see(m("chat_sidebar_rename"))
+	f.unsee("^O")
+	f.send(tcell.KeyEscape, 0)
+	f.do(func() { f.App.Focus("nav/chats") })
+	f.unsee("e " + m("tui_key_edit"))
 	f.do(func() { f.focusChats() })
 	f.write("e")
 	f.focus("chats/each/" + ids[1])

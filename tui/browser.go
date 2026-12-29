@@ -303,7 +303,7 @@ func (b *browser) results() []*data.Character {
 func (b *browser) shortcuts() []shortcut {
 	a := b.app
 	var out []shortcut
-	if c := b.current(b.results()); c != nil {
+	if c := b.current(b.results()); c != nil && !a.inNavBar() {
 		id := "characters/card/" + c.ID
 		out = append(out, shortcut{"c", m("tui_key_chat"), func() { b.chat(c) }, ""})
 		if c.Author != a.pubkey() {

@@ -153,13 +153,18 @@ func (a *App) keys() {
 }
 
 // helpDialog lists all keys. What is in it can also be clicked.
-type helpDialog struct{ app *App }
+type helpDialog struct {
+	app              *App
+	page, everywhere []shortcut // where the keyboard was
+}
 
-func (a *App) help() { a.dialogs = append(a.dialogs, &helpDialog{a}) }
+func (a *App) help() {
+	page, everywhere := a.shortcuts()
+	a.dialogs = append(a.dialogs, &helpDialog{a, page, everywhere})
+}
 
 func (d *helpDialog) draw() {
-	a := d.app
-	page, everywhere := a.shortcuts()
+	a, page, everywhere := d.app, d.page, d.everywhere
 	if a.Modal("help", 72, len(page)+len(everywhere)+38, func(c *ui.Column) {
 		const keys = 22
 		list := func(heading string, shortcuts []shortcut) {
@@ -217,6 +222,10 @@ func (d *helpDialog) draw() {
 		a.close(d)
 	}
 }
+
+// inNavBar reports whether the keyboard is there, and not on anything in the
+// page that keys could be about.
+func (a *App) inNavBar() bool { return strings.HasPrefix(a.Current(), "nav/") }
 
 // drawHints shows the keys that fit, which can also be clicked.
 func (a *App) drawHints(r ui.Rect) {

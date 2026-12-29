@@ -263,6 +263,9 @@ func (p *chatPage) otherShortcuts() []shortcut {
 		}
 		return []shortcut{{"", label, a.press("chat/edit/save"), "ctrl+s"}}
 	}
+	if a.inNavBar() {
+		return nil
+	}
 	var out []shortcut
 	if !a.Focused(composerID) {
 		out = append(out, shortcut{"i", m("tui_key_write"), func() { a.Focus(composerID) }, ""})
@@ -271,7 +274,11 @@ func (p *chatPage) otherShortcuts() []shortcut {
 	if failure != nil {
 		out = append(out, shortcut{"S", failure.settings(), func() { failure.open(a) }, ""})
 	}
-	if message := p.message(chat.ActivePath()); message != nil {
+	settings := shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"}
+	message := p.message(chat.ActivePath())
+	if message == nil {
+		out = append(out, settings)
+	} else {
 		if message.Role == data.RoleUser && unanswered(chat) && free {
 			out = append(out, shortcut{"R", m("tui_key_reply"), a.press("chat/reply"), "ctrl+r"})
 		}
@@ -281,8 +288,10 @@ func (p *chatPage) otherShortcuts() []shortcut {
 		id := "chat/message/" + message.ID
 		out = append(out, shortcut{"e", m("tui_key_edit"), a.press(id + "/edit"), "ctrl+e"})
 		if message.Role == data.RoleCharacter && free {
-			out = append(out, shortcut{"R", m("tui_key_regenerate"), a.press(id + "/again"), "ctrl+r"},
+			out = append(out, shortcut{"R", m("tui_key_regenerate"), a.press(id + "/again"), "ctrl+r"}, settings,
 				shortcut{"c", m("tui_key_continue"), a.press(id + "/continue"), "ctrl+t"})
+		} else {
+			out = append(out, settings)
 		}
 		out = append(out,
 			shortcut{"y", m("tui_key_copy"), func() {
@@ -290,6 +299,7 @@ func (p *chatPage) otherShortcuts() []shortcut {
 			}, "ctrl+y"},
 			shortcut{"D", m("tui_key_delete"), a.press(id + "/delete"), "ctrl+shift+d"})
 	}
+	out = append(out, shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""})
 	if free && !unanswered(chat) {
 		out = append(out, shortcut{"a", m("tui_key_another"), a.press("chat/reply"), ""})
 	}
@@ -297,8 +307,6 @@ func (p *chatPage) otherShortcuts() []shortcut {
 		out = append(out, shortcut{"w", m("chat_composer_generate_for_me"), a.press("chat/draft"), "ctrl+l"})
 	}
 	out = append(out, shortcut{"p", m("tui_key_persona"), func() { a.chooseChatPersona(chat.ID) }, ""},
-		shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"},
-		shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""},
 		shortcut{"v", m("chat_sidebar_view_character"), func() { a.visit(route{page: "character", id: chat.CharacterID}) }, ""})
 	if failure == nil {
 		out = append(out, shortcut{"S", m("tui_key_ai_settings"), func() { a.openSettings("ai") }, ""})
