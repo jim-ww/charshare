@@ -39,8 +39,13 @@ func (c *Client) blocked() (func(*data.Character) bool, error) {
 // Blocked is whether the user has blocked a character's author or one of its
 // tags. That never affects their own characters.
 func Blocked(c *data.Character, preferences *data.Preferences, user string) bool {
-	return c.Author != user && (slices.Contains(preferences.BlockedAuthors, c.Author) ||
-		slices.ContainsFunc(c.Tags, func(tag string) bool { return slices.Contains(preferences.BlockedTags, tag) }))
+	return AuthorBlocked(c.Author, preferences, user) || c.Author != user &&
+		slices.ContainsFunc(c.Tags, func(tag string) bool { return slices.Contains(preferences.BlockedTags, tag) })
+}
+
+// AuthorBlocked is whether the user has blocked someone else.
+func AuthorBlocked(author string, preferences *data.Preferences, user string) bool {
+	return author != user && slices.Contains(preferences.BlockedAuthors, author)
 }
 
 // feed is a list of all published characters, loaded page by page. Relays

@@ -33,6 +33,8 @@ type Comment struct {
 	UpdatedAt data.Time  `json:"updated_at"`
 	Deleted   bool       `json:"deleted"` // the author has asked for it
 	DeletedAt *data.Time `json:"deleted_at"`
+	// Blocked is whether the user has blocked the author.
+	Blocked bool `json:"blocked"`
 }
 
 // parseComment returns nil for comments on anything but characters. Uppercase
@@ -94,6 +96,9 @@ func (c *Client) Comments(ctx context.Context, characterID string) ([]*Comment, 
 	if err != nil {
 		return nil, err
 	}
+	if err := c.markBlocked(comments); err != nil {
+		return nil, err
+	}
 	flattenThreads(comments)
 	slices.SortFunc(comments, func(a, b *Comment) int {
 		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.ID, b.ID))
@@ -123,6 +128,21 @@ func flattenThreads(comments []*Comment) {
 			comment.ParentID = data.Ref(root)
 		}
 	}
+}
+
+func (c *Client) markBlocked(comments []*Comment) error {
+	preferences, err := c.Data.Preferences()
+	if err != nil {
+		return err
+	}
+	user, err := c.Data.Identity()
+	if err != nil {
+		return err
+	}
+	for _, comment := range comments {
+		comment.Blocked = AuthorBlocked(comment.Author, preferences, user.Keyring.PublicKey)
+	}
+	return nil
 }
 
 // markDeleted marks comments whose author has asked relays to delete them

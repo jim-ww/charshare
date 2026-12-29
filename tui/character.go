@@ -37,6 +37,7 @@ type characterPage struct {
 	comment         string
 	posting         bool
 	showHidden      bool
+	showBlocked     bool   // comments by people the user has blocked
 	replyRoot       string // the thread with the field for a reply
 	replyTo         string
 	reply           string
@@ -561,8 +562,11 @@ func (p *characterPage) drawComments(c *ui.Column) {
 	}
 	c.Gap(1)
 
+	hides := func(comment *social.Comment) bool {
+		return !p.showBlocked && social.AuthorBlocked(comment.Author, a.preferences, a.pubkey())
+	}
 	shown := func(comment *social.Comment) bool {
-		return p.showHidden || !slices.Contains(a.preferences.HiddenCommentIDs, comment.ID)
+		return !hides(comment) && (p.showHidden || !slices.Contains(a.preferences.HiddenCommentIDs, comment.ID))
 	}
 	switch {
 	case len(p.comments) == 0 && p.loadingComments > 0:
@@ -576,18 +580,49 @@ func (p *characterPage) drawComments(c *ui.Column) {
 		return
 	}
 	c.Checkbox("character/hidden", m("char_detail_show_hidden"), &p.showHidden)
+	blocked := 0
+	for _, comment := range p.comments {
+		if social.AuthorBlocked(comment.Author, a.preferences, a.pubkey()) {
+			blocked++
+		}
+	}
+	if blocked > 0 {
+		flow := c.Flow()
+		label := m("tui_comments_blocked", "count", itoa(blocked))
+		if blocked == 1 {
+			label = m("tui_comments_blocked_one")
+		}
+		place := flow.Next(ui.Width(label), 1)
+		a.Print(place.X, place.Y, label, ui.Style{Color: a.Theme.Faint()})
+		button := m("tui_show_text")
+		if p.showBlocked {
+			button = m("tui_hide_text")
+		}
+		if flow.Button("character/blocked-comments", button, ui.Plain) {
+			p.showBlocked = !p.showBlocked
+		}
+		flow.End()
+	}
 	c.Gap(1)
 	any := false
 	for _, comment := range p.comments {
-		if comment.ParentID != "" || !shown(comment) {
+		if comment.ParentID != "" {
 			continue
 		}
+		if hides(comment) && slices.ContainsFunc(p.comments, func(reply *social.Comment) bool { return reply.ParentID == data.Ref(comment.ID) && shown(reply) }) {
+			c.Text(m("tui_comment_blocked"), ui.Style{Color: a.Theme.Faint(), Italic: true})
+			c.Gap(1)
+		} else if !shown(comment) {
+			any = any || hides(comment) // which is said above
+			continue
+		} else {
+			p.drawComment(c, comment)
+		}
 		any = true
-		p.drawComment(c, comment)
 		inside := &ui.Column{UI: a.UI, X: c.X + 3, Y: c.Y, W: c.W - 3}
 		start := inside.Y
 		for _, reply := range p.comments {
-			if string(reply.ParentID) == comment.ID && shown(reply) {
+			if reply.ParentID == data.Ref(comment.ID) && shown(reply) {
 				p.drawComment(inside, reply)
 			}
 		}

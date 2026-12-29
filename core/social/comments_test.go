@@ -1,11 +1,13 @@
 package social
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"testing"
 
 	"charshare/core/data"
+	"charshare/core/jsonx"
 	"charshare/core/nostr"
 )
 
@@ -225,5 +227,28 @@ func testLikes(t *testing.T, f *fixture, target LikeTarget, wantTags string) {
 	}
 	if _, err := f.ToggleLike(t.Context(), LikeTarget{ID: "junk"}); err == nil {
 		t.Error("no error")
+	}
+}
+
+func TestBlockedComments(t *testing.T) {
+	f, character, comment := commented(t)
+	if comment.Blocked {
+		t.Error("blocked at first")
+	}
+	raw, err := jsonx.Marshal([]string{comment.Author})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var change jsonx.Map[jsontext.Value]
+	change.Set("blockedAuthors", raw)
+	if _, err := f.Data.UpdatePreferences(change); err != nil {
+		t.Fatal(err)
+	}
+	if comments := f.comments(t, character); len(comments) != 1 || !comments[0].Blocked {
+		t.Errorf("got %+v", comments)
+	}
+	f.switchTo(t, 3, true) // who wrote it
+	if comments := f.comments(t, character); len(comments) != 1 || comments[0].Blocked {
+		t.Errorf("the user's own is blocked: %+v", comments)
 	}
 }
