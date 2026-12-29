@@ -386,7 +386,7 @@
 <form class="mx-auto flex max-w-6xl flex-col gap-6" onsubmit={handleSubmit}>
 	<div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
 		<div
-			class="order-2 flex flex-col gap-3 lg:order-1 lg:col-span-1"
+			class="flex flex-col gap-3 lg:col-span-1"
 		>
 			<div class="form-control">
 				<span class="label-text">{m.char_form_image_label()}</span>
@@ -554,7 +554,7 @@
 		</div>
 
 		<div
-			class="order-1 flex flex-col gap-4 lg:order-2 lg:col-span-2"
+			class="flex flex-col gap-4 lg:col-span-2"
 		>
 			<div class="join join-vertical w-full">
 				<div

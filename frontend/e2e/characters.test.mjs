@@ -5,6 +5,20 @@ import { CHARACTER, inEachBrowser, origin, seedPage } from './setup.mjs';
 inEachBrowser((t) => {
 	const button = (name) => t.page.getByRole('button', { name, exact: true });
 
+	it('goes through the form in reading order on phones', async () => {
+		await t.page.setViewportSize({ width: 390, height: 800 });
+		await t.page.goto(`${origin}/characters/new`);
+		await t.page.getByLabel('Name', { exact: true }).focus({ timeout: 20_000 });
+		const top = () => t.page.evaluate(() => document.activeElement.getBoundingClientRect().top + scrollY);
+		let last = await top();
+		while (!(await t.page.evaluate(() => document.activeElement.type === 'submit'))) {
+			await t.page.keyboard.press('Tab');
+			const next = await top();
+			assert.ok(next > last - 40, `${next} after ${last}`); // some are in one row
+			last = next;
+		}
+	});
+
 	it('takes several tags at once, and only loads finished image addresses', async () => {
 		await seedPage(t.page, { 'charshare:my-characters': { 'pk:id': { id: 'pk:id', published: false, character: CHARACTER } } });
 		await t.page.goto(`${origin}/characters/new`);
