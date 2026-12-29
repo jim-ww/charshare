@@ -18,6 +18,7 @@ import (
 
 const (
 	sidebarWidth = 34
+	wideSettings = 130 // from here on they are next to the chat
 	webURL       = "https://jim-ww.github.io/charshare"
 )
 
@@ -380,7 +381,7 @@ func (p *chatPage) drawChat(r ui.Rect, chat *data.Chat) {
 		}
 	}
 	if p.settings {
-		if a.Screen().W >= 130 {
+		if a.Screen().W >= wideSettings {
 			side := ui.Rect{X: r.X + r.W - sidebarWidth, Y: r.Y, W: sidebarWidth, H: r.H}
 			r.W -= sidebarWidth
 			a.Fill(side, a.Theme.Base100)
@@ -389,12 +390,15 @@ func (p *chatPage) drawChat(r ui.Rect, chat *data.Chat) {
 			}
 			side.X, side.W = side.X+2, side.W-2
 			a.Scroll("chat/settings", side, false, func(c *ui.Column) { p.drawSettings(c, chat) })
-		} else if a.Modal("chat/settings", 44, 24, func(c *ui.Column) { p.drawSettings(c, chat) }) {
+		} else if a.Modal("chat/settings", 44, 24, func(c *ui.Column) {
+			a.Home("chat/persona")
+			p.drawSettings(c, chat)
+		}) {
 			p.settings = false
 		}
 	}
 
-	p.drawHeader(r, chat, character)
+	defer p.drawHeader(r, chat, character) // so that Tab goes there after the message box
 	r.Y, r.H = r.Y+1, r.H-1
 	if character == nil {
 		a.Print(r.X+2, r.Y+1, m("char_list_loading"), ui.Style{Color: a.Theme.Faint()})
@@ -411,7 +415,8 @@ func (p *chatPage) drawChat(r ui.Rect, chat *data.Chat) {
 
 func (p *chatPage) drawHeader(r ui.Rect, chat *data.Chat, character *data.Character) {
 	a := p.app
-	defer a.MouseOnly()()
+	defer a.Group("chat/header")()
+	a.StartGroup("chat/header", "chat/options")
 	header := &ui.Column{UI: a.UI, X: r.X, Y: r.Y, W: r.W}
 	left := header.Flow()
 	if (a.Screen().W < 90 || a.view.HideChats) && left.Button("chat/list", "☰ "+m("navbar_nav_chats"), ui.Plain) {
@@ -454,6 +459,12 @@ func (p *chatPage) drawHeader(r ui.Rect, chat *data.Chat, character *data.Charac
 	a.Explain("chat/new", m("chat_new_chat_button"))
 	if a.Button("chat/options", ui.Rect{X: x, Y: r.Y, W: ui.ButtonWidth(settings), H: 1}, settings, ui.Plain) {
 		p.settings = !p.settings
+		switch wide := a.Screen().W >= wideSettings; {
+		case wide && p.settings:
+			a.Focus("chat/persona")
+		case wide:
+			a.Focus(composerID)
+		}
 	}
 	a.Explain("chat/options", m("chat_settings_heading"))
 }
@@ -511,11 +522,11 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 	use := func(url string) {
 		a.updateChat(chat.ID, map[string]any{"active_background": data.Ref(url)})
 	}
-	look := ui.Plain
+	none, look := m("chat_settings_background_none"), ui.Plain
 	if chat.ActiveBackground == "" {
-		look = ui.Primary
+		none, look = "✓ "+none, ui.Selected
 	}
-	if a.Button("chat/background/none", c.Row(1), m("chat_settings_background_none"), look) {
+	if a.Button("chat/background/none", c.Row(1), none, look) {
 		use("")
 	}
 	for _, url := range chat.Backgrounds {

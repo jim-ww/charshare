@@ -43,6 +43,7 @@ func (a *App) chooseChatPersona(chatID string) {
 func (d *personaDialog) draw() {
 	a := d.app
 	if a.Modal("persona/dialog", 60, 28, func(c *ui.Column) {
+		a.Home("persona/search")
 		c.Heading(m("persona_selector_choose_heading"))
 		if c.Flow().Button("persona/manage", m("persona_selector_manage"), ui.Plain) {
 			a.close(d)
@@ -57,10 +58,14 @@ func (d *personaDialog) draw() {
 			if !strings.Contains(strings.ToLower(name), strings.ToLower(strings.TrimSpace(d.search))) {
 				continue
 			}
+			if !found {
+				a.Home("persona/pick/" + p.ID)
+			}
 			found = true
 			look := ui.Plain
 			if p == selected {
-				look = ui.Primary
+				name, look = "✓ "+name, ui.Selected
+				a.Home("persona/pick/" + p.ID)
 			}
 			if a.Button("persona/pick/"+p.ID, c.Row(1), name, look) {
 				d.pick(p.ID)
