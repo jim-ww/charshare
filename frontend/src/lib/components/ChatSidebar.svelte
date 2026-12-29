@@ -12,7 +12,7 @@
 		renameChat,
 		exportChat,
 		chatLastMessageAt,
-		getActivePath,
+		describeMessageCount,
 		addMessage,
 		createChat,
 		importChat
@@ -74,6 +74,10 @@
 	const activeCharacter = $derived(
 		activeChat ? resolveCharacter(activeChat.character_id) : undefined
 	);
+
+	function formatDate(time: number): string {
+		return new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+	}
 
 	let deleteTarget = $state<Chat | null>(null);
 	let renameTarget = $state<Chat | null>(null);
@@ -234,7 +238,7 @@
 						<div class="truncate text-sm opacity-60">{latest.name}</div>
 					{/if}
 					<div class="truncate text-xs opacity-50">
-						{m.chat_message_count({ count: String(getActivePath(latest).length) })}
+						{describeMessageCount(latest)}
 					</div>
 				</a>
 				{#if characterChats.length > 1}
@@ -261,8 +265,8 @@
 									href={resolve('/chats/[id]', { id: chat.id })}
 								>
 									{chat.name}
-									<span class="text-xs opacity-50">
-										{m.chat_message_count({ count: String(getActivePath(chat).length) })}
+									<span class="block truncate text-xs opacity-50">
+										{describeMessageCount(chat)} · {formatDate(chatLastMessageAt(chat))}
 									</span>
 								</a>
 								<div class="shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100">
@@ -293,7 +297,16 @@
 	danger
 	onconfirm={confirmDelete}
 	oncancel={() => (deleteTarget = null)}
-/>
+>
+	{#if deleteTarget}
+		<p class="text-sm opacity-80">
+			{m.chat_sidebar_delete_message_details({
+				messages: describeMessageCount(deleteTarget),
+				date: formatDate(chatLastMessageAt(deleteTarget))
+			})}
+		</p>
+	{/if}
+</ConfirmDialog>
 
 <PromptDialog
 	open={renameTarget !== null}

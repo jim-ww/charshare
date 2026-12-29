@@ -40,7 +40,7 @@
 		addMessage,
 		chatLastMessageAt,
 		createChat,
-		getActivePath,
+		describeMessageCount,
 		getChats,
 		importChat,
 		initChats,
@@ -866,7 +866,7 @@
 										{chat.name}
 									</a>
 									<span class="text-xs opacity-60">
-										{m.chat_message_count({ count: String(getActivePath(chat).length) })}
+										{describeMessageCount(chat)}
 									</span>
 									<span class="text-xs opacity-60">
 										{formatCommentTime(chatLastMessageAt(chat))}

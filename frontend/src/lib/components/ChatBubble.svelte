@@ -12,6 +12,7 @@
 		setChatEditingDraft,
 	} from '$lib/state/chats.svelte';
 	import { continueMessage, editUserMessage, regenerateMessage } from '$lib/ai/chat';
+	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
 	import { getEditingMessageId, requestStartEdit, stopEditing } from '$lib/state/chatEditing.svelte';
 	import { getCurrentUser, getMyProfile, isAccountRegistered } from '$lib/state/auth.svelte';
 	import { getPersona, personaDisplayName } from '$lib/state/personas.svelte';
@@ -164,6 +165,16 @@
 		if (!editing) return;
 		setChatEditingDraft(chatId, draft);
 	});
+
+	async function handleDelete() {
+		const confirmed = await confirmDialog({
+			title: m.chat_bubble_delete_message_title(),
+			message: m.chat_bubble_delete_message_confirm(),
+			confirmLabel: m.chat_bubble_delete_message(),
+			danger: true,
+		});
+		if (confirmed) await deleteMessage(chatId, message.id);
+	}
 
 	async function startEdit() {
 		const switched = await requestStartEdit({
@@ -423,7 +434,7 @@
 					type="button"
 					aria-label={m.chat_bubble_delete_message()}
 					title={m.chat_bubble_delete_message()}
-					onclick={() => deleteMessage(chatId, message.id)}
+					onclick={handleDelete}
 				>
 					<svg
 						viewBox="0 0 24 24"
@@ -485,10 +496,10 @@
 			<div class="mt-1 flex items-center gap-1" bind:clientWidth={controlsWidth}>
 				{#if message.role === 'user'}
 					<button class="btn btn-sm btn-primary md:btn-xs" type="button" onclick={saveAndResend}>
-						{m.chat_bubble_send()}
+						{m.chat_bubble_resend()}
 					</button>
 					<button class="btn btn-sm btn-ghost md:btn-xs" type="button" onclick={saveEditOnly}>
-						{m.chat_bubble_save_only()}
+						{m.chat_bubble_save_text()}
 					</button>
 				{:else}
 					<button class="btn btn-sm md:btn-xs" type="button" onclick={saveEditOnly}>{m.chat_bubble_save()}</button>
@@ -504,6 +515,9 @@
 					{m.chat_bubble_cancel()}
 				</button>
 			</div>
+			{#if message.role === 'user' && chat.active_child[message.id]}
+				<p class="mt-1 max-w-prose text-xs opacity-70">{m.chat_bubble_resend_hint()}</p>
+			{/if}
 		{:else if message.role === 'character' && message.content === '' && streamingHere}
 			<p class="flex items-center gap-2 italic opacity-60">
 				{m.chat_bubble_replying()}<span class="loading loading-dots loading-xs"></span>

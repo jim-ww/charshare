@@ -18,7 +18,14 @@
 	"ai_error_refused": "{provider} は返信を書けませんでした。技術的な詳細に理由が書かれている場合があります。",
 	"ai_error_open_settings": "AI設定を開く",
 	"ai_error_details": "技術的な詳細",
+	"chat_message_count_one": "メッセージ1件",
 	"chat_composer_unanswered": "{name} はまだ返信していません。",
 	"chat_composer_get_reply": "返信をもらう",
-	"chat_composer_another_message": "{name} にもう一度書いてもらう"
+	"chat_composer_another_message": "{name} にもう一度書いてもらう",
+	"chat_bubble_delete_message_title": "メッセージを削除しますか?",
+	"chat_bubble_delete_message_confirm": "このメッセージだけが削除され、後のメッセージは残ります。元に戻せません。",
+	"chat_bubble_resend": "保存して新しい返信をもらう",
+	"chat_bubble_save_text": "文章だけ保存",
+	"chat_bubble_resend_hint": "新しい返信をもらうと、ここからチャットの別バージョンが始まります。この後のメッセージには ‹ と › で戻れます。",
+	"chat_sidebar_delete_message_details": "{messages}、最終更新 {date}"
 }

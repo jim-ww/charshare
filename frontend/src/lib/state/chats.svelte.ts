@@ -210,6 +210,12 @@ export function getActivePath(chat: Chat): Message[] {
 	return path;
 }
 
+/** How many messages the visible conversation has, in words. */
+export function describeMessageCount(chat: Chat): string {
+	const count = getActivePath(chat).length;
+	return count === 1 ? m.chat_message_count_one() : m.chat_message_count({ count: String(count) });
+}
+
 /** All messages sharing the same parent as the given one, oldest first —
  *  the alternate "routes" at that point in the tree, including the message
  *  itself. A message regenerated only once returns just itself. */
