@@ -148,6 +148,30 @@ func TestBlocked(t *testing.T) {
 	}
 }
 
+// The web app matches words itself while typing, and has to pass this as well
+// (see matchesQuery in frontend/src/lib/state/search.svelte.ts).
+func TestMatches(t *testing.T) {
+	file, err := os.ReadFile("testdata/matches.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tests []struct {
+		Name    string   `json:"name"`
+		Tags    []string `json:"tags"`
+		Words   string   `json:"words"`
+		Matches bool     `json:"matches"`
+	}
+	if err := jsonx.Unmarshal(file, &tests); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range tests {
+		c := &data.Character{CharacterFields: data.CharacterFields{Name: test.Name, Tags: test.Tags}}
+		if got := Matches(c, strings.Fields(test.Words)); got != test.Matches {
+			t.Errorf("%s %v, %q: got %v", test.Name, test.Tags, test.Words, got)
+		}
+	}
+}
+
 func TestSearch(t *testing.T) {
 	f := newFixture(t)
 	f.publishAs(relayA, 2, "Aria the Elf", 30, 30, func(c *data.Character) { c.Tags = []string{"Fantasy", "Female"} })

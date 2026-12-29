@@ -44,13 +44,14 @@
 		isSearching,
 		loadMoreNetwork,
 		matchesQuery,
+		nextTag,
 		refreshNetwork,
 		runSearch,
 		setNetworkSortOrder,
 		setSearchQuery,
 		setSelectedTags,
 		sortByPublishedAt,
-		toggleTag,
+		wantedQuery,
 	} from "$lib/state/search.svelte";
 	import { m } from "$lib/paraglide/messages.js";
 
@@ -108,12 +109,12 @@
 		}
 	});
 
-	/** Toggles a tag and reflects the new selection into the URL (so it's
+	/** Changes the chosen tags and reflects the new selection into the URL (so it's
 	 *  shareable/bookmarkable the same way the free-text query already is),
 	 *  then re-runs the search immediately — unlike free text, a checkbox
 	 *  toggle is itself the "submit" action. */
-	function handleToggleTag(tag: string) {
-		toggleTag(tag);
+	function handleTags(changed: Set<string>) {
+		setSelectedTags(changed);
 		const params = new URLSearchParams(page.url.searchParams);
 		const tags = [...getSelectedTags()];
 		if (tags.length > 0) params.set("tags", tags.join(","));
@@ -130,8 +131,7 @@
 	// What a search would look for, if it isn't what was searched last.
 	const unsearchedQuery = $derived.by(() => {
 		const query = getSearchQuery().trim();
-		const wanted = /^(@|fork:)/.test(query) ? query : effectiveQuery();
-		return query && wanted !== getSearchedQuery() ? query : "";
+		return query && wantedQuery() !== getSearchedQuery() ? query : "";
 	});
 	// The public key of the author whose characters were searched.
 	let searchedAuthor = $state<string | null>(null);
@@ -224,7 +224,9 @@
 	<div class="mb-6 flex flex-col items-center gap-3">
 		<TagCarousel
 			selected={getSelectedTags()}
-			ontoggle={handleToggleTag}
+			ontoggle={(tag) => handleTags(nextTag(getSelectedTags(), tag))}
+			onadd={(tags) => handleTags(new Set([...getSelectedTags(), ...tags]))}
+			canLeaveOut
 		/>
 		<div
 			class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1"

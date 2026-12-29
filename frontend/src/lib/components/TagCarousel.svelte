@@ -6,9 +6,13 @@
 	interface Props {
 		selected: Set<string>;
 		ontoggle: (tag: string) => void;
+		/** Adds several tags, if that isn't the same as toggling each. */
+		onadd?: (tags: string[]) => void;
+		/** Whether "-tag" in `selected` leaves out a tag. */
+		canLeaveOut?: boolean;
 	}
 
-	let { selected, ontoggle }: Props = $props();
+	let { selected, ontoggle, onadd, canLeaveOut = false }: Props = $props();
 
 	const categoryLabels: Record<PredefinedTagType, () => string> = {
 		tone: m.tag_carousel_category_tone,
@@ -55,6 +59,7 @@
 	// of view. Shown in their own row so a selection never just disappears.
 	const hiddenSelectedTags = $derived(
 		[...selected]
+			.map((t) => (canLeaveOut ? t.replace(/^-/, "") : t))
 			.filter((t) => !visibleTags.some((v) => v.name === t))
 			.map((t): { name: string; description?: string } =>
 				PREDEFINED_TAGS.find((p) => p.name === t) ?? { name: t },
@@ -86,9 +91,9 @@
 	});
 
 	function addTags(text: string) {
-		for (const tag of splitTags(text)) {
-			if (!selected.has(tag)) ontoggle(tag);
-		}
+		const added = splitTags(text).filter((tag) => !selected.has(tag));
+		if (onadd) onadd(added);
+		else added.forEach(ontoggle);
 	}
 
 	function addCustomTags() {
@@ -122,18 +127,20 @@
 </script>
 
 {#snippet tagChip(name: string, description: string | undefined)}
+	{@const leftOut = canLeaveOut && selected.has(`-${name}`)}
 	<label
 		class="badge badge-lg cursor-pointer gap-1.5 whitespace-nowrap"
 		class:badge-primary={selected.has(name)}
+		class:badge-error={leftOut}
 		title={description ?? name}
 	>
 		<input
 			type="checkbox"
 			class="checkbox checkbox-xs"
-			checked={selected.has(name)}
-			onchange={() => ontoggle(name)}
+			bind:checked={() => selected.has(name), () => ontoggle(name)}
+			indeterminate={leftOut}
 		/>
-		{name}
+		{leftOut ? m.tag_carousel_left_out({ tag: name }) : name}
 	</label>
 {/snippet}
 
@@ -221,4 +228,7 @@
 			</button>
 		</form>
 	</div>
+	{#if canLeaveOut}
+		<p class="text-center text-xs opacity-60">{m.tag_carousel_hint()}</p>
+	{/if}
 </div>

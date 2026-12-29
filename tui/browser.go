@@ -394,7 +394,7 @@ func (b *browser) draw(r ui.Rect) {
 		tags := b.tags
 		a.Scroll("characters/picker", ui.Rect{X: top.X, Y: top.Y + 1, W: top.W, H: height}, false, func(c *ui.Column) {
 			b.picker.draw(c, "characters/tags", b.tags, func(tag string) { tags = nextTag(tags, tag) })
-			c.Faint(m("tui_tags_hint"))
+			c.Faint(m("tag_carousel_hint"))
 		})
 		if !slices.Equal(tags, b.tags) {
 			b.setTags(tags)
@@ -580,7 +580,7 @@ func (b *browser) drawFilters(c *ui.Column) {
 		for _, tag := range b.tags {
 			label, look := tag, ui.Primary
 			if without, out := social.LeftOut(tag); out {
-				label, look = m("tui_tag_left_out", "tag", without), ui.Danger
+				label, look = m("tag_carousel_left_out", "tag", without), ui.Danger
 			}
 			if flow.Button("characters/chosen/"+tag, label+" ✕", look) {
 				b.setTags(toggle(b.tags, tag))

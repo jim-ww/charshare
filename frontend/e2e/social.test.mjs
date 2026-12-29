@@ -282,6 +282,30 @@ inEachBrowser((t) => {
 		await search.fill(`@${getPublicKey(secret)}`);
 		await search.press('Enter');
 		await t.page.getByRole('link', { name: new RegExp(`${word} N7\\b`) }).first().waitFor();
+
+		// Leaving out a tag, first in the text and then with the picker.
+		const listed = (n) => t.page.getByRole('link', { name: new RegExp(`${word} N${n}\\b`) }).first();
+		await search.fill('-even');
+		await search.press('Enter');
+		await listed(1).waitFor();
+		assert.equal(await listed(0).count(), 0);
+		await search.fill('');
+		await search.press('Enter');
+		await listed(0).waitFor();
+		await t.page.getByPlaceholder('Custom tag…').fill('even');
+		await t.page.getByRole('button', { name: 'Add', exact: true }).click();
+		await listed(1).waitFor({ state: 'detached' });
+		await listed(0).waitFor();
+		await t.page.getByRole('checkbox', { name: 'even', exact: true }).click();
+		await listed(0).waitFor({ state: 'detached' });
+		await listed(1).waitFor();
+		assert.match(t.page.url(), /tags=-even/);
+		await t.page.reload();
+		await listed(1).waitFor();
+		assert.equal(await listed(0).count(), 0);
+		await t.page.getByRole('checkbox', { name: 'not even' }).click();
+		await listed(0).waitFor();
+		assert.equal(await t.page.getByRole('checkbox', { name: /even/ }).count(), 0);
 		noErrors();
 	});
 

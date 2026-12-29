@@ -1,0 +1,13 @@
+[
+	{"name": "Aria", "tags": ["fantasy"], "words": "fantasy female", "matches": false},
+	{"name": "Aria", "tags": ["fantasy", "Female"], "words": "fantasy female", "matches": true},
+	{"name": "Aria the Fantasy Queen", "tags": ["female"], "words": "fantasy female", "matches": true},
+	{"name": "Aria", "tags": ["female-lead"], "words": "female", "matches": false},
+	{"name": "Aria", "tags": [], "words": "", "matches": true},
+	{"name": "Aria", "tags": ["Horror"], "words": "-horror", "matches": false},
+	{"name": "Aria", "tags": ["fluff"], "words": "-horror", "matches": true},
+	{"name": "Horror Aria", "tags": ["fluff"], "words": "aria -horror", "matches": true},
+	{"name": "Aria", "tags": ["fluff"], "words": "bob -horror", "matches": false},
+	{"name": "Aria", "tags": [], "words": "-", "matches": false},
+	{"name": "Aria - Elf", "tags": [], "words": "-", "matches": true}
+]

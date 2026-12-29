@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { matchesQuery, queryWords } from "./search.svelte";
+import cases from "../../../../core/social/testdata/matches.json";
+import { matchesQuery, nextTag, queryWords } from "./search.svelte";
 import type { Character } from "$lib/types";
 
 function char(name: string, tags: string[]): Character {
@@ -17,29 +18,20 @@ describe("queryWords", () => {
 });
 
 describe("matchesQuery", () => {
-	it("requires every tag word to be present, not just one (AND, not OR)", () => {
-		const c = char("Aria", ["fantasy"]);
-		expect(matchesQuery(c, "fantasy female")).toBe(false);
-		expect(matchesQuery(c, "fantasy")).toBe(true);
+	it("matches the same characters as the core", () => {
+		for (const { name, tags, words, matches } of cases) {
+			expect([name, tags, words, matchesQuery(char(name, tags), words)]).toEqual([name, tags, words, matches]);
+		}
 	});
+});
 
-	it("matches when a character carries all listed tags", () => {
-		const c = char("Aria", ["fantasy", "female"]);
-		expect(matchesQuery(c, "fantasy female")).toBe(true);
-	});
-
-	it("falls back to a name-text match for words that aren't tags", () => {
-		const c = char("Aria the Fantasy Queen", ["female"]);
-		expect(matchesQuery(c, "fantasy female")).toBe(true);
-	});
-
-	it("fails when a non-tag word is absent from both tags and name", () => {
-		const c = char("Aria", ["female"]);
-		expect(matchesQuery(c, "fantasy female")).toBe(false);
-	});
-
-	it("is exact-match, not substring, against tags", () => {
-		const c = char("Aria", ["female-lead"]);
-		expect(matchesQuery(c, "female")).toBe(false);
+describe("nextTag", () => {
+	it("looks for a tag, then leaves it out, then does neither", () => {
+		let tags = new Set(["a", "b"]);
+		tags = nextTag(tags, "a");
+		expect([...tags]).toEqual(["-a", "b"]);
+		tags = nextTag(tags, "a");
+		expect([...tags]).toEqual(["b"]);
+		expect([...nextTag(tags, "a")]).toEqual(["b", "a"]);
 	});
 });

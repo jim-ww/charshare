@@ -61,7 +61,7 @@ func (p *tagPicker) draw(c *ui.Column, id string, selected []string, toggle func
 		case slices.Contains(selected, name):
 			look, label = ui.Primary, "✓ "+name
 		case slices.Contains(selected, "-"+name):
-			look, label = ui.Danger, m("tui_tag_left_out", "tag", name)
+			look, label = ui.Danger, m("tag_carousel_left_out", "tag", name)
 		}
 		if flow.Button(id+"/tag/"+name, label, look) {
 			toggle(name)

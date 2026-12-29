@@ -88,6 +88,8 @@
 	"author_blocked_notice": "ブロックしました。この作者のキャラクターは表示されなくなります。後で「設定 > コンテンツ」から元に戻せます。",
 	"author_blocked_undo": "元に戻す",
 	"char_card_from_network": "他の人の作品",
+	"tag_carousel_left_out": "{tag} 以外",
+	"tag_carousel_hint": "タグを選ぶと検索し、もう一度選ぶと除外します。検索欄に「-タグ」と入力しても除外できます。そのタグをずっと表示したくない場合は、「設定 > コンテンツ」でブロックしてください。",
 	"navbar_search_placeholder": "名前、タグ、@ユーザー名で検索…",
 	"navbar_account": "アカウント",
 	"user_profile_characters": "この人のキャラクター",

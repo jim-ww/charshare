@@ -54,11 +54,12 @@ export function getSelectedTags(): Set<string> {
 	return selectedTags;
 }
 
-export function toggleTag(tag: string): void {
-	const next = new Set(selectedTags);
-	if (next.has(tag)) next.delete(tag);
-	else next.add(tag);
-	selectedTags = next;
+/** Looks for a tag, leaves it out ("-tag"), or stops doing that. */
+export function nextTag(tags: Set<string>, tag: string): Set<string> {
+	if (tags.has(tag)) return new Set([...tags].map((other) => (other === tag ? `-${tag}` : other)));
+	const without = new Set(tags);
+	if (!without.delete(`-${tag}`)) without.add(tag);
+	return without;
 }
 
 /** Replaces the whole selected-tags set — used to restore it from the `tags`
@@ -73,6 +74,18 @@ export function setSelectedTags(tags: Set<string>): void {
 export function effectiveQuery(): string {
 	return [...selectedTags, ...queryWords(query)].join(" ");
 }
+
+/** What relays are searched for, or "" if there is only something to leave
+ *  out, as that is the list of all characters without some. */
+export function wantedQuery(): string {
+	const text = query.trim();
+	if (text.startsWith("@") || text.startsWith("fork:")) return text;
+	const all = effectiveQuery();
+	return queryWords(all).every((word) => leftOut(word) !== null) ? "" : all;
+}
+
+/** The tag that a word such as "-horror" leaves out. */
+const leftOut = (word: string): string | null => (/^-./.test(word) ? word.slice(1) : null);
 
 export function getRemoteResults(): Character[] {
 	return remoteResults;
@@ -158,6 +171,8 @@ export function queryWords(q: string): string[] {
  *  or if the word appears as part of its name — never plain substring-of-tag,
  *  so "fem" doesn't accidentally match a "female" tag the way it can a name. */
 function matchesWord(c: Character, word: string): boolean {
+	const without = leftOut(word);
+	if (without !== null) return !c.tags.some((t) => t.toLowerCase() === without);
 	return (
 		c.tags.some((t) => t.toLowerCase() === word) ||
 		c.name.toLowerCase().includes(word)
@@ -166,7 +181,9 @@ function matchesWord(c: Character, word: string): boolean {
 
 /** A character matches a query only if it satisfies every word — tag words
  *  narrow to characters carrying ALL of them (AND, not OR), and any word that
- *  isn't one of the character's tags must instead appear in its name. */
+ *  isn't one of the character's tags must instead appear in its name. "-tag"
+ *  leaves out characters with a tag. Like Matches in core/social/browse.go, but
+ *  usable while typing. */
 export function matchesQuery(c: Character, q: string): boolean {
 	const words = queryWords(q);
 	return words.every((w) => matchesWord(c, w));
@@ -185,7 +202,7 @@ export async function runSearch(): Promise<void> {
 	const search = ++latestSearch;
 	const rawQuery = query.trim();
 	const alone = rawQuery.startsWith("@") || rawQuery.startsWith("fork:");
-	const wanted = alone ? rawQuery : effectiveQuery();
+	const wanted = wantedQuery();
 	searching = true;
 	networkError = null;
 	try {
