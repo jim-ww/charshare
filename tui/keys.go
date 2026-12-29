@@ -240,7 +240,7 @@ func (a *App) drawHints(r ui.Rect) {
 			if mode == "visual" {
 				label, escape = m("tui_key_normal_mode"), a.Normal
 			} else {
-				hint("i", m("tui_key_write"), a.Insert)
+				hint("i", m("tui_key_type"), a.Insert)
 			}
 		case "insert":
 			if a.EscapeStays() {
