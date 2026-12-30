@@ -6,6 +6,7 @@
 	import {
 		deleteMessage,
 		getSiblings,
+		messageText,
 		switchBranch,
 		updateMessageContent,
 		setChatEditingMessage,
@@ -61,9 +62,8 @@
 
 	const displayName = $derived(message.role === 'character' ? character.name : userName);
 
-	const displayContent = $derived.by(() => {
-		return userName ? message.content.replaceAll(/{{user}}/gi, userName) : message.content;
-	});
+	const content = $derived(messageText(message));
+	const displayContent = $derived(userName ? content.replaceAll(/{{user}}/gi, userName) : content);
 
 	function escapeHtml(text: string): string {
 		return text
@@ -352,7 +352,7 @@
 			autoPlayed ||
 			readonly ||
 			message.role !== 'character' ||
-			message.content === '' ||
+			content === '' ||
 			chat.tts_provider === null ||
 			!getPreferences().autoReadAloud
 		) {
@@ -518,11 +518,11 @@
 			{#if message.role === 'user' && chat.active_child[message.id]}
 				<p class="mt-1 max-w-prose text-xs opacity-70">{m.chat_bubble_resend_hint()}</p>
 			{/if}
-		{:else if message.role === 'character' && message.content === '' && streamingHere}
+		{:else if message.role === 'character' && content === '' && streamingHere}
 			<p class="flex items-center gap-2 italic opacity-60">
 				{m.chat_bubble_replying()}<span class="loading loading-dots loading-xs"></span>
 			</p>
-		{:else if message.role === 'character' && message.content === ''}
+		{:else if message.role === 'character' && content === ''}
 			<p class="italic opacity-60">{m.chat_bubble_generation_interrupted()}</p>
 		{:else}
 			<p class="whitespace-pre-wrap">{@html formattedContent}</p>
@@ -584,7 +584,7 @@
 				<button
 					class="btn btn-sm btn-ghost md:btn-xs"
 					type="button"
-					disabled={regenerating || message.content === ''}
+					disabled={regenerating || content === ''}
 					aria-label={m.chat_bubble_continue_message()}
 					title={m.chat_bubble_continue_message()}
 					onclick={handleContinue}
@@ -596,7 +596,7 @@
 				<button
 					class="btn btn-sm btn-ghost md:btn-xs"
 					type="button"
-					disabled={message.content === '' || ttsState === 'loading'}
+					disabled={content === '' || ttsState === 'loading'}
 					aria-label={ttsState === 'playing'
 						? m.chat_bubble_read_aloud_stop()
 						: ttsDownloadProgress !== null

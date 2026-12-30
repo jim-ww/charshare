@@ -21,7 +21,8 @@ import {
 	renameChat,
 	setChatActiveBackground,
 	setChatDraft,
-	switchBranch
+	switchBranch,
+	updateMessageContent
 } from './chats.svelte';
 
 beforeEach(() => {
@@ -248,6 +249,22 @@ describe('changes made while another one is being saved', () => {
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(await saved(chat.id)).toMatchObject({ name: 'New name', draft: 'ab' });
 		expect(getChat(chat.id)).toEqual(await saved(chat.id));
+	});
+
+	it('replaces only what changed, so that nothing else is rendered again', async () => {
+		const { id } = await createChat('char-1', 'Test chat');
+		const first = await addMessage(id, 'user', 'hello');
+		await addMessage(id, 'character', 'hi');
+		const before = getChat(id)!;
+		await updateMessageContent(id, first.id, 'hey');
+		const after = getChat(id)!;
+		expect(after.messages[0]).toMatchObject({ id: first.id, content: 'hey' });
+		expect(after.messages[1]).toBe(before.messages[1]);
+		await renameChat(id, 'New name');
+		expect(getChat(id)!.messages).toBe(after.messages);
+		const renamed = getChat(id);
+		await renameChat(id, 'New name');
+		expect(getChat(id)).toBe(renamed);
 	});
 
 	it('does not bring back a deleted chat', async () => {

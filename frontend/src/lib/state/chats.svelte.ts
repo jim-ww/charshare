@@ -1,13 +1,14 @@
 import { browser } from '$app/environment';
 import type { Chat, ChatId, CharacterId, Message, MessageId, MessageRole, PersonaId } from '$lib/types';
 import { run, runAlongside, save } from '$lib/storage';
-import { endStreaming, startStreaming } from '$lib/state/messageStreaming.svelte';
+import { endStreaming, isMessageStreaming, startStreaming } from '$lib/state/messageStreaming.svelte';
 import { notify } from '$lib/state/notifications.svelte';
 import { m } from '$lib/paraglide/messages.js';
 
 /** Chats are local-only, never published to any relay. The Go core owns them
- *  (see core/data/chats.go); this is a copy for the UI to show. */
-let chats = $state<Record<ChatId, Chat>>({});
+ *  (see core/data/chats.go); this is a copy for the UI to show. Raw, as proxies
+ *  make long chats slow, so a chat has to be replaced to show a change. */
+let chats = $state.raw<Record<ChatId, Chat>>({});
 let ready = $state(false);
 let initPromise: Promise<void> | null = null;
 
@@ -16,8 +17,12 @@ const unsaved = new Map<ChatId, Partial<Chat>>();
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const SAVE_DELAY_MS = 400;
 
-/** The text so far of messages the AI is writing, saved once they're done. */
-const replies = new Map<MessageId, string>();
+/** The text so far of a message the AI is writing, saved once it's done. Only
+ *  what shows this message follows it, as it changes many times a second. */
+class Reply {
+	content = $state('');
+}
+const replies = new Map<MessageId, Reply>();
 
 export function getChats(): Chat[] {
 	return Object.values(chats);
@@ -37,7 +42,12 @@ export function isChatsReady(): boolean {
  *  which would otherwise leave a chat pinned at its original position after a
  *  fresh reply or edit. */
 export function chatLastMessageAt(chat: Chat): number {
-	return Math.max(chat.created_at, ...chat.messages.map((m) => m.updated_at));
+	return Math.max(chat.created_at, treeOf(chat).lastUpdate);
+}
+
+/** The text of a message, also while the AI is writing it. */
+export function messageText(message: Message): string {
+	return (isMessageStreaming(message.id) && replies.get(message.id)?.content) || message.content;
 }
 
 export function initChats(): Promise<void> {
@@ -58,13 +68,46 @@ export async function reloadChats(): Promise<ChatId[]> {
 
 /** Keeps what is newer here than in the core. */
 function withUnsaved(chat: Chat): Chat {
-	const messages = chat.messages.map((message) => ({ ...message, content: replies.get(message.id) ?? message.content }));
-	return { ...chat, messages, ...unsaved.get(chat.id) };
+	for (const message of replies.size > 0 ? chat.messages : []) {
+		message.content = replies.get(message.id)?.content ?? message.content;
+	}
+	return Object.assign(chat, unsaved.get(chat.id));
 }
 
-function show(chat: Chat): Chat {
-	chats = { ...chats, [chat.id]: withUnsaved(chat) };
-	return chats[chat.id];
+/** Keeps the objects of messages that are the same, so that only the others
+ *  are rendered again. */
+function show(received: Chat): Chat {
+	const chat = withUnsaved(received);
+	const old = chats[chat.id];
+	if (old) {
+		const { byId } = treeOf(old);
+		chat.messages = chat.messages.map((message) => {
+			const shown = byId.get(message.id);
+			return shown && sameFields(shown, message) ? shown : message;
+		});
+		if (sameItems(old.messages, chat.messages)) chat.messages = old.messages;
+		if (sameChat(old, chat)) return old;
+	}
+	chats = { ...chats, [chat.id]: chat };
+	return chat;
+}
+
+function sameFields(a: object, b: object): boolean {
+	const [x, y] = [a, b] as Record<string, unknown>[];
+	const names = Object.keys(x);
+	return names.length === Object.keys(y).length && names.every((name) => x[name] === y[name]);
+}
+
+const sameItems = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+
+function sameChat(a: Chat, b: Chat): boolean {
+	const { messages, active_child, ...rest } = a;
+	const { messages: otherMessages, active_child: otherChild, ...otherRest } = b;
+	return (
+		messages === otherMessages &&
+		sameFields(active_child, otherChild) &&
+		JSON.stringify(rest) === JSON.stringify(otherRest)
+	);
 }
 
 async function change(operation: string, input: unknown): Promise<Chat> {
@@ -75,8 +118,7 @@ async function update(id: ChatId, fields: Partial<Chat>): Promise<void> {
 	await change('update', { id, fields });
 }
 
-function updateSoon(id: ChatId, fields: Partial<Chat>): void {
-	chats = { ...chats, [id]: { ...chats[id], ...fields } };
+function saveSoon(id: ChatId, fields: Partial<Chat>): void {
 	unsaved.set(id, { ...unsaved.get(id), ...fields });
 	clearTimeout(saveTimer);
 	saveTimer = setTimeout(saveUnsaved, SAVE_DELAY_MS);
@@ -117,14 +159,23 @@ export async function setChatCharacter(id: ChatId, characterId: CharacterId): Pr
 	await update(id, { character_id: characterId });
 }
 
-/** Keeps the composer's unsent text across reloads. */
-export function setChatDraft(id: ChatId, draft: string): void {
-	if (chats[id] && chats[id].draft !== draft) updateSoon(id, { draft });
+/** Keeps text that is being typed. The text box has it already, so nothing
+ *  else is told, which would be slow in long chats. */
+function keepText(id: ChatId, field: 'draft' | 'editing_draft', text: string): void {
+	const chat = chats[id];
+	if (!chat || chat[field] === text) return;
+	chat[field] = text;
+	saveSoon(id, { [field]: text });
 }
+
+/** Keeps the composer's unsent text across reloads. */
+export const setChatDraft = (id: ChatId, draft: string): void => keepText(id, 'draft', draft);
 
 /** The caller clamps the index to the current image count. */
 export function setChatImageIndex(id: ChatId, imageIndex: number): void {
-	if (chats[id] && chats[id].image_index !== imageIndex) updateSoon(id, { image_index: imageIndex });
+	if (!chats[id] || chats[id].image_index === imageIndex) return;
+	chats = { ...chats, [id]: { ...chats[id], image_index: imageIndex } };
+	saveSoon(id, { image_index: imageIndex });
 }
 
 /** Records which message is being edited, or none. */
@@ -139,9 +190,7 @@ export async function setChatEditingMessage(
 	await update(id, { editing_message_id: messageId, editing_draft: messageId ? initialDraft : '' });
 }
 
-export function setChatEditingDraft(id: ChatId, draft: string): void {
-	if (chats[id] && chats[id].editing_draft !== draft) updateSoon(id, { editing_draft: draft });
-}
+export const setChatEditingDraft = (id: ChatId, draft: string): void => keepText(id, 'editing_draft', draft);
 
 export async function addChatBackground(id: ChatId, url: string): Promise<void> {
 	await change('addBackground', { id, url });
@@ -197,20 +246,49 @@ export async function importChat(
 	return show(await run<Chat>('chats.import', { characterId, json, personaId }));
 }
 
+/** What is looked up for every message, so that it isn't searched each time. */
+interface Tree {
+	byId: Map<MessageId, Message>;
+	/** Oldest first. */
+	children: Map<MessageId | null, Message[]>;
+	lastUpdate: number;
+}
+
+const trees = new WeakMap<Message[], Tree>();
+const paths = new WeakMap<Chat, Message[]>();
+
+function treeOf({ messages }: Chat): Tree {
+	let tree = trees.get(messages);
+	if (!tree) {
+		tree = { byId: new Map(), children: new Map(), lastUpdate: 0 };
+		for (const message of messages) {
+			tree.byId.set(message.id, message);
+			const siblings = tree.children.get(message.parent_id);
+			if (siblings) siblings.push(message);
+			else tree.children.set(message.parent_id, [message]);
+			tree.lastUpdate = Math.max(tree.lastUpdate, message.updated_at);
+		}
+		for (const siblings of tree.children.values()) siblings.sort((a, b) => a.created_at - b.created_at);
+		trees.set(messages, tree);
+	}
+	return tree;
+}
+
 /** Walks the chat's active_child pointers from root_id to the leaf,
  *  returning the currently-selected linear conversation — what's rendered
  *  and what's sent to the model. All other messages in chat.messages belong
  *  to branches regenerated away from (see getSiblings/switchBranch). */
 export function getActivePath(chat: Chat): Message[] {
-	if (chat.root_id === null) return [];
-	const byId = new Map(chat.messages.map((m) => [m.id, m]));
-	const path: Message[] = [];
-	let current: MessageId | undefined = chat.root_id;
-	while (current !== undefined) {
-		const message = byId.get(current);
-		if (!message) break;
-		path.push(message);
-		current = chat.active_child[current];
+	let path = paths.get(chat);
+	if (!path) {
+		const { byId } = treeOf(chat);
+		path = [];
+		let message = chat.root_id === null ? undefined : byId.get(chat.root_id);
+		while (message) {
+			path.push(message);
+			message = byId.get(chat.active_child[message.id]);
+		}
+		paths.set(chat, path);
 	}
 	return path;
 }
@@ -225,11 +303,9 @@ export function describeMessageCount(chat: Chat): string {
  *  the alternate "routes" at that point in the tree, including the message
  *  itself. A message regenerated only once returns just itself. */
 export function getSiblings(chat: Chat, messageId: MessageId): Message[] {
-	const message = chat.messages.find((m) => m.id === messageId);
-	if (!message) return [];
-	return chat.messages
-		.filter((m) => m.parent_id === message.parent_id)
-		.sort((a, b) => a.created_at - b.created_at);
+	const { byId, children } = treeOf(chat);
+	const message = byId.get(messageId);
+	return message ? children.get(message.parent_id)! : [];
 }
 
 /** Makes `messageId` the active branch at its position in the tree. */
@@ -273,14 +349,17 @@ export async function receiveReply(
 
 	function onEvent({ messageId, content }: { messageId: MessageId; content: string }): void {
 		if (finished) return; // the desktop app may deliver events late
-		replies.set(messageId, content);
+		const reply = replies.get(messageId) ?? new Reply();
+		reply.content = content;
+		replies.set(messageId, reply);
 		if (id === null) {
 			id = messageId;
 			original = content;
 			startStreaming(id);
 			void refresh();
 		} else if (chats[chatId]) {
-			show(chats[chatId]);
+			const message = treeOf(chats[chatId]).byId.get(id);
+			if (message) message.content = content; // shown by messageText
 		}
 	}
 
@@ -290,7 +369,7 @@ export async function receiveReply(
 	} catch (error) {
 		// It only fails after receiving text if that couldn't be saved. The text
 		// stays visible, so the user can still copy it.
-		unsavedText = id !== null && replies.get(id) !== original;
+		unsavedText = id !== null && replies.get(id)?.content !== original;
 		throw error;
 	} finally {
 		finished = true;

@@ -7,6 +7,7 @@
 		getChat,
 		addMessage,
 		getActivePath,
+		messageText,
 		createChat,
 		deleteChat,
 	} from "$lib/state/chats.svelte";
@@ -52,6 +53,7 @@
 	$effect(() => {
 		const lastMessage = activeMessages[activeMessages.length - 1];
 		if (!lastMessage || !scrollContainer || getEditingMessageId() !== null) return;
+		messageText(lastMessage);
 		untrack(() => {
 			scrollContainer?.scrollTo({
 				top: scrollContainer.scrollHeight,
