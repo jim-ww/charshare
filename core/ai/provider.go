@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -257,15 +256,46 @@ func parseLine(line []byte) (chunk, error) {
 	return c, nil
 }
 
-var (
-	thinking     = regexp.MustCompile(`(?is)<think[^>]*>.*?</think[^>]*>`)
-	openThinking = regexp.MustCompile(`(?is)<think[^>]*>.*$`)
-)
-
 // stripThinking removes reasoning that some models write into the reply itself.
+// It runs on the whole reply for every part that arrives.
 func stripThinking(text string) string {
-	if !strings.Contains(text, "<") {
-		return text
+	kept := ""
+	for {
+		start, inside := findTag(text, "<think")
+		if start < 0 {
+			break
+		}
+		_, end := findTag(text[inside:], "</think")
+		if end < 0 {
+			break
+		}
+		kept += text[:start]
+		text = text[inside+end:]
 	}
-	return openThinking.ReplaceAllString(thinking.ReplaceAllString(text, ""), "")
+	kept += text
+	if start, _ := findTag(kept, "<think"); start >= 0 {
+		return kept[:start] // still thinking
+	}
+	return kept
+}
+
+// findTag returns where the first tag that begins with name, in any case,
+// starts and ends, or -1.
+func findTag(text, name string) (start, end int) {
+	for from := 0; ; from++ {
+		i := strings.IndexByte(text[from:], '<')
+		if i < 0 {
+			return -1, -1
+		}
+		if from += i; len(text)-from < len(name) {
+			return -1, -1
+		}
+		if strings.EqualFold(text[from:from+len(name)], name) {
+			size := strings.IndexByte(text[from:], '>')
+			if size < 0 {
+				return -1, -1
+			}
+			return from, from + size + 1
+		}
+	}
 }
