@@ -175,11 +175,8 @@ func (p *chatPage) drawMessages(r ui.Rect, chat *data.Chat, character *data.Char
 			in.selected = message == selected
 			layout.id, layout.content, layout.selected = message.ID, message.Content, in.selected
 			layout.streaming = len(a.generating) > 0 && a.isStreaming(chat.ID, message.ID)
-			layout.version, layout.others = 0, 0
-			if len(conversation.versions) > 0 {
-				if versions := conversation.versions[message.ParentID]; len(versions) > 1 {
-					layout.version, layout.others = slices.Index(versions, message.ID), len(versions)
-				}
+			if conversation.places != nil {
+				layout.version, layout.others = conversation.places[i].version, conversation.places[i].others
 			}
 			known := &conversation.layouts[i]
 			if layout.height = known.height; layout != *known {

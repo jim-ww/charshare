@@ -371,14 +371,14 @@ func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 		return
 	}
 	u.images.drawn[p] = true
-	at := func(x, y int) Color {
+	at := func(x, y int) tcell.Color {
 		c := out.pixels.RGBAAt(x, y)
-		return Color{c.R, c.G, c.B}
+		return Color{c.R, c.G, c.B}.tcell()
 	}
 	for y := visible.Y; y < visible.Y+visible.H; y++ {
 		for x := visible.X; x < visible.X+visible.W; x++ {
-			below := at(x-r.X, (y-r.Y)*2+1)
-			u.Print(x, y, "▀", Style{Color: at(x-r.X, (y-r.Y)*2), Background: &below})
+			upper, lower := at(x-r.X, (y-r.Y)*2), at(x-r.X, (y-r.Y)*2+1)
+			u.screen.Put(x, y, "▀", tcell.StyleDefault.Foreground(upper).Background(lower))
 		}
 	}
 }

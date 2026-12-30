@@ -13,9 +13,14 @@ type conversation struct {
 	chat     *data.Chat
 	path     []data.Message
 	versions map[data.Ref][]string // IDs by parent, oldest first, where there is more than one
+	places   []versionPlace        // of path, if there are any versions
 	latest   data.Time             // activity
 	layouts  []messageLayout       // of path
 }
+
+// versionPlace is the place of a message among its versions, and how many there
+// are. Both are 0 if it's the only one.
+type versionPlace struct{ version, others int }
 
 // messageLayout is how high a message is, and all that this depends on.
 type messageLayout struct {
@@ -63,6 +68,12 @@ func (a *App) conversation(chat *data.Chat) *conversation {
 		slices.SortStableFunc(others, func(x, y *data.Message) int { return cmp.Compare(x.CreatedAt, y.CreatedAt) })
 		for _, message := range others {
 			c.versions[message.ParentID] = append(c.versions[message.ParentID], message.ID)
+		}
+		c.places = make([]versionPlace, len(c.path))
+		for i, message := range c.path {
+			if versions := c.versions[message.ParentID]; len(versions) > 1 {
+				c.places[i] = versionPlace{slices.Index(versions, message.ID), len(versions)}
+			}
 		}
 	}
 	if known != nil {
