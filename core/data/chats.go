@@ -5,7 +5,9 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"maps"
+	"runtime"
 	"slices"
+	"sync"
 	"uuid"
 
 	"charshare/core/jsonx"
@@ -91,13 +93,31 @@ func (d *Data) Chats() (chats []*Chat, damaged []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// This is most of what the app does at startup.
+	decoded := make(map[string]*Chat, items.Len()) // without damaged ones
+	var (
+		mu   sync.Mutex
+		wg   sync.WaitGroup
+		free = make(chan struct{}, runtime.GOMAXPROCS(0))
+	)
 	for id, raw := range items.All() {
-		chat, err := decodeChat(raw)
-		if err != nil {
+		free <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-free }()
+			if chat, err := decodeChat(raw); err == nil {
+				mu.Lock()
+				defer mu.Unlock()
+				decoded[id] = chat
+			}
+		})
+	}
+	wg.Wait()
+	for id := range items.All() {
+		if chat := decoded[id]; chat != nil {
+			chats = append(chats, chat)
+		} else {
 			damaged = append(damaged, id)
-			continue
 		}
-		chats = append(chats, chat)
 	}
 	return chats, damaged, nil
 }
