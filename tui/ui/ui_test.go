@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
+	"image/jpeg"
 	"io"
 	"math/rand/v2"
 	"slices"
@@ -420,6 +423,37 @@ func TestImages(t *testing.T) {
 	sixels(1)
 }
 
+func TestAverage(t *testing.T) {
+	want := color.RGBA{200, 100, 50, 255}
+	plain := image.NewRGBA(image.Rect(0, 0, 9, 7))
+	draw.Draw(plain, plain.Rect, image.NewUniform(want), image.Point{}, draw.Src)
+	clear := image.NewNRGBA(plain.Rect)
+	draw.Draw(clear, clear.Rect, plain, image.Point{}, draw.Src)
+	clear.Pix[3] = 0 // which hides the color of the pixel
+	photo := image.NewYCbCr(plain.Rect, image.YCbCrSubsampleRatio420)
+	y, cb, cr := color.RGBToYCbCr(want.R, want.G, want.B)
+	for part, value := range map[*[]byte]byte{&photo.Y: y, &photo.Cb: cb, &photo.Cr: cr} {
+		for i := range *part {
+			(*part)[i] = value
+		}
+	}
+	for _, source := range []image.Image{plain, clear, photo} {
+		for n, size := range map[int]image.Point{1: {9, 7}, 2: {4, 3}, 3: {3, 2}, 8: {9, 7}} {
+			small := average(source, n)
+			if got := small.Bounds().Size(); got != size {
+				t.Errorf("%T by %d: got %v", source, n, got)
+			}
+			r, g, b, _ := small.At(1, 1).RGBA()
+			if d := max(int(r>>8)-200, 200-int(r>>8), int(g>>8)-100, 100-int(g>>8), int(b>>8)-50, 50-int(b>>8)); d > 2 {
+				t.Errorf("%T by %d: got %v", source, n, small.At(1, 1))
+			}
+		}
+	}
+	if got := average(clear, 2).At(0, 0); got != (color.RGBA{150, 75, 37, 191}) {
+		t.Errorf("got %v", got)
+	}
+}
+
 type writes struct {
 	tcell.Tty
 	all []string
@@ -451,12 +485,31 @@ func BenchmarkImages(b *testing.B) {
 			source.Set(x, y, color.RGBA{uint8(x / 4), uint8(y / 6), uint8(x * y >> 12), 255})
 		}
 	}
+	var file bytes.Buffer
+	if err := jpeg.Encode(&file, source, nil); err != nil {
+		b.Fatal(err)
+	}
+	photo, err := jpeg.Decode(&file)
+	if err != nil {
+		b.Fatal(err)
+	}
 	s := size{width: 26, height: 13, cellW: 10, cellH: 20, cover: true}
 	b.Run("first", func(b *testing.B) {
 		p := NewPicture(source)
 		for b.Loop() {
 			clear(p.paletted)
 			p.prepare(s)
+		}
+	})
+	b.Run("load", func(b *testing.B) {
+		for b.Loop() {
+			NewPicture(photo)
+		}
+	})
+	b.Run("characters", func(b *testing.B) {
+		p := NewPicture(photo)
+		for b.Loop() {
+			p.scale(size{width: 26, height: 13, cellW: 1, cellH: 2, cover: true})
 		}
 	})
 	b.Run("cut", func(b *testing.B) {

@@ -36,16 +36,18 @@ const maxPixels, smallPixels = 1600, 640
 // NewPicture takes a moment, so it's best used in the background.
 func NewPicture(source image.Image) *Picture {
 	p := &Picture{source: shrink(source, maxPixels), nearest: make([]int16, 1<<15), scaled: map[scaling]*rendered{}, paletted: map[size]*image.Paletted{}}
-	p.small = shrink(p.source, smallPixels)
+	p.small = shrinkFast(p.source, smallPixels)
 	// One is left for the background.
-	p.colors = median.Quantizer(255).Quantize(make(color.Palette, 0, 255), shrink(p.small, 160))
+	p.colors = median.Quantizer(255).Quantize(make(color.Palette, 0, 255), shrinkFast(p.small, 160))
 	for i := range p.nearest {
 		p.nearest[i] = -1
 	}
 	return p
 }
 
+// shrink makes the longer side of an image as long as given, if it's longer.
 func shrink(source image.Image, longest int) image.Image {
+	source = shrinkFast(source, longest)
 	from := source.Bounds().Size()
 	now := max(from.X, from.Y)
 	if now <= longest {
@@ -54,6 +56,80 @@ func shrink(source image.Image, longest int) image.Image {
 	small := image.NewRGBA(image.Rect(0, 0, max(from.X*longest/now, 1), max(from.Y*longest/now, 1)))
 	draw.BiLinear.Scale(small, small.Bounds(), source, source.Bounds(), draw.Src, nil)
 	return small
+}
+
+// shrinkFast is like shrink, but may leave up to twice the length.
+func shrinkFast(source image.Image, longest int) image.Image {
+	size := source.Bounds().Size()
+	return average(source, max(size.X, size.Y)/longest)
+}
+
+// average makes an image n times smaller. It's much faster than scaling, for
+// the types that most images have. Others stay as they are.
+func average(source image.Image, n int) image.Image {
+	bounds := source.Bounds()
+	if n < 2 || bounds.Dx() < n || bounds.Dy() < n {
+		return source
+	}
+	small := image.NewRGBA(image.Rect(0, 0, bounds.Dx()/n, bounds.Dy()/n))
+	switch source := source.(type) {
+	case *image.YCbCr:
+		for y := range small.Rect.Max.Y {
+			for x := range small.Rect.Max.X {
+				var light, blue, red, colors uint32
+				fromX, fromY := bounds.Min.X+x*n, bounds.Min.Y+y*n
+				for row := range n {
+					at := source.YOffset(fromX, fromY+row)
+					for _, l := range source.Y[at : at+n] {
+						light += uint32(l)
+					}
+				}
+				// Most images have a color only for every second pixel.
+				for row := 0; row < n; row += 2 {
+					for column := 0; column < n; column += 2 {
+						at := source.COffset(fromX+column, fromY+row)
+						blue, red, colors = blue+uint32(source.Cb[at]), red+uint32(source.Cr[at]), colors+1
+					}
+				}
+				r, g, b := color.YCbCrToRGB(uint8(light/uint32(n*n)), uint8(blue/colors), uint8(red/colors))
+				small.SetRGBA(x, y, color.RGBA{r, g, b, 255})
+			}
+		}
+	case *image.RGBA:
+		averagePixels(small, source.Pix, source.Stride, n, false)
+	case *image.NRGBA:
+		averagePixels(small, source.Pix, source.Stride, n, true)
+	default:
+		return source
+	}
+	return small
+}
+
+// averagePixels multiplies colors with their alpha if that hasn't been done.
+func averagePixels(small *image.RGBA, pixels []byte, stride, n int, multiply bool) {
+	for y := range small.Rect.Max.Y {
+		for x := range small.Rect.Max.X {
+			var sum [4]uint32
+			for row := y * n; row < (y+1)*n; row++ {
+				for part := pixels[row*stride+x*n*4 : row*stride+(x+1)*n*4]; len(part) >= 4; part = part[4:] {
+					alpha := uint32(255)
+					if multiply {
+						alpha = uint32(part[3])
+					}
+					for i := range 3 {
+						sum[i] += uint32(part[i]) * alpha
+					}
+					sum[3] += uint32(part[3])
+				}
+			}
+			count := uint32(n * n)
+			at := small.PixOffset(x, y)
+			for i := range 3 {
+				small.Pix[at+i] = uint8(sum[i] / 255 / count)
+			}
+			small.Pix[at+3] = uint8(sum[3] / count)
+		}
+	}
 }
 
 func (p *Picture) Size() image.Point { return p.source.Bounds().Size() }
@@ -163,6 +239,7 @@ func (p *Picture) scale(s size) *image.RGBA {
 	if max(w, h) <= smallPixels {
 		source = p.small
 	}
+	source = shrinkFast(source, 2*max(w, h, 1))
 	draw.BiLinear.Scale(out, image.Rect(x, y, x+max(w, 1), y+max(h, 1)), source, source.Bounds(), draw.Over, nil)
 	return out
 }
