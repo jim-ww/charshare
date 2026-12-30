@@ -1,10 +1,10 @@
 import type { Character, CharacterId } from '$lib/types';
 import { runAlongside, watch } from '$lib/storage';
-import { getMyCharacters, isCharacterInMyCharacters, showPublished } from './characters.svelte';
+import { getMyCharacter, isCharacterInMyCharacters, showPublished } from './characters.svelte';
 import { getSavedCharacter, showSaved } from './savedCharacters.svelte';
 
 /** Characters of others that chats refer to. */
-let cache = $state<Record<CharacterId, Character>>({});
+let cache = $state.raw<Record<CharacterId, Character>>({});
 /** Those that couldn't be loaded in time, so that the UI can offer another
  *  character instead of waiting forever. */
 let failed = $state<Record<CharacterId, boolean>>({});
@@ -35,7 +35,7 @@ export function followCharacter(id: CharacterId, onUpdate: (character: Character
 }
 
 export function resolveCharacter(id: CharacterId): Character | undefined {
-	return getMyCharacters().find((c) => c.id === id) ?? cache[id] ?? getSavedCharacter(id);
+	return getMyCharacter(id) ?? cache[id] ?? getSavedCharacter(id);
 }
 
 export function isCharacterLoadFailed(id: CharacterId): boolean {

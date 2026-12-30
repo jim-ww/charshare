@@ -11,7 +11,7 @@ interface SavedCharacter {
 	auto: boolean;
 }
 
-let entries = $state<Record<CharacterId, SavedCharacter>>({});
+let entries = $state.raw<Record<CharacterId, SavedCharacter>>({});
 let ready = $state(false);
 let initPromise: Promise<void> | null = null;
 

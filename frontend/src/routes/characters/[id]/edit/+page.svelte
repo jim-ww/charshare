@@ -7,7 +7,7 @@
 	import { followCharacter } from '$lib/state/characterCache.svelte';
 	import {
 		createOrEditCharacter,
-		getMyCharacters,
+		getMyCharacter,
 		isCharacterLocalOnly,
 		isCharactersReady
 	} from '$lib/state/characters.svelte';
@@ -45,7 +45,7 @@
 		notFound = false;
 		const currentId = id;
 		if (!isCharactersReady()) return;
-		const local = untrack(() => getMyCharacters().find((c) => c.id === currentId));
+		const local = untrack(() => getMyCharacter(currentId));
 		if (local && localOnly) {
 			character = local;
 			return;

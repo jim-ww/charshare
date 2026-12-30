@@ -18,8 +18,8 @@ let query = $state("");
 // `query` so selecting a tag never clutters the visible search box; they're
 // folded back in (see effectiveQuery) wherever matching/searching happens.
 let selectedTags = $state<Set<string>>(new Set());
-let remoteResults = $state<Character[]>([]);
-let networkResults = $state<Character[]>([]);
+let remoteResults = $state.raw<Character[]>([]);
+let networkResults = $state.raw<Character[]>([]);
 let networkExhausted = $state(false);
 let networkLoadingMore = $state(false);
 // Tells "nothing found" from "not known yet".

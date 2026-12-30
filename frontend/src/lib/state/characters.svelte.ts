@@ -16,7 +16,9 @@ interface OwnCharacter {
 	character: Character | null;
 }
 
-let own = $state<Record<CharacterId, OwnCharacter>>({});
+// Raw, as proxies make going through long lists slow. So it has to be replaced,
+// not changed.
+let own = $state.raw<Record<CharacterId, OwnCharacter>>({});
 let ready = $state(false);
 let initPromise: Promise<void> | null = null;
 
@@ -27,6 +29,7 @@ const shown = $derived(
 );
 
 export const getMyCharacters = (): Character[] => shown;
+export const getMyCharacter = (id: CharacterId): Character | undefined => own[id]?.character ?? undefined;
 export const isCharactersReady = (): boolean => ready;
 
 export function isCharacterInMyCharacters(id: CharacterId): boolean {
