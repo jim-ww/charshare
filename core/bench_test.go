@@ -269,11 +269,12 @@ func BenchmarkTokens(b *testing.B) {
 			services.AI.ChatTokens(chat, ai.Character{})
 		}
 	})
-	text := prose(1, 1000)
+	text, i := prose(1, 1000), 0
 	b.Run("1000-words", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			tokens.Count(text)
+			i++
+			tokens.Count(strconv.Itoa(i) + text) // it remembers those it has seen
 		}
 	})
 }

@@ -21,8 +21,10 @@ func TestCount(t *testing.T) {
 		"مرحبا بالعالم ²½Ⅷ":                            15,
 		"a b　c":                                        5,
 	} {
-		if got := Count(text); got != want {
-			t.Errorf("Count(%.40q) = %d, want %d", text, got, want)
+		for range 2 { // the second time it may be remembered
+			if got := Count(text); got != want {
+				t.Errorf("Count(%.40q) = %d, want %d", text, got, want)
+			}
 		}
 	}
 }

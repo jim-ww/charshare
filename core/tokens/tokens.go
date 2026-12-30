@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"container/heap"
 	_ "embed"
+	"hash/maphash"
 	"io"
 	"strings"
 	"sync"
@@ -40,8 +41,43 @@ var vocabulary = sync.OnceValue(func() map[string]int {
 	return ranks
 })
 
+// counts remembers the results for longer texts, by hash, as all messages of a
+// chat are counted again whenever one is added.
+var counts struct {
+	sync.Mutex
+	byHash map[uint64]int
+}
+
+const (
+	minRemembered = 32 // bytes
+	maxRemembered = 20_000
+)
+
+var hashSeed = maphash.MakeSeed()
+
 // Count returns the number of tokens in text.
 func Count(text string) int {
+	if len(text) < minRemembered {
+		return count(text)
+	}
+	hash := maphash.String(hashSeed, text)
+	counts.Lock()
+	n, known := counts.byHash[hash]
+	counts.Unlock()
+	if known {
+		return n
+	}
+	n = count(text)
+	counts.Lock()
+	defer counts.Unlock()
+	if counts.byHash == nil || len(counts.byHash) >= maxRemembered {
+		counts.byHash = map[uint64]int{}
+	}
+	counts.byHash[hash] = n
+	return n
+}
+
+func count(text string) int {
 	ranks := vocabulary()
 	n := 0
 	for text != "" {
