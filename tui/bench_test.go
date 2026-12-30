@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -153,13 +154,21 @@ func BenchmarkKeys(b *testing.B) {
 		}
 	}
 	nothing := func() {}
+	sixels := func(use bool) func() {
+		return func() {
+			if f.SixelCell.W, f.SixelCell.H = 0, 0; use {
+				f.SixelCell.W, f.SixelCell.H = 10, 20
+			}
+		}
+	}
 	for _, bench := range []struct {
 		name    string
 		at      route
 		prepare func()
 		events  []tcell.Event
 	}{
-		{"cards", route{page: "characters"}, nothing, []tcell.Event{letter("j"), letter("j"), letter("j"), letter("k"), letter("k"), letter("l")}},
+		{"cards-sixel", route{page: "characters"}, sixels(true), []tcell.Event{letter("j"), letter("j"), letter("j"), letter("k"), letter("k"), letter("l")}},
+		{"cards", route{page: "characters"}, sixels(false), []tcell.Event{letter("j"), letter("j"), letter("j"), letter("k"), letter("k"), letter("l")}},
 		{"search", route{page: "characters"}, func() { f.Focus("nav/search") }, typing},
 		{"character", route{page: "character", id: data.CharacterID(strings.Repeat("ab", 32), "0")}, nothing, []tcell.Event{letter("j"), letter("k")}},
 		{"chats", route{page: "chats"}, nothing, []tcell.Event{letter("j"), letter("j"), letter("k")}},
@@ -182,10 +191,14 @@ func BenchmarkKeys(b *testing.B) {
 					f.Handle(event, f.draw)
 				}
 				i, before := 0, tty.written.Load()
+				longest := time.Duration(0)
 				for b.Loop() {
+					start := time.Now()
 					f.Handle(bench.events[i%len(bench.events)], f.draw)
+					longest = max(longest, time.Since(start))
 					i++
 				}
+				b.ReportMetric(float64(longest.Microseconds())/1000, "longest-ms/op")
 				b.ReportMetric(float64(tty.written.Load()-before)/float64(b.N), "written/op")
 			})
 			f.do(func() {
@@ -229,6 +242,53 @@ func BenchmarkOpenChat(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkResize draws the long chat in two widths.
+func BenchmarkResize(b *testing.B) {
+	f, _ := startHeavy(b)
+	f.visit(route{page: "chats", id: longChat})
+	screen := f.screen
+	f.do(func() {
+		for b.Loop() {
+			for _, width := range []int{120, 140} {
+				screen.SetSize(width, 60)
+				f.Handle(tcell.NewEventResize(width, 60), f.draw)
+			}
+		}
+	})
+}
+
+// BenchmarkBrowse goes down through all pictures, and reports what is left in
+// memory then.
+func BenchmarkBrowse(b *testing.B) {
+	for _, sixels := range []bool{false, true} {
+		b.Run(fmt.Sprintf("sixels=%v", sixels), func(b *testing.B) {
+			f, _ := startHeavy(b)
+			if sixels {
+				f.do(func() { f.SixelCell.W, f.SixelCell.H = 10, 20 })
+			}
+			f.visit(route{page: "characters"})
+			longest, before := time.Duration(0), runtime.NumGoroutine()
+			for b.Loop() {
+				for range 600 {
+					f.do(func() {
+						start := time.Now()
+						f.Handle(tcell.NewEventKey(tcell.KeyRune, "j", 0), f.draw)
+						longest = max(longest, time.Since(start))
+					})
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			time.Sleep(2 * time.Second)
+			runtime.GC()
+			var memory runtime.MemStats
+			runtime.ReadMemStats(&memory)
+			b.ReportMetric(float64(longest.Microseconds())/1000, "longest-ms/op")
+			b.ReportMetric(float64(memory.HeapAlloc>>20), "heap-MB/op")
+			b.ReportMetric(float64(runtime.NumGoroutine()-before), "goroutines/op")
+		})
+	}
 }
 
 // BenchmarkChanges measures how long a change to the long chat keeps everything
