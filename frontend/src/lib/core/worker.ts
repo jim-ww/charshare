@@ -45,12 +45,12 @@ async function pbkdf2(passphrase: string, salt: Uint8Array<ArrayBuffer>, iterati
 
 const DOWNLOAD_ATTEMPTS = 3;
 
-async function download(): Promise<Uint8Array<ArrayBuffer>> {
+async function load(imports: WebAssembly.Imports): Promise<WebAssembly.Instance> {
 	for (let attempt = 1; ; attempt++) {
 		try {
 			const response = await fetch(wasmUrl);
-			if (!response.ok) throw new Error(`HTTP ${response.status}`);
-			return new Uint8Array(await response.arrayBuffer());
+			if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+			return await compile(response.body, imports);
 		} catch (error) {
 			if (attempt === DOWNLOAD_ATTEMPTS) throw error;
 			await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
@@ -58,11 +58,29 @@ async function download(): Promise<Uint8Array<ArrayBuffer>> {
 	}
 }
 
-// Some hosts label the file as gzip-encoded, so the browser has already
-// unpacked it. fflate also covers Safari before 16.4, which has no
-// DecompressionStream.
-function unpack(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
-	return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+/** Compiles the file while it arrives, where possible. Safari before 16.4 has no
+ *  DecompressionStream. */
+async function compile(body: ReadableStream<Uint8Array<ArrayBuffer>>, imports: WebAssembly.Imports): Promise<WebAssembly.Instance> {
+	const reader = body.getReader();
+	const { value: start = new Uint8Array() } = await reader.read();
+	const rest = new ReadableStream<Uint8Array<ArrayBuffer>>({
+		start: (controller) => controller.enqueue(start),
+		async pull(controller) {
+			const { done, value } = await reader.read();
+			if (done) controller.close();
+			else controller.enqueue(value);
+		}
+	});
+	// Some hosts label the file as gzip-encoded, so the browser has already
+	// unpacked it.
+	const packed = start[0] === 0x1f && start[1] === 0x8b;
+	const wasm = (stream: ReadableStream) => new Response(stream, { headers: { 'content-type': 'application/wasm' } });
+	if (!packed) return (await WebAssembly.instantiateStreaming(wasm(rest), imports)).instance;
+	if (typeof DecompressionStream === 'function') {
+		return (await WebAssembly.instantiateStreaming(wasm(rest.pipeThrough(new DecompressionStream('gzip'))), imports)).instance;
+	}
+	const bytes = gunzipSync(new Uint8Array(await new Response(rest).arrayBuffer()));
+	return (await WebAssembly.instantiate(bytes, imports)).instance;
 }
 
 function fail(error: unknown): void {
@@ -70,9 +88,8 @@ function fail(error: unknown): void {
 }
 
 async function start(): Promise<void> {
-	const bytes = unpack(await download());
 	const go = new Go();
-	const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
+	const instance = await load(go.importObject);
 	scope.coreStorage = storage;
 	scope.corePBKDF2 = pbkdf2;
 	scope.coreEvent = (id, event) => postMessage({ type: 'event', id: Number(id), event });
