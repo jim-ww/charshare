@@ -43,8 +43,8 @@
 		isNetworkLoadingMore,
 		isSearching,
 		loadMoreNetwork,
-		matchesQuery,
 		nextTag,
+		queryMatcher,
 		refreshNetwork,
 		runSearch,
 		setNetworkSortOrder,
@@ -53,6 +53,7 @@
 		sortByPublishedAt,
 		wantedQuery,
 	} from "$lib/state/search.svelte";
+	import { renderInSteps } from "$lib/renderInSteps.svelte";
 	import { m } from "$lib/paraglide/messages.js";
 
 	type ListFilter = "all" | "mine" | "saved" | "published" | "network";
@@ -160,6 +161,7 @@
 		// Selected tags don't apply to an "@" author lookup or a "fork:" link —
 		// see runSearch.
 		const trimmed = isAuthorQuery || isForkQuery ? rawQuery : effectiveQuery();
+		const matches = queryMatcher(trimmed);
 		const me = getCurrentUser();
 
 		const combined = new Map<string, Character>();
@@ -171,10 +173,10 @@
 			const localMatches = [
 				...myCharacters,
 				...savedCharacters,
-			].filter((c) => !trimmed || matchesQuery(c, trimmed));
+			].filter(matches);
 			for (const c of localMatches) combined.set(c.id, c);
 			for (const c of networkResults) {
-				if (!trimmed || matchesQuery(c, trimmed)) {
+				if (matches(c)) {
 					if (!combined.has(c.id))
 						combined.set(c.id, c);
 				}
@@ -217,6 +219,7 @@
 		}
 		return list;
 	});
+	const rendered = renderInSteps(() => results.length, 36, 12);
 </script>
 
 <PullToRefresh onrefresh={handlePullRefresh}>
@@ -437,7 +440,7 @@
 		<div
 			class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6"
 		>
-			{#each results as character (character.id)}
+			{#each results.slice(0, rendered.count) as character (character.id)}
 				<CharacterCard {character} />
 			{/each}
 		</div>
