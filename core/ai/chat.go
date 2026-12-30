@@ -115,50 +115,52 @@ func (a *AI) ChatTokens(chat *data.Chat, c Character) int {
 
 // Send adds the user's message and streams a reply to it.
 func (a *AI) Send(ctx context.Context, chatID string, c Character, text string, emit func(Event)) error {
-	chat, message, err := a.Data.AddMessage(chatID, data.RoleUser, text)
-	if err != nil {
-		return err
-	}
-	return a.reply(ctx, chat, message.ID, c, emit)
+	return a.reply(ctx, c, emit, func(d *data.Data) (*data.Chat, string, error) {
+		chat, message, err := d.AddMessage(chatID, data.RoleUser, text)
+		return chat, message.ID, err
+	})
 }
 
 // Continue adds another reply without a new message from the user.
 func (a *AI) Continue(ctx context.Context, chatID string, c Character, emit func(Event)) error {
-	chat, err := a.Data.Chat(chatID)
-	if err != nil {
-		return err
-	}
-	last := ""
-	if path := chat.ActivePath(); len(path) > 0 {
-		last = path[len(path)-1].ID
-	}
-	return a.reply(ctx, chat, last, c, emit)
+	return a.reply(ctx, c, emit, func(d *data.Data) (*data.Chat, string, error) {
+		chat, err := d.Chat(chatID)
+		if err != nil {
+			return nil, "", err
+		}
+		last := ""
+		if path := chat.ActivePath(); len(path) > 0 {
+			last = path[len(path)-1].ID
+		}
+		return chat, last, nil
+	})
 }
 
 // Regenerate adds an alternative to a reply, keeping the old one.
 func (a *AI) Regenerate(ctx context.Context, chatID, messageID string, c Character, emit func(Event)) error {
-	chat, err := a.Data.Chat(chatID)
-	if err != nil {
-		return err
-	}
-	history, err := pathTo(chat, messageID)
-	if err != nil {
-		return err
-	}
-	return a.reply(ctx, chat, string(history[len(history)-1].ParentID), c, emit)
+	return a.reply(ctx, c, emit, func(d *data.Data) (*data.Chat, string, error) {
+		chat, err := d.Chat(chatID)
+		if err != nil {
+			return nil, "", err
+		}
+		history, err := pathTo(chat, messageID)
+		if err != nil {
+			return nil, "", err
+		}
+		return chat, string(history[len(history)-1].ParentID), nil
+	})
 }
 
 // Resend replaces a message of the user, keeping the old one as an
 // alternative, and streams a reply to it. Unchanged text only gets a new reply.
 func (a *AI) Resend(ctx context.Context, chatID, messageID, text string, c Character, emit func(Event)) error {
-	chat, edited, err := a.Data.EditMessage(chatID, messageID, text)
-	if err != nil {
-		return err
-	}
-	if edited != nil {
-		messageID = edited.ID
-	}
-	return a.reply(ctx, chat, messageID, c, emit)
+	return a.reply(ctx, c, emit, func(d *data.Data) (*data.Chat, string, error) {
+		chat, edited, err := d.EditMessage(chatID, messageID, text)
+		if edited != nil {
+			messageID = edited.ID
+		}
+		return chat, messageID, err
+	})
 }
 
 // Extend continues a reply that stopped too early.
@@ -210,18 +212,27 @@ func pathTo(chat *data.Chat, messageID string) ([]data.Message, error) {
 	return path[:i+1], nil
 }
 
-// reply streams a new message in answer to parent, or a first one if it's
-// empty.
-func (a *AI) reply(ctx context.Context, chat *data.Chat, parent string, c Character, emit func(Event)) error {
-	var history []data.Message
-	if parent != "" {
-		var err error
-		if history, err = pathTo(chat, parent); err != nil {
+// reply streams a new message in answer to the one that prepare returns, or a
+// first one if it's empty. What prepare changes is saved together with it.
+func (a *AI) reply(ctx context.Context, c Character, emit func(Event), prepare func(*data.Data) (*data.Chat, string, error)) error {
+	var (
+		chat    *data.Chat
+		history []data.Message
+		message data.Message
+	)
+	if err := a.Data.Batch(func(d *data.Data) (err error) {
+		var parent string
+		if chat, parent, err = prepare(d); err != nil {
 			return err
 		}
-	}
-	_, message, err := a.Data.AddReply(chat.ID, parent, data.RoleCharacter, "")
-	if err != nil {
+		if parent != "" {
+			if history, err = pathTo(chat, parent); err != nil {
+				return err
+			}
+		}
+		_, message, err = d.AddReply(chat.ID, parent, data.RoleCharacter, "")
+		return err
+	}); err != nil {
 		return err
 	}
 	return a.stream(ctx, chat.ID, message, conversation(a.systemPrompt(chat, c), history), func(text string) string { return text }, emit)
