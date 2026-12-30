@@ -188,13 +188,31 @@ func (d *Data) SavedCharacters() ([]*SavedCharacter, error) {
 	}
 	all := []*SavedCharacter{}
 	for _, raw := range items.All() {
-		var saved SavedCharacter
-		if decode(raw, "character", &saved) == nil && saved.Character != nil {
-			saved.Character.Normalize()
-			all = append(all, &saved)
+		if saved := decodeSaved(raw); saved != nil {
+			all = append(all, saved)
 		}
 	}
 	return all, nil
+}
+
+// decodeSaved returns nil if it can't be read.
+func decodeSaved(raw jsontext.Value) *SavedCharacter {
+	var saved SavedCharacter
+	if decode(raw, "character", &saved) != nil || saved.Character == nil {
+		return nil
+	}
+	saved.Character.Normalize()
+	return &saved
+}
+
+// IsSaved is whether there is a readable copy of the character.
+func (d *Data) IsSaved(id string) (bool, error) {
+	items, err := d.load(savedCharactersKey)
+	if err != nil {
+		return false, err
+	}
+	raw, ok := items.Get(id)
+	return ok && decodeSaved(raw) != nil, nil
 }
 
 // SaveCharacter saves a copy or updates it. Once saved by the user, it stays

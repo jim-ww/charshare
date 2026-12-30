@@ -595,12 +595,12 @@ func importCharacter(d *data.Data, user string, published map[string]nostr.Event
 
 // ImportSavedCharacter restores a saved copy of someone's character.
 func ImportSavedCharacter(d *data.Data, character *data.Character) (data.Restored, error) {
-	existing, err := d.SavedCharacters()
+	exists, err := d.IsSaved(character.ID)
 	if err != nil {
 		return "", err
 	}
 	result := data.Added
-	if slices.ContainsFunc(existing, func(saved *data.SavedCharacter) bool { return saved.Character.ID == character.ID }) {
+	if exists {
 		result = data.Updated
 	}
 	_, err = d.SaveCharacter(character, false)
