@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"charshare/core/jsonx"
@@ -17,6 +18,9 @@ import (
 const (
 	connectTimeout = 5 * time.Second
 	writeTimeout   = 5 * time.Second
+	// silenceTimeout is how long a relay may take to answer a query with
+	// anything before it counts as unreachable.
+	silenceTimeout = 5 * time.Second
 	// failureBackoff is how long a relay that couldn't be reached is skipped.
 	failureBackoff = 30 * time.Second
 	maxRateLimit   = 5 * time.Minute
@@ -74,6 +78,7 @@ type link struct {
 	relay *relay
 	conn  Conn
 	done  chan struct{} // closed on disconnect
+	heard atomic.Int64  // messages from the relay
 
 	mu     sync.Mutex
 	closed bool
@@ -107,15 +112,15 @@ func (r *relay) recentlyFailed() bool {
 // callers share one attempt, which outlives any of them giving up.
 func (r *relay) connect(ctx context.Context, force bool) (*link, error) {
 	r.mu.Lock()
+	if !force && r.dialing == nil && !r.failedAt.IsZero() && time.Since(r.failedAt) < failureBackoff {
+		r.mu.Unlock()
+		return nil, errRecentlyFailed
+	}
 	if r.link != nil && r.link.alive() {
 		defer r.mu.Unlock()
 		return r.link, nil
 	}
 	if r.dialing == nil {
-		if !force && !r.failedAt.IsZero() && time.Since(r.failedAt) < failureBackoff {
-			r.mu.Unlock()
-			return nil, errRecentlyFailed
-		}
 		r.dialing = &dialing{done: make(chan struct{})}
 		go r.open(r.dialing)
 	}
@@ -155,6 +160,15 @@ func (r *relay) open(attempt *dialing) {
 	}
 	r.mu.Unlock()
 	close(attempt.done)
+}
+
+func (r *relay) setFailed(failed bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failedAt = time.Time{}
+	if failed {
+		r.failedAt = time.Now()
+	}
 }
 
 func (r *relay) disconnect() {
@@ -343,6 +357,8 @@ func (l *link) read() {
 		if err != nil {
 			return
 		}
+		l.heard.Add(1)
+		l.relay.setFailed(false)
 		l.handle(data)
 	}
 }

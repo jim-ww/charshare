@@ -211,6 +211,7 @@ func queryLink(ctx context.Context, l *link, filter Filter, event func(Event)) e
 		return err
 	}
 	defer s.close()
+	asked, heard := time.Now(), l.heard.Load()
 	select {
 	case <-s.stored:
 		return nil
@@ -224,6 +225,9 @@ func queryLink(ctx context.Context, l *link, filter Filter, event func(Event)) e
 	case <-l.done:
 		return errDisconnected
 	case <-ctx.Done():
+		if time.Since(asked) >= silenceTimeout && l.heard.Load() == heard {
+			l.relay.setFailed(true)
+		}
 		return ctx.Err()
 	}
 }

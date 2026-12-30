@@ -254,6 +254,46 @@ func TestDeadRelaysAreSkippedForAWhile(t *testing.T) {
 	})
 }
 
+func TestSilentRelaysAreSkippedForAWhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		up := serving(note("a"))
+		silent := &fakeRelay{reply: func(*fakeConn, []any) {}}
+		p := pool(map[string]*fakeRelay{"wss://silent": silent, "wss://up": up})
+		defer p.Disconnect()
+		took := func(want time.Duration) {
+			t.Helper()
+			start := time.Now()
+			got, err := query(t, p, "wss://silent", "wss://up")
+			expect(t, got, err, "a")
+			if time.Since(start) != want {
+				t.Errorf("took %v, want %v", time.Since(start), want)
+			}
+		}
+		took(queryTimeout)
+		took(0)
+		if urls := p.Reachable([]string{"wss://silent", "wss://up"}); len(urls) != 1 {
+			t.Errorf("got %v", urls)
+		}
+		silent.current.send("NOTICE", "back")
+		synctest.Wait()
+		took(queryTimeout)
+		time.Sleep(failureBackoff)
+		took(queryTimeout)
+		if silent.dials != 1 {
+			t.Errorf("connected %d times", silent.dials)
+		}
+
+		// Giving up early says nothing about the relay.
+		time.Sleep(failureBackoff)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		p.Query(ctx, []string{"wss://silent"}, notes, func(Event) {})
+		if len(p.Reachable([]string{"wss://silent", "wss://up"})) != 2 {
+			t.Error("skipped after a short wait")
+		}
+	})
+}
+
 func TestReconnectsAfterIdleDisconnect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &fakeRelay{}
