@@ -30,7 +30,7 @@ const (
 // fixture is a running app in a terminal that only exists in memory.
 type fixture struct {
 	*App
-	t      *testing.T
+	t      testing.TB
 	term   vt.MockTerm
 	screen tcell.Screen
 	ended  chan struct{}
@@ -56,7 +56,7 @@ func testPlatform(relays nostrtest.Network) (api.Platform, func()) {
 }
 
 // prepare puts data into a new folder that the app started next uses.
-func prepare(t *testing.T, mode network.Mode, change func(*api.Services)) {
+func prepare(t testing.TB, mode network.Mode, change func(*api.Services)) {
 	t.Helper()
 	t.Setenv(store.DirEnv, t.TempDir())
 	t.Setenv("HOME", t.TempDir())
@@ -79,13 +79,20 @@ func prepare(t *testing.T, mode network.Mode, change func(*api.Services)) {
 	}
 }
 
-func start(t *testing.T, relays nostrtest.Network) *fixture {
+func start(t testing.TB, relays nostrtest.Network) *fixture {
 	t.Helper()
 	if relays == nil {
 		relays = nostrtest.Network{testRelay: &nostrtest.Relay{}}
 	}
 	term := vt.NewMockTerm(vt.MockOptSize{X: 140, Y: 60}, vt.MockOptColors(1<<24))
-	screen, err := tcell.NewTerminfoScreenFromTty(term)
+	f := startIn(t, term, relays)
+	f.term = term
+	return f
+}
+
+func startIn(t testing.TB, tty tcell.Tty, relays nostrtest.Network) *fixture {
+	t.Helper()
+	screen, err := tcell.NewTerminfoScreenFromTty(tty)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +100,7 @@ func start(t *testing.T, relays nostrtest.Network) *fixture {
 		t.Fatal(err)
 	}
 	screen.EnableMouse(tcell.MouseButtonEvents | tcell.MouseDragEvents)
-	f := &fixture{t: t, term: term, screen: screen, ended: make(chan struct{})}
+	f := &fixture{t: t, screen: screen, ended: make(chan struct{})}
 	platform, closeStore := testPlatform(relays)
 	f.App = New(screen, platform, Keychain{
 		Save:   func(passphrase string) error { f.secret = passphrase; return nil },
@@ -312,7 +319,7 @@ type fakeAI struct {
 	failure int           // if set, the status of all answers
 }
 
-func newFakeAI(t *testing.T) *fakeAI {
+func newFakeAI(t testing.TB) *fakeAI {
 	f := &fakeAI{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -357,7 +364,7 @@ func (f *fakeAI) fail(status int) {
 	f.failure = status
 }
 
-func (f *fakeAI) use(t *testing.T, s *api.Services) {
+func (f *fakeAI) use(t testing.TB, s *api.Services) {
 	t.Helper()
 	if _, err := s.Data.SwitchProvider(data.OpenAICompatible); err != nil {
 		t.Fatal(err)
@@ -367,7 +374,7 @@ func (f *fakeAI) use(t *testing.T, s *api.Services) {
 	}
 }
 
-func addCharacter(t *testing.T, s *api.Services, name string) *data.OwnCharacter {
+func addCharacter(t testing.TB, s *api.Services, name string) *data.OwnCharacter {
 	t.Helper()
 	var d social.CharacterDraft
 	d.Name, d.Description, d.Personality, d.FirstMessage, d.Language, d.CommentsEnabled = name, "A quiet elf.", "Blunt, secretly caring.", "Hi {{user}}, I'm "+name+".", "en", true

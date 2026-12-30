@@ -1,0 +1,231 @@
+package tui
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
+
+	"charshare/core/api"
+	"charshare/core/data"
+	"charshare/core/network"
+	"charshare/core/store"
+)
+
+// quietTty counts what is written to a terminal, without the work of showing
+// it.
+type quietTty struct {
+	tcell.Tty
+	quiet   atomic.Bool
+	written atomic.Int64
+}
+
+func (q *quietTty) Write(b []byte) (int, error) {
+	q.written.Add(int64(len(b)))
+	if q.quiet.Load() {
+		return len(b), nil
+	}
+	return q.Tty.Write(b)
+}
+
+const (
+	benchCharacters = 500
+	benchChats      = 200
+	benchMessages   = 5000
+	benchResults    = 2000
+	longChat        = "chat-long"
+)
+
+var prose = strings.Repeat("She *glances over*, then says: \"You came back.\" (quietly) The rain hasn't stopped for days, and the lamps burn low. ", 200)
+
+func benchCharacter(i int, author, images string) *data.Character {
+	c := &data.Character{ID: data.CharacterID(author, fmt.Sprint(i)), Version: 1, Author: author, CreatedAt: float64(i), UpdatedAt: float64(i)}
+	c.Name, c.Description, c.Personality = fmt.Sprintf("Character %d", i), prose[:300+i%7*40], prose[:1500]
+	c.FirstMessage, c.Language, c.Tags = "Hello.", "en", []string{"fantasy", "elf", "slow-burn"}
+	c.Media = []data.Media{{URL: fmt.Sprintf("%s/%d.jpg", images, i), Type: "image"}}
+	return c
+}
+
+func benchChat(id, character string, messages int) *data.Chat {
+	chat := &data.Chat{ID: id, ActiveChild: map[string]string{}, CreatedAt: 1}
+	chat.CharacterID, chat.Name, chat.TTSProvider = character, "Chat "+id, &data.TTSProvider{Provider: "local"}
+	parent := ""
+	for i := range messages {
+		message := data.Message{ID: fmt.Sprintf("%s-message-%d", id, i), ParentID: data.Ref(parent), Role: data.RoleCharacter, CreatedAt: float64(i), UpdatedAt: float64(i)}
+		if message.Content = fmt.Sprint(i, " ", prose[:200+i%10*150]); i%2 == 1 {
+			message.Role = data.RoleUser
+		}
+		if chat.Messages = append(chat.Messages, message); parent == "" {
+			chat.RootID = data.Ref(message.ID)
+		} else {
+			chat.ActiveChild[parent] = message.ID
+		}
+		parent = message.ID
+	}
+	return chat
+}
+
+// startHeavy starts the app with much more data than most people have.
+func startHeavy(b *testing.B) (*fixture, *quietTty) {
+	b.Helper()
+	picture := image.NewRGBA(image.Rect(0, 0, 1024, 1536))
+	for y := range 1536 {
+		for x := range 1024 {
+			picture.SetRGBA(x, y, color.RGBA{uint8(x / 4), uint8(y / 6), uint8(x * y >> 12), 255})
+		}
+	}
+	var file bytes.Buffer
+	if err := jpeg.Encode(&file, picture, nil); err != nil {
+		b.Fatal(err)
+	}
+	images := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(file.Bytes()) }))
+	b.Cleanup(images.Close)
+	author := strings.Repeat("ab", 32)
+	prepare(b, network.Download, func(s *api.Services) {
+		characters, chats := map[string]any{}, map[string]any{}
+		for i := range benchCharacters {
+			c := benchCharacter(i, author, images.URL)
+			characters[c.ID] = data.SavedCharacter{Character: c}
+		}
+		for i := range benchChats {
+			chat := benchChat(fmt.Sprintf("chat-%d", i), data.CharacterID(author, fmt.Sprint(i)), 50)
+			chats[chat.ID] = chat
+		}
+		chats[longChat] = benchChat(longChat, data.CharacterID(author, "0"), benchMessages)
+		for key, value := range map[string]any{"saved-characters": characters, "chats": chats} {
+			if err := s.Vault.Set(store.Prefix+key, value); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	tty := &quietTty{Tty: vt.NewMockTerm(vt.MockOptSize{X: 140, Y: 60}, vt.MockOptColors(1<<24))}
+	f := startIn(b, tty, nil)
+	tty.quiet.Store(true)
+	f.until(func() bool { return !f.browser.loading })
+	f.do(func() {
+		if len(f.saved) != benchCharacters || len(f.chats) != benchChats+1 {
+			b.Errorf("%d characters and %d chats", len(f.saved), len(f.chats))
+		}
+		for i := range benchResults {
+			f.browser.network = append(f.browser.network, benchCharacter(i, strings.Repeat("cd", 32), images.URL+"/network"))
+		}
+	})
+	return f, tty
+}
+
+// BenchmarkKeys measures from a key press to the finished frame.
+func BenchmarkKeys(b *testing.B) {
+	f, tty := startHeavy(b)
+	letter := func(text string) *tcell.EventKey { return tcell.NewEventKey(tcell.KeyRune, text, 0) }
+	key := func(key tcell.Key) *tcell.EventKey { return tcell.NewEventKey(key, "", 0) }
+	ctrl := func(text string) *tcell.EventKey { return tcell.NewEventKey(tcell.KeyRune, text, tcell.ModCtrl) }
+	long := prose[:20_000]
+	typing := []tcell.Event{letter("a"), letter("b"), letter(" "), key(tcell.KeyBackspace), key(tcell.KeyBackspace), key(tcell.KeyBackspace)}
+	chat := route{page: "chats", id: longChat}
+	compose := func(draft string, normal bool) func() {
+		return func() {
+			f.chats[longChat].Draft = draft
+			f.Focus(composerID)
+			f.CursorToEnd(composerID)
+			if normal {
+				f.Normal()
+			}
+		}
+	}
+	describe := func(normal bool) func() {
+		return func() {
+			f.page.(*formPage).fields.Description = long
+			f.Focus("form/description")
+			f.CursorToEnd("form/description")
+			if normal {
+				f.Normal()
+			}
+		}
+	}
+	nothing := func() {}
+	for _, bench := range []struct {
+		name    string
+		at      route
+		prepare func()
+		events  []tcell.Event
+	}{
+		{"cards", route{page: "characters"}, nothing, []tcell.Event{letter("j"), letter("j"), letter("j"), letter("k"), letter("k"), letter("l")}},
+		{"search", route{page: "characters"}, func() { f.Focus("nav/search") }, typing},
+		{"character", route{page: "character", id: data.CharacterID(strings.Repeat("ab", 32), "0")}, nothing, []tcell.Event{letter("j"), letter("k")}},
+		{"chats", route{page: "chats"}, nothing, []tcell.Event{letter("j"), letter("j"), letter("k")}},
+		{"messages", chat, compose("", false), []tcell.Event{ctrl("k"), ctrl("k"), ctrl("k"), ctrl("j")}},
+		{"composer", chat, compose("", false), typing},
+		{"composer-long", chat, compose(long, false), typing},
+		{"composer-vim", chat, compose(long, true), []tcell.Event{letter("b"), letter("b"), letter("k"), letter("w"), letter("j"), letter("e")}},
+		{"form", route{page: "new"}, func() { f.Focus("form/name") }, typing},
+		{"form-long", route{page: "new"}, describe(false), typing},
+		{"form-vim", route{page: "new"}, describe(true), []tcell.Event{letter("b"), letter("b"), letter("k"), letter("w"), letter("j"), letter("e")}},
+		{"settings", route{page: "characters"}, func() { f.openSettings("general") }, []tcell.Event{key(tcell.KeyDown), key(tcell.KeyUp)}},
+		{"help", route{page: "characters"}, f.help, []tcell.Event{key(tcell.KeyDown), key(tcell.KeyUp)}},
+	} {
+		b.Run(bench.name, func(b *testing.B) {
+			f.do(func() { f.menu, f.dialogs = nil, nil; f.App.visit(bench.at) })
+			f.do(bench.prepare)
+			b.ReportAllocs()
+			f.do(func() {
+				for _, event := range bench.events {
+					f.Handle(event, f.draw)
+				}
+				i, before := 0, tty.written.Load()
+				for b.Loop() {
+					f.Handle(bench.events[i%len(bench.events)], f.draw)
+					i++
+				}
+				b.ReportMetric(float64(tty.written.Load()-before)/float64(b.N), "written/op")
+			})
+			f.do(func() {
+				if page, ok := f.page.(*formPage); ok {
+					page.saved = page.snapshot()
+				}
+			})
+		})
+	}
+}
+
+// BenchmarkReply measures the frame for each part of an answer.
+func BenchmarkReply(b *testing.B) {
+	f, tty := startHeavy(b)
+	f.visit(route{page: "chats", id: longChat})
+	f.do(func() {
+		id, text := f.chats[longChat].Messages[benchMessages-1].ID, ""
+		b.ReportAllocs()
+		before := tty.written.Load()
+		for b.Loop() {
+			if text += "word "; len(text) > 4000 {
+				text = ""
+			}
+			f.streaming[id] = text
+			f.showChat(f.chats[longChat])
+			f.Frame(f.draw)
+		}
+		b.ReportMetric(float64(tty.written.Load()-before)/float64(b.N), "written/op")
+		delete(f.streaming, id)
+	})
+}
+
+// BenchmarkOpenChat goes back and forth between two chats.
+func BenchmarkOpenChat(b *testing.B) {
+	f, _ := startHeavy(b)
+	f.do(func() {
+		for b.Loop() {
+			for _, id := range []string{longChat, "chat-1"} {
+				f.App.visit(route{page: "chats", id: id})
+				f.Frame(f.draw)
+			}
+		}
+	})
+}
