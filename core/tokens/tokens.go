@@ -42,10 +42,15 @@ var vocabulary = sync.OnceValue(func() map[string]int {
 
 // Count returns the number of tokens in text.
 func Count(text string) int {
+	ranks := vocabulary()
 	n := 0
 	for text != "" {
 		size := nextPiece(text)
-		n += len(split(text[:size]))
+		if _, ok := ranks[text[:size]]; ok {
+			n++ // most words are one token
+		} else {
+			n += len(split(text[:size]))
+		}
 		text = text[size:]
 	}
 	return n
