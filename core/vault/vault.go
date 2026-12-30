@@ -40,6 +40,7 @@ var (
 	ErrEnabled    = errors.New("Encryption is already enabled")
 	ErrDisabled   = errors.New("Encryption is not enabled")
 	ErrNotEmpty   = errors.New("There is already data here")
+	errDamaged    = errors.New("encrypted data is damaged")
 	errReserved   = errors.New("this key is reserved for encryption settings")
 )
 
@@ -49,6 +50,25 @@ type KDF func(passphrase string, salt []byte, iterations, size int) ([]byte, err
 func NativeKDF(passphrase string, salt []byte, iterations, size int) ([]byte, error) {
 	return pbkdf2.Key(sha256.New, passphrase, salt, iterations, size)
 }
+
+// GCM is AES-256-GCM with a nonce of 12 bytes and the tag at the end of the
+// sealed data. Browsers have a much faster native one.
+type GCM interface {
+	Seal(key, nonce, plain []byte) ([]byte, error)
+	Open(key, nonce, sealed []byte) ([]byte, error)
+}
+
+type nativeGCM struct{}
+
+func (nativeGCM) Seal(key, nonce, plain []byte) ([]byte, error) {
+	aead, err := newAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	return aead.Seal(nil, nonce, plain, nil), nil
+}
+
+func (nativeGCM) Open(key, nonce, sealed []byte) ([]byte, error) { return open(key, nonce, sealed) }
 
 type meta struct {
 	Version    int    `json:"version"`
@@ -66,6 +86,7 @@ type envelope struct {
 type Vault struct {
 	store store.Store
 	kdf   KDF
+	gcm   GCM
 
 	mu   sync.Mutex
 	key  []byte // nil while locked or not encrypted
@@ -83,8 +104,14 @@ type decoded struct {
 
 var hashSeed = maphash.MakeSeed()
 
-func Open(s store.Store, kdf KDF) (*Vault, error) {
-	v := &Vault{store: s, kdf: kdf}
+func Open(s store.Store, kdf KDF) (*Vault, error) { return OpenWith(s, kdf, nil) }
+
+// OpenWith uses the platform's own encryption for documents, unless gcm is nil.
+func OpenWith(s store.Store, kdf KDF, gcm GCM) (*Vault, error) {
+	if gcm == nil {
+		gcm = nativeGCM{}
+	}
+	v := &Vault{store: s, kdf: kdf, gcm: gcm}
 	return v, v.refresh()
 }
 
@@ -288,7 +315,7 @@ func (v *Vault) write(key string, data []byte) ([]byte, error) {
 	}
 	if v.meta != nil {
 		var err error
-		if data, err = encrypt(v.key, data); err != nil {
+		if data, err = v.encrypt(v.key, data); err != nil {
 			return nil, err
 		}
 	}
@@ -332,7 +359,7 @@ func (v *Vault) Enable(passphrase string) error {
 	if err != nil {
 		return err
 	}
-	put, err := v.convertAll(func(data []byte) ([]byte, error) { return encrypt(key, data) })
+	put, err := v.convertAll(func(data []byte) ([]byte, error) { return v.encrypt(key, data) })
 	if err != nil {
 		return err
 	}
@@ -452,26 +479,33 @@ func (v *Vault) convertAll(convert func([]byte) ([]byte, error)) (map[string][]b
 }
 
 func (v *Vault) decrypt(data []byte) ([]byte, error) {
-	if v.key == nil {
+	return v.decryptWith(v.key, data)
+}
+
+func (v *Vault) decryptWith(key, data []byte) ([]byte, error) {
+	if key == nil {
 		return nil, ErrLocked
 	}
 	var e envelope
 	if err := jsonx.Unmarshal(data, &e); err != nil {
 		return nil, err
 	}
-	return open(v.key, e.IV, e.Data)
+	if len(e.IV) != nonceSize {
+		return nil, errDamaged
+	}
+	return v.gcm.Open(key, e.IV, e.Data)
 }
 
-func encrypt(key, data []byte) ([]byte, error) {
+func (v *Vault) encrypt(key, data []byte) ([]byte, error) {
 	if key == nil {
 		return nil, ErrLocked
 	}
-	aead, err := newAEAD(key)
+	nonce := random(nonceSize)
+	sealed, err := v.gcm.Seal(key, nonce, data)
 	if err != nil {
 		return nil, err
 	}
-	nonce := random(nonceSize)
-	return jsonx.Marshal(envelope{IV: nonce, Data: aead.Seal(nil, nonce, data, nil)})
+	return jsonx.Marshal(envelope{IV: nonce, Data: sealed})
 }
 
 func open(key, nonce, data []byte) ([]byte, error) {
@@ -480,7 +514,7 @@ func open(key, nonce, data []byte) ([]byte, error) {
 		return nil, err
 	}
 	if len(nonce) != nonceSize {
-		return nil, errors.New("encrypted data is damaged")
+		return nil, errDamaged
 	}
 	return aead.Open(nil, nonce, data, nil)
 }

@@ -50,6 +50,7 @@ type Platform struct {
 	// if it fails.
 	OpenStore func() (store.Store, error)
 	KDF       vault.KDF
+	GCM       vault.GCM // nil for Go's own
 	FetchAI   ai.Fetch
 	DialRelay nostr.Dial
 	Network   *network.Policy
@@ -69,7 +70,7 @@ func Open(platform Platform) (*Services, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := vault.Open(s, platform.KDF)
+	v, err := vault.OpenWith(s, platform.KDF, platform.GCM)
 	if err != nil {
 		if closer, ok := s.(io.Closer); ok {
 			closer.Close()

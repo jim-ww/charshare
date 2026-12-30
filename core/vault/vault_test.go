@@ -298,3 +298,50 @@ func TestReadNoticesChanges(t *testing.T) {
 	v.Delete(key)
 	read("")
 }
+
+type countedGCM struct {
+	nativeGCM
+	sealed, opened int
+}
+
+func (c *countedGCM) Seal(key, nonce, plain []byte) ([]byte, error) {
+	c.sealed++
+	return c.nativeGCM.Seal(key, nonce, plain)
+}
+
+func (c *countedGCM) Open(key, nonce, sealed []byte) ([]byte, error) {
+	c.opened++
+	return c.nativeGCM.Open(key, nonce, sealed)
+}
+
+func TestPlatformGCM(t *testing.T) {
+	m := &memory{data: map[string][]byte{}}
+	gcm := &countedGCM{}
+	v, err := OpenWith(m, NativeKDF, gcm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Set("charshare:a", "before")
+	if err := v.Enable("one"); err != nil {
+		t.Fatal(err)
+	}
+	v.Set("charshare:b", "after")
+	if gcm.sealed != 2 {
+		t.Errorf("used %d times", gcm.sealed)
+	}
+	plain := open_(t, m) // the format is the same
+	if err := plain.Unlock("one"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, plain, "charshare:a", "before")
+	check(t, plain, "charshare:b", "after")
+	plain.Set("charshare:c", "native")
+	check(t, v, "charshare:c", "native")
+	if gcm.opened == 0 {
+		t.Error("not used for reading")
+	}
+	m.data["charshare:c"] = bytes.Replace(m.data["charshare:c"], []byte(`"iv":"`), []byte(`"iv":"AAAA`), 1)
+	if _, err := v.Get("charshare:c", new(string)); err == nil {
+		t.Error("damaged document accepted")
+	}
+}
