@@ -3,7 +3,23 @@ import type { CharacterFields } from '$lib/types/character';
 
 /** Estimates tokens the way OpenAI's models count them. Others differ a bit. */
 export function countTokens(texts: string[]): Promise<number[]> {
-	return callCore('tokens.count', texts);
+	return new Promise((resolve, reject) => {
+		if (waiting.push({ texts, resolve, reject }) === 1) queueMicrotask(countWaiting);
+	});
+}
+
+// Calls made together, as by a list of characters, go to the core as one.
+let waiting: { texts: string[]; resolve(counts: number[]): void; reject(error: unknown): void }[] = [];
+
+async function countWaiting(): Promise<void> {
+	const calls = waiting;
+	waiting = [];
+	try {
+		const counts = await callCore<number[]>('tokens.count', calls.flatMap(({ texts }) => texts));
+		for (const { texts, resolve } of calls) resolve(counts.splice(0, texts.length));
+	} catch (error) {
+		for (const { reject } of calls) reject(error);
+	}
 }
 
 /** Compact form of a count, such as `1.2k`. */
