@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/tty"
 	"github.com/gdamore/tcell/v3/vt"
 
 	"charshare/core/api"
@@ -29,6 +30,15 @@ type quietTty struct {
 	tcell.Tty
 	quiet   atomic.Bool
 	written atomic.Int64
+	width   atomic.Int64 // if it isn't 0
+}
+
+func (q *quietTty) WindowSize() (tty.WindowSize, error) {
+	size, err := q.Tty.WindowSize()
+	if width := q.width.Load(); width > 0 {
+		size.Width = int(width)
+	}
+	return size, err
 }
 
 func (q *quietTty) Write(b []byte) (int, error) {
@@ -114,8 +124,8 @@ func startHeavy(b *testing.B) (*fixture, *quietTty) {
 	tty.quiet.Store(true)
 	f.until(func() bool { return !f.browser.loading })
 	f.do(func() {
-		if len(f.saved) != benchCharacters || len(f.chats) != benchChats+1 {
-			b.Errorf("%d characters and %d chats", len(f.saved), len(f.chats))
+		if len(f.saved) != benchCharacters || len(f.list) != benchChats+1 {
+			b.Errorf("%d characters and %d chats", len(f.saved), len(f.list))
 		}
 		for i := range benchResults {
 			f.browser.network = append(f.browser.network, benchCharacter(i, strings.Repeat("cd", 32), images.URL+"/network"))
@@ -184,6 +194,7 @@ func BenchmarkKeys(b *testing.B) {
 	} {
 		b.Run(bench.name, func(b *testing.B) {
 			f.do(func() { f.menu, f.dialogs = nil, nil; f.App.visit(bench.at) })
+			f.until(func() bool { return bench.at.id != longChat || f.chats[longChat] != nil })
 			f.do(bench.prepare)
 			b.ReportAllocs()
 			f.do(func() {
@@ -213,7 +224,7 @@ func BenchmarkKeys(b *testing.B) {
 // BenchmarkReply measures the frame for each part of an answer.
 func BenchmarkReply(b *testing.B) {
 	f, tty := startHeavy(b)
-	f.visit(route{page: "chats", id: longChat})
+	f.openChatPage(longChat)
 	f.do(func() {
 		id, text := f.chats[longChat].Messages[benchMessages-1].ID, ""
 		b.ReportAllocs()
@@ -234,25 +245,28 @@ func BenchmarkReply(b *testing.B) {
 // BenchmarkOpenChat goes back and forth between two chats.
 func BenchmarkOpenChat(b *testing.B) {
 	f, _ := startHeavy(b)
-	f.do(func() {
-		for b.Loop() {
-			for _, id := range []string{longChat, "chat-1"} {
-				f.App.visit(route{page: "chats", id: id})
-				f.Frame(f.draw)
-			}
+	for b.Loop() {
+		for _, id := range []string{longChat, "chat-1"} {
+			f.openChatPage(id)
+			f.do(func() { f.Frame(f.draw) })
 		}
-	})
+	}
+}
+
+func (f *fixture) openChatPage(id string) {
+	f.visit(route{page: "chats", id: id})
+	f.until(func() bool { return f.chats[id] != nil })
 }
 
 // BenchmarkResize draws the long chat in two widths.
 func BenchmarkResize(b *testing.B) {
-	f, _ := startHeavy(b)
-	f.visit(route{page: "chats", id: longChat})
-	screen := f.screen
+	f, tty := startHeavy(b)
+	f.openChatPage(longChat)
 	f.do(func() {
 		for b.Loop() {
 			for _, width := range []int{120, 140} {
-				screen.SetSize(width, 60)
+				tty.width.Store(int64(width))
+				f.screen.Sync()
 				f.Handle(tcell.NewEventResize(width, 60), f.draw)
 			}
 		}
@@ -302,11 +316,9 @@ func BenchmarkChanges(b *testing.B) {
 			b.Error(err)
 		}
 		f.preferences, _ = f.Data.Preferences()
-		chat, _ := f.Data.Chat(longChat)
-		f.showChat(chat)
 		f.useNetwork(networkSettings{network.Settings{Mode: network.Full}, true})
-		f.App.visit(route{page: "chats", id: longChat})
 	})
+	f.openChatPage(longChat)
 	path := func() []data.Message { return f.chats[longChat].ActivePath() }
 	last := func() data.Message { return path()[len(path())-1] }
 	press := func(before data.Message, name string) {
