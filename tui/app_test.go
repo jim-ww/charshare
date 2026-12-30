@@ -1833,7 +1833,7 @@ func TestSelectionAfterSearch(t *testing.T) {
 		addCharacter(t, s, "Wizard")
 	})
 	f := start(t, nil)
-	f.see("Other 0")
+	f.see("Other ")
 	f.enter("nav/search", "wizard")
 	f.see("Wizard")
 	f.until(func() bool { return strings.HasPrefix(f.Current(), "characters/card/") })
@@ -1849,12 +1849,15 @@ func TestSelectionAfterSearch(t *testing.T) {
 	f.until(func() bool { return f.browser.query == "" })
 	f.send(tcell.KeyEnter, 0)
 	f.until(func() bool { return strings.HasPrefix(f.Current(), "characters/card/") })
+	var first string // the latest, if they were made in different seconds
 	f.do(func() {
-		if c := f.browser.current(f.browser.results()); c.Name != "Other 0" {
+		results := f.browser.results()
+		if c := f.browser.current(results); c != results[0] {
 			t.Errorf("%s is selected", c.Name)
 		}
+		first = results[0].Name
 	})
-	f.see("Other 0")
+	f.see(first)
 	f.see("▎               O") // the bar next to the selected one
 }
 

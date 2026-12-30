@@ -210,6 +210,7 @@ type fileDialog struct {
 	extensions []string // of files to show, or none when saving
 	path       string
 	saving     bool
+	ordered    bool // the content is from saved data, which may still be changing
 	then       func(path string)
 	listed     string // the folder that entries are from
 	entries    []os.DirEntry
@@ -269,13 +270,14 @@ func (a *App) saveFile(name string, build func() ([]byte, error), done func()) *
 	d := &fileDialog{title: m("tui_file_save"), path: filepath.Join(startFolder(), name), saving: true}
 	a.pickFile(d, func(path string) {
 		write := func() {
-			written(a, func(context.Context) (struct{}, error) {
+			work := func() (struct{}, error) {
 				content, err := build()
 				if err != nil {
 					return struct{}{}, err
 				}
 				return struct{}{}, os.WriteFile(path, content, 0o600)
-			}, func(_ struct{}, err error) {
+			}
+			finish := func(_ struct{}, err error) {
 				if err != nil {
 					a.notify(m("data_tab_export_failed", "message", err.Error()), noticeError, 0)
 					return
@@ -284,7 +286,12 @@ func (a *App) saveFile(name string, build func() ([]byte, error), done func()) *
 					done()
 				}
 				a.notify(m("tui_file_saved", "path", path), noticeSuccess, noticeTime)
-			})
+			}
+			if d.ordered {
+				stored(a, work, finish)
+			} else {
+				written(a, func(context.Context) (struct{}, error) { return work() }, finish)
+			}
 		}
 		if _, err := os.Lstat(path); err == nil {
 			a.ask(m("tui_file_replace"), path, m("import_conflict_replace"), true, write)

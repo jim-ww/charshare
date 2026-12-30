@@ -9,10 +9,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"charshare/core/api"
 	"charshare/core/data"
@@ -396,5 +399,26 @@ func TestImageConnections(t *testing.T) {
 	}
 	if n := connections.Load(); n > 2 {
 		t.Errorf("made %d connections for 20 images", n)
+	}
+}
+
+// TestExportWhileSaving exports a chat with a change that isn't saved yet.
+func TestExportWhileSaving(t *testing.T) {
+	f, _, id := startChatting(t)
+	path := filepath.Join(t.TempDir(), "chat.json")
+	hold := make(chan struct{})
+	f.do(func() {
+		f.changes.add(func() { <-hold })
+		f.updateChat(id, map[string]any{"name": "New talk"})
+		f.saveFile("chat.json", func() ([]byte, error) {
+			out, err := f.Data.ExportChat(id)
+			return []byte(out), err
+		}, nil).ordered = true
+	})
+	f.enter("file/path", path)
+	time.AfterFunc(50*time.Millisecond, func() { close(hold) })
+	f.quit() // which waits for both
+	if content, err := os.ReadFile(path); err != nil || !strings.Contains(string(content), "New talk") {
+		t.Errorf("exported %.200q, %v", content, err)
 	}
 }

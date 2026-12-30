@@ -66,7 +66,8 @@ func (d *importDialog) start() {
 	}
 	a.saveUnsaved()
 	restore := func(replace []backup.Item, done func([]backup.Summary)) {
-		written(a, func(ctx context.Context) ([]backup.Summary, error) {
+		ctx := a.writes
+		stored(a, func() ([]backup.Summary, error) {
 			return a.Backup.Import(ctx, d.file, only, replace)
 		}, func(summaries []backup.Summary, err error) {
 			if err != nil {

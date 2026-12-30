@@ -315,7 +315,7 @@ func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.ChatSummary) {
 			a.saveFile(safeName(chat.Name, "chat")+".json", func() ([]byte, error) {
 				out, err := a.Data.ExportChat(chat.ID)
 				return []byte(out), err
-			}, nil)
+			}, nil).ordered = true
 		}},
 		{Label: m("chat_sidebar_view_character"), Do: func() { a.visit(route{page: "character", id: chat.CharacterID}) }},
 		{Label: m("tui_key_persona"), Do: func() { a.chooseChatPersona(chat.ID) }},

@@ -259,7 +259,7 @@ func (s *settings) drawPersonas(c *ui.Column) {
 			a.saveFile(safeName(a.personaName(p), "persona")+".json", func() ([]byte, error) {
 				text, err := a.Data.ExportPersona(p.ID)
 				return []byte(text), err
-			}, nil)
+			}, nil).ordered = true
 		}
 		if flow.Button(id+"/delete", m("personas_tab_delete"), enabled(ui.Danger, len(a.personas) > 1)) {
 			f.failure = ""
