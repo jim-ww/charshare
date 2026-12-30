@@ -124,7 +124,7 @@ func (a *App) chatGroups() (out []chatGroup) {
 		}
 		out[i].chats = append(out[i].chats, chat)
 	}
-	latest := func(x, y *data.Chat) int { return cmp.Compare(y.LastActivity(), x.LastActivity()) }
+	latest := func(x, y *data.Chat) int { return cmp.Compare(a.conversation(y).latest, a.conversation(x).latest) }
 	for _, group := range out {
 		slices.SortStableFunc(group.chats, latest)
 	}
@@ -143,8 +143,8 @@ func (p *chatPage) shown(group chatGroup) *data.Chat {
 	return group.chats[0]
 }
 
-func messageCount(chat *data.Chat) string {
-	count := len(chat.ActivePath())
+func (a *App) messageCount(chat *data.Chat) string {
+	count := len(a.conversation(chat).path)
 	if count == 1 {
 		return m("chat_message_count_one")
 	}
@@ -246,7 +246,7 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 	}
 	text := width - 7
 	a.Print(r.X+6, r.Y, ui.Truncate(ui.OneLine(name), text), ui.Style{Color: a.Theme.BaseContent, Bold: true})
-	about := messageCount(shown)
+	about := a.messageCount(shown)
 	if character == nil || shown.Name != character.Name {
 		about = ui.Truncate(ui.OneLine(shown.Name), max(text-ui.Width(about)-3, 0)) + " · " + about
 	}
@@ -263,7 +263,7 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 		if a.row(id, ui.Rect{X: r.X + 5, Y: r.Y, W: r.W - 8, H: 1}, p.id == chat.ID) || a.Focused(id) && a.Hit("right") {
 			a.visit(route{page: "chats", id: chat.ID})
 		}
-		count := messageCount(chat)
+		count := a.messageCount(chat)
 		name := ui.Truncate(ui.OneLine(chat.Name), max(r.W-10-ui.Width(count), 0))
 		x := r.X + 6 + a.Print(r.X+6, r.Y, name, ui.Style{Color: a.Theme.BaseContent})
 		a.Print(x+1, r.Y, count, ui.Style{Color: a.Theme.Faint()})
@@ -297,7 +297,7 @@ func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
 		{Label: m("tui_chat_import_file"), Do: func() { a.importChat(chat.CharacterID) }},
 		{Label: m("tui_chat_import_site"), Do: func() { a.importSiteChat(chat.CharacterID) }},
 		{Label: m("chat_sidebar_delete"), Do: func() {
-			about := m("tui_chat_delete_message", "name", chat.Name, "count", messageCount(chat), "date", time.UnixMilli(int64(chat.LastActivity())).Format("Jan 2, 2006, 15:04"))
+			about := m("tui_chat_delete_message", "name", chat.Name, "count", a.messageCount(chat), "date", time.UnixMilli(int64(a.conversation(chat).latest)).Format("Jan 2, 2006, 15:04"))
 			a.ask(m("chat_sidebar_delete_title"), about, m("chat_sidebar_delete_confirm"), true, func() {
 				if a.route().id == chat.ID {
 					a.visit(route{page: "chats"})

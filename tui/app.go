@@ -77,6 +77,7 @@ type App struct {
 	chatErrors    map[string]*aiProblem
 	expandedChats map[string]bool // characters with all their chats shown
 	bubbles       map[bubbleKey]*bubble
+	conversations map[string]*conversation // by chat
 
 	personas        []*data.Persona
 	own             []*data.OwnCharacter

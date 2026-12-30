@@ -209,7 +209,7 @@ func BenchmarkReply(b *testing.B) {
 				text = ""
 			}
 			f.streaming[id] = text
-			f.showChat(f.chats[longChat])
+			f.showText(f.chats[longChat], id, text)
 			f.Frame(f.draw)
 		}
 		b.ReportMetric(float64(tty.written.Load()-before)/float64(b.N), "written/op")

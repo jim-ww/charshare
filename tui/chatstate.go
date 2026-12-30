@@ -16,6 +16,7 @@ import (
 
 func (a *App) showChats(chats []*data.Chat) {
 	a.chats, a.chatOrder = map[string]*data.Chat{}, nil
+	clear(a.conversations)
 	for _, chat := range chats {
 		a.showChat(chat)
 	}
@@ -35,10 +36,12 @@ func (a *App) showChat(chat *data.Chat) {
 		}
 	}
 	a.chats[chat.ID] = chat
+	a.changed(chat)
 }
 
 func (a *App) unshowChat(id string) {
 	delete(a.chats, id)
+	delete(a.conversations, id)
 	a.chatOrder = slices.DeleteFunc(a.chatOrder, func(other string) bool { return other == id })
 }
 
@@ -213,7 +216,7 @@ func (a *App) reply(chatID string, run func(ctx context.Context, emit func(ai.Ev
 					message, original = e.MessageID, e.Content
 					refresh()
 				} else if chat := a.chats[chatID]; chat != nil {
-					a.showChat(chat)
+					a.showText(chat, e.MessageID, e.Content)
 				}
 			})
 		})
@@ -243,6 +246,6 @@ func (a *App) chatsWith(characterID string) (out []*data.Chat) {
 			out = append(out, chat)
 		}
 	}
-	slices.SortStableFunc(out, func(x, y *data.Chat) int { return cmp.Compare(y.LastActivity(), x.LastActivity()) })
+	slices.SortStableFunc(out, func(x, y *data.Chat) int { return cmp.Compare(a.conversation(y).latest, a.conversation(x).latest) })
 	return out
 }

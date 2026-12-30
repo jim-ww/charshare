@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"charshare/core/data"
 	"charshare/tui/ui"
@@ -38,7 +39,7 @@ func (p *chatPage) scrollID() string { return "chat/messages/" + p.id }
 
 // choose selects another message, further down for more than 0.
 func (p *chatPage) choose(chat *data.Chat, by int) {
-	path := chat.ActivePath()
+	path := p.app.conversation(chat).path
 	message := p.message(path)
 	if message == nil {
 		return
@@ -98,9 +99,9 @@ func (p *chatPage) navigate(chat *data.Chat, r ui.Rect) {
 	if !writing && !a.Idle() {
 		return
 	}
-	message := p.message(chat.ActivePath())
+	message := p.message(a.conversation(chat).path)
 	switch {
-	case !writing && message == p.last(chat) && a.Hit("down"), !writing && a.Hit("enter"):
+	case !writing && a.Hit("enter"):
 		a.Focus(composerID)
 	case message != nil && (!writing || chat.Draft == "") && a.Hit("left"):
 		a.Press("chat/message/" + message.ID + "/previous")
@@ -111,21 +112,37 @@ func (p *chatPage) navigate(chat *data.Chat, r ui.Rect) {
 	}
 }
 
-func (p *chatPage) last(chat *data.Chat) *data.Message {
-	return (&messageList{}).message(chat.ActivePath())
-}
-
 func (p *chatPage) drawMessages(r ui.Rect, chat *data.Chat, character *data.Character) {
-	a, path := p.app, chat.ActivePath()
+	a := p.app
+	conversation := a.conversation(chat)
+	path := conversation.path
 	selected := p.message(path)
 	a.Scroll(p.scrollID(), r, true, func(c *ui.Column) {
 		start := c.Y
 		p.places = p.places[:0]
 		c.X, c.W = c.X+1, c.W-2
 		c.Gap(1)
+		in := bubbleContext{chat: chat, character: character, userName: a.chatUserName(chat)}
+		layout := messageLayout{name: character.Name, userName: in.userName, day: time.Now().Format(time.DateOnly), width: c.W}
 		for i := range path {
 			message, top := &path[i], c.Y
-			a.drawMessage(c, message, bubbleContext{chat: chat, character: character, userName: a.chatUserName(chat), selected: message == selected})
+			in.selected = message == selected
+			layout.id, layout.content, layout.selected = message.ID, message.Content, in.selected
+			layout.streaming = a.isStreaming(message.ID)
+			layout.version, layout.others = 0, 0
+			if versions := conversation.versions[message.ParentID]; len(versions) > 1 {
+				layout.version, layout.others = slices.Index(versions, message.ID), len(versions)
+			}
+			known := &conversation.layouts[i]
+			layout.height = known.height
+			// Keys can be about the selected one while it's out of view.
+			if layout != *known || in.selected || string(chat.EditingMessageID) == message.ID || a.Visible(ui.Rect{Y: c.Y, H: known.height}, 8) {
+				a.drawMessage(c, message, in)
+				layout.height = c.Y - top
+			} else {
+				c.Y += known.height
+			}
+			*known = layout
 			area := ui.Rect{X: r.X, Y: top, W: r.W - 1, H: c.Y - top}
 			p.places = append(p.places, place{message.ID, top - start, c.Y - start})
 			if message == selected && p.reveal {
@@ -213,10 +230,12 @@ func (a *App) anotherChat(chat *data.Chat) func() {
 }
 
 // switchVersion shows the version after this one, or the first one.
-func (p *chatPage) switchVersion(chat *data.Chat, messageID string) {
-	versions := chat.Siblings(messageID)
-	at := slices.IndexFunc(versions, func(m data.Message) bool { return m.ID == messageID })
-	next := versions[(at+1)%len(versions)].ID
+func (p *chatPage) switchVersion(chat *data.Chat, message *data.Message) {
+	versions := p.app.conversation(chat).versions[message.ParentID]
+	if len(versions) == 0 {
+		return
+	}
+	next := versions[(slices.Index(versions, message.ID)+1)%len(versions)]
 	p.app.changeChat(func() (*data.Chat, error) { return p.app.Data.SwitchBranch(chat.ID, next) })
 }
 
@@ -275,15 +294,15 @@ func (p *chatPage) otherShortcuts() []shortcut {
 		out = append(out, shortcut{"S", failure.settings(), func() { failure.open(a) }, ""})
 	}
 	settings := shortcut{"o", m("tui_key_options"), a.press("chat/options"), "ctrl+o"}
-	message := p.message(chat.ActivePath())
+	message := p.message(a.conversation(chat).path)
 	if message == nil {
 		out = append(out, settings)
 	} else {
-		if message.Role == data.RoleUser && unanswered(chat) && free {
+		if message.Role == data.RoleUser && a.unanswered(chat) && free {
 			out = append(out, shortcut{"R", m("tui_key_reply"), a.press("chat/reply"), "ctrl+r"})
 		}
-		if (!a.Focused(composerID) || chat.Draft == "") && len(chat.Siblings(message.ID)) > 1 {
-			out = append(out, shortcut{"← →", m("tui_key_versions"), func() { p.switchVersion(chat, message.ID) }, ""})
+		if (!a.Focused(composerID) || chat.Draft == "") && len(a.conversation(chat).versions[message.ParentID]) > 1 {
+			out = append(out, shortcut{"← →", m("tui_key_versions"), func() { p.switchVersion(chat, message) }, ""})
 		}
 		id := "chat/message/" + message.ID
 		out = append(out, shortcut{"e", m("tui_key_edit"), a.press(id + "/edit"), "ctrl+e"})
@@ -300,7 +319,7 @@ func (p *chatPage) otherShortcuts() []shortcut {
 			shortcut{"D", m("tui_key_delete"), a.press(id + "/delete"), "ctrl+shift+d"})
 	}
 	out = append(out, shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""})
-	if free && !unanswered(chat) {
+	if free && !a.unanswered(chat) {
 		out = append(out, shortcut{"a", m("tui_key_another"), a.press("chat/reply"), ""})
 	}
 	if free {

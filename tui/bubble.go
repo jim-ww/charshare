@@ -296,11 +296,11 @@ func (b messageButton) width() int {
 
 func (a *App) messageButtons(message *data.Message, in bubbleContext, user, streaming bool) (out []messageButton) {
 	chat, chatID, messageID := in.chat, in.chat.ID, message.ID
-	if branches := chat.Siblings(messageID); len(branches) > 1 {
-		at := slices.IndexFunc(branches, func(b data.Message) bool { return b.ID == messageID })
+	if branches := a.conversation(chat).versions[message.ParentID]; len(branches) > 1 {
+		at := slices.Index(branches, messageID)
 		show := func(by int) func() {
 			return func() {
-				target := branches[at+by].ID
+				target := branches[at+by]
 				a.changeChat(func() (*data.Chat, error) { return a.Data.SwitchBranch(chatID, target) })
 			}
 		}
@@ -393,7 +393,7 @@ func (a *App) startEditing(chat *data.Chat, message *data.Message) {
 		a.Forget(editID)
 		a.Focus(editID)
 	}
-	for _, other := range chat.ActivePath() {
+	for _, other := range a.conversation(chat).path {
 		if other.ID != string(chat.EditingMessageID) || other.Content == chat.EditingDraft {
 			continue
 		}

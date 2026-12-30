@@ -94,7 +94,7 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 	}
 	sendX := x + width - ui.ButtonWidth(send)
 	icon, label, replyLook := "+", m("tui_key_another"), ui.Plain
-	if unanswered(chat) {
+	if a.unanswered(chat) {
 		icon, label, replyLook = "↻", m("tui_key_reply"), ui.Primary
 	}
 	if g != nil {
@@ -144,7 +144,7 @@ func (c *composer) browseHistory(a *App, chat *data.Chat) {
 		return
 	}
 	var sent []string // latest first
-	for _, message := range slices.Backward(chat.ActivePath()) {
+	for _, message := range slices.Backward(a.conversation(chat).path) {
 		if message.Role == data.RoleUser {
 			sent = append(sent, message.Content)
 		}
@@ -188,8 +188,8 @@ func (c *composer) send(a *App, chat *data.Chat, character *data.Character) {
 }
 
 // unanswered reports whether the last message is the user's.
-func unanswered(chat *data.Chat) bool {
-	path := chat.ActivePath()
+func (a *App) unanswered(chat *data.Chat) bool {
+	path := a.conversation(chat).path
 	return len(path) > 0 && path[len(path)-1].Role == data.RoleUser
 }
 
@@ -245,7 +245,7 @@ func (c *composer) count(a *App, chat *data.Chat, character *data.Character) {
 	if a.generating[chat.ID] != nil {
 		return
 	}
-	path := chat.ActivePath()
+	path := a.conversation(chat).path
 	key := promptKey{chatID: chat.ID, character: character, messages: len(path)}
 	if p := a.persona(string(chat.PersonaID)); p != nil {
 		key.persona = p.Description
