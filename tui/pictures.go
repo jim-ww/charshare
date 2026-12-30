@@ -67,7 +67,7 @@ func (p *pictures) get(address string) *picture {
 	}
 	entry := &picture{used: p.clock}
 	p.byURL[address] = entry
-	a, client := p.app, p.app.policy.Client(network.Read)
+	a, client := p.app, p.app.images
 	entry.load = func() {
 		fetched(a, func(ctx context.Context) (*ui.Picture, error) {
 			ctx, cancel := context.WithTimeout(ctx, imageTimeout)

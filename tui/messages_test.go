@@ -2,10 +2,16 @@ package tui
 
 import (
 	"errors"
+	"image"
+	"image/png"
 	"maps"
 	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"charshare/core/api"
@@ -368,5 +374,27 @@ func TestOldChats(t *testing.T) {
 			})
 			f.quit()
 		}
+	}
+}
+
+func TestImageConnections(t *testing.T) {
+	var connections atomic.Int64
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		png.Encode(w, image.NewGray(image.Rect(0, 0, 2, 2)))
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+	prepare(t, network.Download, nil)
+	f := start(t, nil)
+	for i := range 20 {
+		f.until(func() bool { return f.pictures.get(server.URL+"/"+itoa(i)).Picture != nil })
+	}
+	if n := connections.Load(); n > 2 {
+		t.Errorf("made %d connections for 20 images", n)
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"charshare/core/data"
 	"charshare/core/jsonx"
 	"charshare/core/languages"
-	"charshare/core/network"
 	"charshare/core/share"
 	"charshare/core/social"
 	"charshare/tui/ui"
@@ -508,7 +507,7 @@ func (a *App) characterCard(c *data.Character) ([]byte, error) {
 	if address := firstImage(c.Media); address != "" {
 		ctx, cancel := context.WithTimeout(a.ctx, imageTimeout)
 		defer cancel()
-		picture, _ = loadImage(ctx, a.policy.Client(network.Read), address)
+		picture, _ = loadImage(ctx, a.images, address)
 	}
 	if picture == nil {
 		blank := image.NewRGBA(image.Rect(0, 0, 512, 512))

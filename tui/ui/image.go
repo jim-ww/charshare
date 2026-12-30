@@ -222,7 +222,7 @@ func (d *imageDrawer) settled(p spot) bool {
 // patience is how long a frame waits for pictures that are on the screen
 // already, but cut off differently now. Drawing it without them first would
 // make them blink. Others have less time, so that keys always react quickly.
-const patience, newPatience = 80 * time.Millisecond, 16 * time.Millisecond
+const patience, newPatience = 80 * time.Millisecond, 8 * time.Millisecond
 
 // wait reports whether there is anything new to draw.
 func (d *imageDrawer) wait() (news bool) {

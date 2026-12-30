@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"charshare/core/data"
-	"charshare/core/network"
 	"charshare/native"
 )
 
@@ -113,7 +112,7 @@ func (b *imageBackup) run() {
 	a := b.app
 	addresses, _ := b.missing()
 	b.running, b.done, b.total = true, 0, len(addresses)
-	client, running := a.policy.Client(network.Read), a.ctx
+	client, running := a.images, a.ctx
 	save := func(address string) error {
 		ctx, cancel := context.WithTimeout(running, imageTimeout)
 		defer cancel()

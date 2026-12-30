@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ type App struct {
 	platform api.Platform
 	policy   *network.Policy
 	keychain Keychain
+	images   *http.Client // shared, so that connections are used again
 	// keychainOff is what the keychain says, which is asked at the start.
 	keychainOff bool
 
@@ -148,6 +150,7 @@ type route struct {
 func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 	a := &App{
 		UI: ui.New(screen), platform: platform, policy: platform.Network, keychain: keychain,
+		images: platform.Network.Client(network.Read),
 	}
 	a.savingChats = map[string]int{}
 	a.reset()
