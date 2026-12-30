@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { beforeEach, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import { CHARACTER, inEachBrowser, origin, seedPage } from './setup.mjs';
 
 const CHARACTERS = { 'pk:id': { id: 'pk:id', published: false, character: CHARACTER } };
@@ -144,5 +144,84 @@ inEachBrowser((t) => {
 		await button('Let Aria write another message').click();
 		await seen('One more thing');
 		assert.equal(model.requests.length, 1);
+	});
+
+	describe('a long chat', () => {
+		const COUNT = 1200;
+		const long = { ...CHAT, id: 'long', root_id: 'l0', messages: [], active_child: {} };
+		for (let i = 0; i < COUNT; i++) {
+			long.messages.push({ id: `l${i}`, role: i % 2 ? 'user' : 'character', content: `Message ${i} `.repeat(1 + ((i * 7) % 30)), parent_id: i ? `l${i - 1}` : null, created_at: i, updated_at: i });
+			if (i) long.active_child[`l${i - 1}`] = `l${i}`;
+		}
+		const all = () => t.page.waitForFunction((count) => document.querySelectorAll('.chat').length === count, COUNT, { timeout: 60_000 });
+		/** Distance from the text box, which gets taller once tokens are counted. */
+		const above = (id) => t.page.evaluate((text) => {
+			const message = [...document.querySelectorAll('.chat')].find((chat) => chat.querySelector('.chat-bubble').textContent.trim().startsWith(text));
+			return document.querySelector('form:has(textarea)').getBoundingClientRect().top - message.getBoundingClientRect().top;
+		}, `Message ${id} `);
+
+		beforeEach(async () => {
+			await seedPage(t.page, { 'charshare:chats': { long, a: CHAT } });
+			await t.page.goto(`${origin}/chats/long`);
+			await box().waitFor({ timeout: 20_000 });
+		});
+
+		it('opens at the end, and stays there while older messages are added', async () => {
+			await t.page.locator('.chat').last().waitFor();
+			const shown = await t.page.locator('.chat').count();
+			assert.ok(shown < COUNT, `${shown} rendered at once`);
+			const before = await above(COUNT - 1);
+			assert.ok(before > 0 && before < 500, `${before} above`);
+			await all();
+			assert.equal(await above(COUNT - 1), before);
+		});
+
+		it('keeps the place when scrolled up, and has all messages in order', async () => {
+			await t.page.locator('.chat').last().hover();
+			await t.page.mouse.wheel(0, -900);
+			await t.page.waitForTimeout(500);
+			const before = await above(COUNT - 6);
+			await all();
+			assert.ok(Math.abs((await above(COUNT - 6)) - before) <= 1);
+			const numbers = await t.page.locator('.chat-bubble').evaluateAll((bubbles) => bubbles.map((bubble) => Number(bubble.textContent.match(/\d+/)[0])));
+			assert.deepEqual(numbers, long.messages.map((_, i) => i));
+			if (t.engine === 'chromium') assert.equal(await t.page.evaluate(() => window.find('Message 3 Message 3')), true);
+			assert.deepEqual(t.errors, []);
+		});
+
+		it('adds a reply at the end, and keeps the order after deleting', async () => {
+			await all();
+			model.reply = says('A short answer');
+			await box().fill('And now?');
+			await box().press('Enter');
+			await seen('A short answer');
+			await button('Send').waitFor();
+			const last = t.page.locator('.chat').last();
+			await last.hover();
+			await last.getByRole('button', { name: 'Delete message' }).click();
+			await t.page.locator('dialog[open]').getByRole('button', { name: 'Delete message' }).click();
+			await t.page.getByText('A short answer').waitFor({ state: 'detached' });
+			assert.match(await t.page.locator('.chat').last().innerText(), /And now\?/);
+			assert.equal(await t.page.locator('.chat').count(), COUNT + 1);
+			assert.deepEqual(t.errors, []);
+		});
+	});
+
+	it('keeps short chats at the top', async () => {
+		const { y } = await t.page.locator('.chat').first().boundingBox();
+		assert.ok(y < 200, `at ${y}`);
+	});
+
+	it('keeps the page from scrolling while a dialog is open', async () => {
+		const overflow = () => t.page.evaluate(() => getComputedStyle(document.documentElement).overflowY);
+		assert.equal(await overflow(), 'visible');
+		await button('Settings').click();
+		await t.page.locator('dialog[open]').waitFor();
+		assert.equal(await overflow(), 'hidden');
+		await t.page.keyboard.press('Escape');
+		await t.page.locator('dialog[open]').waitFor({ state: 'detached' });
+		assert.equal(await overflow(), 'visible');
+		// These rules make adding elements slow, see vite.config.ts.
+		assert.deepEqual(await t.page.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).map((rule) => rule.cssText).filter((text) => /:root:has\(/.test(text))), []);
 	});
 });
