@@ -26,6 +26,9 @@ func Get(key string, args ...string) string {
 	if !ok {
 		return key
 	}
+	if len(args) == 0 {
+		return text
+	}
 	for i := 0; i+1 < len(args); i += 2 {
 		args[i] = "{" + args[i] + "}"
 	}
