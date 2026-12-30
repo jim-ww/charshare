@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"charshare/core/data"
 	"charshare/core/vault"
 )
 
@@ -62,9 +63,17 @@ func (c *Core) storageOperations() map[string]operation {
 			if len(in.Value) == 0 {
 				return nothing{}, errors.New("no value to save")
 			}
+			if in.Key == data.OldChatsKey {
+				return nothing{}, c.Data.ReplaceChats(in.Value)
+			}
 			return nothing{}, c.Vault.Set(in.Key, in.Value)
 		}),
-		"storage.delete":  withStore(c, func(key string) (nothing, error) { return nothing{}, c.Vault.Delete(key) }),
+		"storage.delete": withStore(c, func(key string) (nothing, error) {
+			if key == data.OldChatsKey {
+				return nothing{}, c.Data.DeleteAllChats()
+			}
+			return nothing{}, c.Vault.Delete(key)
+		}),
 		"storage.unlock":  withStore(c, func(passphrase string) (nothing, error) { return nothing{}, c.Vault.Unlock(passphrase) }),
 		"storage.encrypt": withStore(c, func(passphrase string) (nothing, error) { return nothing{}, c.Vault.Enable(passphrase) }),
 		"storage.decrypt": withStore(c, func(passphrase string) (nothing, error) { return nothing{}, c.Vault.Disable(passphrase) }),

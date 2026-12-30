@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"charshare/core/store"
 	"charshare/core/vault"
 )
+
+var stores sync.Map // of the vaults
 
 func newData(t *testing.T) *Data {
 	t.Helper()
@@ -26,6 +29,7 @@ func newData(t *testing.T) *Data {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stores.Store(v, s)
 	d := New(v)
 	now := time.UnixMilli(1000)
 	d.now = func() time.Time { now = now.Add(time.Millisecond); return now }
@@ -49,6 +53,15 @@ func (d *Data) stored(key string) string {
 	var raw jsontext.Value
 	must(d.vault.Get(key, &raw))
 	return string(raw)
+}
+
+// storedChats returns all documents about chats.
+func (d *Data) storedChats() string {
+	var out strings.Builder
+	for _, key := range must(d.chatKeys()) {
+		out.WriteString(d.stored(key) + "\n")
+	}
+	return out.String()
 }
 
 func contents(messages []Message) string {
@@ -215,7 +228,7 @@ func TestExportAndImportChat(t *testing.T) {
 func TestOldAndDamagedChats(t *testing.T) {
 	d := newData(t)
 	const damaged = `{"id":"bad","messages":"?","note":"\ud83d"}`
-	d.seed(chatsKey, `{"z":{"id":"z","character_id":"c","name":"Old","messages":[{"id":"m","parent_id":null,"role":"user","content":"hi","created_at":1.5,"updated_at":2,"extra":[1]}],
+	d.seed(OldChatsKey, `{"z":{"id":"z","character_id":"c","name":"Old","messages":[{"id":"m","parent_id":null,"role":"user","content":"hi","created_at":1.5,"updated_at":2,"extra":[1]}],
 		"root_id":"m","active_child":{},"created_at":1,"from_the_future":{"x":1}},"bad":`+damaged+`,"loop":{"id":"loop","messages":[{"id":"m","parent_id":"m"}],"root_id":"m","active_child":{"m":"m"}}}`)
 	chats, bad, err := d.Chats()
 	if err != nil || len(chats) != 2 || !slices.Equal(bad, []string{"bad"}) {
@@ -228,13 +241,13 @@ func TestOldAndDamagedChats(t *testing.T) {
 		t.Error("loop not stopped")
 	}
 	must(d.UpdateChat("z", jsontext.Value(`{"name":"New"}`)))
-	stored := d.stored(chatsKey)
-	for _, want := range []string{`"from_the_future":{"x":1}`, `"extra":[1]`, `"bad":` + damaged, `"created_at":1.5`, `"backgrounds":[]`, `"parent_id":null`} {
+	stored := d.storedChats()
+	for _, want := range []string{`"from_the_future":{"x":1}`, `"extra":[1]`, `"damaged":` + damaged, `"created_at":1.5`, `"backgrounds":[]`, `"parent_id":null`} {
 		if !strings.Contains(stored, want) {
 			t.Errorf("%s missing from %s", want, stored)
 		}
 	}
-	if !strings.HasPrefix(stored, `{"z":`) {
+	if chats, bad, _ := d.Chats(); len(chats) != 2 || chats[0].ID != "z" || len(bad) != 1 {
 		t.Error("order changed")
 	}
 }
@@ -394,10 +407,10 @@ func TestSaveEncodesLikeMarshal(t *testing.T) {
 	var items collection
 	check := func() {
 		t.Helper()
-		if err := d.save(chatsKey, items); err != nil {
+		if err := d.save(personasKey, items); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := d.stored(chatsKey), string(must(jsonx.Marshal(items))); got != want {
+		if got, want := d.stored(personasKey), string(must(jsonx.Marshal(items))); got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
 	}
@@ -405,9 +418,9 @@ func TestSaveEncodesLikeMarshal(t *testing.T) {
 	items.Set("b", jsontext.Value(`{"text":"\ud83d"}`))
 	items.Set("a\"\\\n<é\xff", jsontext.Value(`1.50`))
 	check()
-	loaded := must(d.load(chatsKey))
+	loaded := must(d.load(personasKey))
 	loaded.Delete("b")
-	if again := must(d.load(chatsKey)); again.Len() != 2 {
+	if again := must(d.load(personasKey)); again.Len() != 2 {
 		t.Error("changing a loaded document changed the next one")
 	}
 }

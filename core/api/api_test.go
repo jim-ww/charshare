@@ -225,3 +225,25 @@ func TestEraseStopsOthers(t *testing.T) {
 		t.Errorf("got %s, %v", out, err)
 	}
 }
+
+func TestChatStorage(t *testing.T) {
+	c := newCore(t)
+	const chats = `{"key":"charshare:chats","value":{"a":{"id":"a","name":"A","messages":[{"id":"m","content":"hi","updated_at":3}],"root_id":"m"},"b":{"id":"b","messages":0}}}`
+	for _, step := range []struct{ operation, input, want string }{
+		{"storage.set", chats, `{}`},
+		{"chats.summaries", `null`, `"message_count":1,"shown_count":1,"last_activity":3}],"damaged":["b"]}`},
+		{"storage.get", `"charshare:chats"`, `null`},
+		{"chats.get", `"a"`, `"content":"hi"`},
+		{"storage.set", `{"key":"charshare:chats","value":{"c":{"id":"c","messages":[]}}}`, `{}`},
+		{"chats.summaries", `null`, `{"chats":[{"id":"c",`},
+		{"storage.delete", `"charshare:chats"`, `{}`},
+		{"storage.status", `null`, `"empty":true`},
+	} {
+		if out, err := c.call(step.operation, []byte(step.input)); err != nil || !strings.Contains(string(out), step.want) {
+			t.Errorf("%s: got %s, %v", step.operation, out, err)
+		}
+	}
+	if out, err := c.call("chats.summaries", []byte(`null`)); err != nil || strings.Contains(string(out), `"id"`) {
+		t.Errorf("got %s, %v", out, err)
+	}
+}

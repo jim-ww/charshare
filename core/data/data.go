@@ -7,6 +7,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,7 +18,6 @@ import (
 )
 
 const (
-	chatsKey       = store.Prefix + "chats"
 	personasKey    = store.Prefix + "personas"
 	preferencesKey = store.Prefix + "preferences"
 )
@@ -27,13 +28,12 @@ type Data struct {
 	vault *vault.Vault
 	now   func() time.Time
 	mu    sync.Mutex
-	// batch holds the documents used in a Batch, by key. It's nil outside.
-	batch map[string]*batched
-}
+	batch *batch // nil outside of Batch
 
-type batched struct {
-	items   collection
-	changed bool
+	lastOrder float64 // of a chat
+
+	openMu sync.Mutex
+	open   []string // heads of the chats that are kept decoded, last used first
 }
 
 func New(v *vault.Vault) *Data { return &Data{vault: v, now: time.Now} }
@@ -63,12 +63,12 @@ func (r *Ref) UnmarshalJSONFrom(d *jsontext.Decoder) error {
 type collection = jsonx.Map[jsontext.Value]
 
 func (d *Data) load(key string) (collection, error) {
-	if known := d.batch[key]; known != nil {
+	if known := d.batch.list(key); known != nil {
 		return known.items.Clone(), nil
 	}
 	items, err := vault.Read[collection](d.vault, key)
 	if d.batch != nil && err == nil {
-		d.batch[key] = &batched{items: items}
+		d.batch.lists[key] = &batched{items: items}
 	}
 	return items.Clone(), err
 }
@@ -79,25 +79,45 @@ func (d *Data) load(key string) (collection, error) {
 func (d *Data) Batch(f func(*Data) error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	batch := &Data{vault: d.vault, now: d.now, batch: map[string]*batched{}}
-	err := f(batch)
-	for key, document := range batch.batch {
-		if !document.changed {
+	inner := &Data{vault: d.vault, now: d.now, batch: newBatch(), lastOrder: d.lastOrder}
+	err := f(inner)
+	d.lastOrder = inner.lastOrder
+	change := inner.batch.change
+	for key, list := range inner.batch.lists {
+		if !list.changed {
 			continue
 		}
-		if saveErr := d.save(key, document.items); saveErr != nil {
-			return errors.Join(err, saveErr)
+		json, encodeErr := encodeItems(list.items)
+		if encodeErr != nil {
+			return errors.Join(err, encodeErr)
 		}
+		change.Put[key] = vault.Content{JSON: json, Value: list.items}
+	}
+	change.Delete = slices.Collect(maps.Keys(inner.batch.gone))
+	if len(change.Put)+len(change.Delete) == 0 {
+		return err
+	}
+	if saveErr := d.apply(change); saveErr != nil {
+		return errors.Join(err, saveErr)
 	}
 	return err
 }
 
-// save doesn't parse the items again, as that would take most of the time.
 func (d *Data) save(key string, items collection) error {
 	if d.batch != nil {
-		d.batch[key] = &batched{items, true}
+		d.batch.lists[key] = &batched{items, true}
 		return nil
 	}
+	json, err := encodeItems(items)
+	if err != nil {
+		return err
+	}
+	return vault.Write(d.vault, key, json, items)
+}
+
+// encodeItems doesn't parse the items again, as that would take most of the
+// time.
+func encodeItems(items collection) ([]byte, error) {
 	size := 2
 	for id, raw := range items.All() {
 		size += len(id) + len(raw) + 8
@@ -106,14 +126,14 @@ func (d *Data) save(key string, items collection) error {
 	for id, raw := range items.All() {
 		name, err := jsonx.Marshal(id)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(out) > 1 {
 			out = append(out, ',')
 		}
 		out = append(append(append(out, name...), ':'), raw...)
 	}
-	return vault.Write(d.vault, key, append(out, '}'), items)
+	return append(out, '}'), nil
 }
 
 // put saves one item without changing any other.
@@ -147,9 +167,11 @@ const (
 	Conflict Restored = "conflict"
 )
 
+var errNoID = errors.New("the backup has an item without an ID")
+
 func restore(d *Data, key, id string, item any, replace bool) (Restored, error) {
 	if id == "" {
-		return "", errors.New("the backup has an item without an ID")
+		return "", errNoID
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()

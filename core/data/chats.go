@@ -5,12 +5,11 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"maps"
-	"runtime"
 	"slices"
-	"sync"
 	"uuid"
 
 	"charshare/core/jsonx"
+	"charshare/core/vault"
 )
 
 var (
@@ -86,73 +85,97 @@ func decodeChat(raw jsontext.Value) (*Chat, error) {
 	return chat, nil
 }
 
-// Chats returns all readable chats in the order they were added. Damaged ones
-// stay saved, and are reported by ID.
-func (d *Data) Chats() (chats []*Chat, damaged []string, err error) {
-	items, err := d.load(chatsKey)
+// ChatList returns all chats without their messages, in the order they were
+// added. Damaged ones stay saved, and are reported by ID. A chat with damaged
+// messages is only noticed by Chat and Chats.
+func (d *Data) ChatList() (chats []*ChatSummary, damaged []string, err error) {
+	if err := d.adoptOldChats(); err != nil {
+		return nil, nil, err
+	}
+	infos, err := d.list()
 	if err != nil {
 		return nil, nil, err
 	}
-	// This is most of what the app does at startup.
-	decoded := make(map[string]*Chat, items.Len()) // without damaged ones
-	var (
-		mu   sync.Mutex
-		wg   sync.WaitGroup
-		free = make(chan struct{}, runtime.GOMAXPROCS(0))
-	)
-	for id, raw := range items.All() {
-		free <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-free }()
-			if chat, err := decodeChat(raw); err == nil {
-				mu.Lock()
-				defer mu.Unlock()
-				decoded[id] = chat
-			}
-		})
-	}
-	wg.Wait()
-	for id := range items.All() {
-		if chat := decoded[id]; chat != nil {
-			chats = append(chats, chat)
+	for _, info := range infos {
+		if info.summary == nil {
+			damaged = append(damaged, info.id)
 		} else {
-			damaged = append(damaged, id)
+			chats = append(chats, info.summary.clone())
 		}
 	}
 	return chats, damaged, nil
 }
 
+// Chats is like ChatList, but reads all messages of all chats. That's only
+// meant for exporting them.
+func (d *Data) Chats() (chats []*Chat, damaged []string, err error) {
+	if err := d.adoptOldChats(); err != nil {
+		return nil, nil, err
+	}
+	infos, err := d.list()
+	if err != nil {
+		return nil, nil, err
+	}
+	all, err := parallel(infos, func(info *chatInfo) (*Chat, error) {
+		if info.summary == nil {
+			return nil, nil
+		}
+		opened, head, err := d.openStored(info.id, false)
+		switch {
+		case err == nil:
+			return opened.chat.clone(), nil
+		case head != nil:
+			return nil, nil // damaged as well
+		}
+		return nil, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, chat := range all {
+		if chat == nil {
+			damaged = append(damaged, infos[i].id)
+		} else {
+			chats = append(chats, chat)
+		}
+	}
+	return chats, damaged, nil
+}
+
+// Chat returns a chat with its messages, which the caller may change.
 func (d *Data) Chat(id string) (*Chat, error) {
-	items, err := d.load(chatsKey)
+	if err := d.adoptOldChats(); err != nil {
+		return nil, err
+	}
+	opened, _, err := d.openStored(id, true)
 	if err != nil {
 		return nil, err
 	}
-	return chatIn(items, id)
+	return opened.chat.clone(), nil
 }
 
-func chatIn(items collection, id string) (*Chat, error) {
-	raw, ok := items.Get(id)
-	if !ok {
-		return nil, ErrChatNotFound
-	}
-	return decodeChat(raw)
-}
-
-func (d *Data) changeChat(id string, change func(*Chat) error) (*Chat, error) {
+func (d *Data) changeChat(id string, change func(*Chat) error) (chat *Chat, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	items, err := d.load(chatsKey)
-	if err != nil {
+	if err := d.adoptOldChatsLocked(); err != nil {
 		return nil, err
 	}
-	chat, err := chatIn(items, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := change(chat); err != nil {
-		return nil, err
-	}
-	return chat, d.putIn(items, chatsKey, id, chat)
+	err = retrying(func() error {
+		before, head, err := d.openStored(id, true)
+		if err != nil {
+			return err
+		}
+		changed := before.chat.clone()
+		if err := change(changed); err != nil {
+			return err
+		}
+		if err := d.saveChat(id, before, head, changed); err != nil {
+			return err
+		}
+		chat = changed
+		return nil
+	})
+	return chat, err
 }
 
 func (d *Data) CreateChat(characterID, name, personaID string) (*Chat, error) {
@@ -172,7 +195,7 @@ func (d *Data) CreateChat(characterID, name, personaID string) (*Chat, error) {
 func (d *Data) addChat(chat *Chat) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return put(d, chatsKey, chat.ID, chat)
+	return d.saveChat(chat.ID, nil, nil, chat)
 }
 
 // UpdateChat applies a JSON object holding any of ChatFields.
@@ -183,18 +206,31 @@ func (d *Data) UpdateChat(id string, fields jsontext.Value) (*Chat, error) {
 func (d *Data) DeleteChat(id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	items, err := d.load(chatsKey)
-	if err != nil {
+	if err := d.adoptOldChatsLocked(); err != nil {
 		return err
 	}
-	items.Delete(id)
-	return d.save(chatsKey, items)
+	return retrying(func() error { return d.deleteChat(id) })
 }
 
 func (d *Data) DeleteAllChats() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.save(chatsKey, collection{})
+	return d.deleteChats()
+}
+
+// ReplaceChats replaces all chats with a document of older versions, which has
+// them by ID.
+func (d *Data) ReplaceChats(document jsontext.Value) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	keys, err := d.chatKeys()
+	if err != nil {
+		return err
+	}
+	change := newChange()
+	change.Delete = keys
+	change.Put[OldChatsKey] = vault.Content{JSON: document}
+	return d.apply(change)
 }
 
 func (d *Data) AddBackground(id, url string) (*Chat, error) {
@@ -255,7 +291,45 @@ func (d *Data) ImportChat(characterID, exported, personaID string) (*Chat, error
 
 // RestoreChat adds a chat from a backup under its original ID.
 func (d *Data) RestoreChat(chat *Chat, replace bool) (Restored, error) {
-	return restore(d, chatsKey, chat.ID, chat, replace)
+	if chat.ID == "" {
+		return "", errNoID
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.adoptOldChatsLocked(); err != nil {
+		return "", err
+	}
+	var result Restored
+	err := retrying(func() error {
+		before, head, err := d.openStored(chat.ID, false)
+		switch {
+		case errors.Is(err, ErrChatNotFound):
+			result = Added
+			return d.saveChat(chat.ID, nil, nil, chat)
+		case head == nil:
+			return err
+		case before != nil:
+			saved, err := jsonx.Marshal(before.chat)
+			if err != nil {
+				return err
+			}
+			raw, err := jsonx.Marshal(chat)
+			if err != nil {
+				return err
+			}
+			if sameJSON(saved, raw) {
+				result = Skipped
+				return nil
+			}
+		}
+		if !replace {
+			result = Conflict
+			return nil
+		}
+		result = Updated
+		return d.saveChat(chat.ID, before, head, chat)
+	})
+	return result, err
 }
 
 func (c *Chat) message(id string) *Message {
@@ -269,17 +343,17 @@ func (c *Chat) message(id string) *Message {
 
 // ActivePath returns the shown conversation.
 func (c *Chat) ActivePath() []Message {
-	byID := make(map[string]Message, len(c.Messages))
-	for _, message := range c.Messages {
-		byID[message.ID] = message
+	byID := make(map[string]int, len(c.Messages))
+	for i := range c.Messages {
+		byID[c.Messages[i].ID] = i
 	}
 	var path []Message
 	for id := string(c.RootID); ; id = c.ActiveChild[id] {
-		message, ok := byID[id]
+		i, ok := byID[id]
 		if !ok {
 			return path
 		}
-		path = append(path, message)
+		path = append(path, c.Messages[i])
 		delete(byID, id) // damaged data could loop
 	}
 }

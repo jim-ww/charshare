@@ -14,6 +14,11 @@ type chatList struct {
 	Damaged []string     `json:"damaged"`
 }
 
+type chatSummaries struct {
+	Chats   []*data.ChatSummary `json:"chats"`
+	Damaged []string            `json:"damaged"`
+}
+
 type createChatInput struct {
 	CharacterID string `json:"characterId"`
 	Name        string `json:"name"`
@@ -59,6 +64,11 @@ func (c *Core) dataOperations() map[string]operation {
 		"chats.list": withStore(c, func(nothing) (chatList, error) {
 			chats, damaged, err := c.Data.Chats()
 			return chatList{chats, damaged}, err
+		}),
+		// Like chats.list, but without messages.
+		"chats.summaries": withStore(c, func(nothing) (chatSummaries, error) {
+			chats, damaged, err := c.Data.ChatList()
+			return chatSummaries{chats, damaged}, err
 		}),
 		"chats.get": withStore(c, func(id string) (*data.Chat, error) { return c.Data.Chat(id) }),
 		"chats.create": withStore(c, func(in createChatInput) (*data.Chat, error) {
