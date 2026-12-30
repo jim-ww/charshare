@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @plugin "daisyui" {
 	themes: all;
+	exclude: stack;
 }
 
 /* Overrides the anti-flash color hardcoded in app.html (which only exists to

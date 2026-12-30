@@ -18,20 +18,23 @@ function wailsRuntimeExternal(): Plugin {
 	};
 }
 
-/** `:root:has(…)` makes browsers search the whole page whenever an element is
- *  added, so long lists get slower the longer they are. daisyUI has such a rule
- *  for each theme, for a checkbox that this app doesn't use, and one for open
- *  dialogs, which openModal.ts marks instead. */
-function withoutRootHas(): Plugin {
+/** Leaves out rules of daisyUI that make long pages slow, as browsers check
+ *  much of the page again whenever an element is added:
+ *  - `:root:has(…)`, one for each theme, for a checkbox that this app doesn't
+ *    use, and one for open dialogs, which openModal.ts marks instead
+ *  - `> :nth-child(…)` without a class, for toggles with icons. The ones here
+ *    are plain checkboxes. */
+function withoutSlowRules(): Plugin {
 	return {
-		name: 'without-root-has',
+		name: 'without-slow-rules',
 		enforce: 'pre', // but after Tailwind
 		transform(code, id) {
 			if (!/\.css($|\?)/.test(id)) return;
 			return {
 				code: code
 					.replace(/:root:has\(input\.theme-controller[^)]*\),\s*/g, '')
-					.replace(/:root:has\([^{;}]*\.modal\[open\][^{;}]*\{/g, ':root[data-modal-open] {'),
+					.replace(/:root:has\([^{;}]*\.modal\[open\][^{;}]*\{/g, ':root[data-modal-open] {')
+					.replace(/>\s*\*?:nth-child\(/g, '> .unused:nth-child('),
 				map: null
 			};
 		}
@@ -52,7 +55,7 @@ export default defineConfig({
 	plugins: [
 		wailsRuntimeExternal(),
 		tailwindcss(),
-		withoutRootHas(),
+		withoutSlowRules(),
 		sveltekit(),
 		devtoolsJson(),
 		paraglideVitePlugin({ project: './project.inlang', outdir: './src/lib/paraglide' })
