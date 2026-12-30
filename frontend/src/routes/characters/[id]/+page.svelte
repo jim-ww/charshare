@@ -38,7 +38,6 @@
 	} from "$lib/state/savedCharacters.svelte";
 	import {
 		addMessage,
-		chatLastMessageAt,
 		createChat,
 		deleteChat,
 		describeMessageCount,
@@ -192,7 +191,7 @@
 	const latestChat = $derived(
 		pastChats.reduce<(typeof pastChats)[number] | null>(
 			(latest, chat) =>
-				chatLastMessageAt(chat) > (latest ? chatLastMessageAt(latest) : -Infinity) ? chat : latest,
+				chat.last_activity > (latest?.last_activity ?? -Infinity) ? chat : latest,
 			null,
 		),
 	);
@@ -931,7 +930,7 @@
 										{describeMessageCount(chat)}
 									</span>
 									<span class="text-xs opacity-60">
-										{formatCommentTime(chatLastMessageAt(chat))}
+										{formatCommentTime(chat.last_activity)}
 									</span>
 								</li>
 							{/each}

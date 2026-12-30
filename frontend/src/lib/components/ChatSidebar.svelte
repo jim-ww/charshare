@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { Chat, CharacterId } from '$lib/types';
+	import type { ChatSummary, CharacterId } from '$lib/types';
 	import type { CharacterDraft } from '$lib/types/character';
 	import type { MessageRole } from '$lib/types/chat';
 	import { firstImageUrl } from '$lib/types/media';
@@ -11,11 +11,12 @@
 		deleteChat,
 		renameChat,
 		exportChat,
-		chatLastMessageAt,
 		describeMessageCount,
 		addMessage,
 		createChat,
-		importChat
+		importChat,
+		isChatsReady,
+		loadChat
 	} from '$lib/state/chats.svelte';
 	import { resolveCharacter, ensureCharacterLoaded } from '$lib/state/characterCache.svelte';
 	import { isCharactersReady } from '$lib/state/characters.svelte';
@@ -26,6 +27,7 @@
 	import { copyLink } from '$lib/share/copyLink';
 	import { notify } from '$lib/state/notifications.svelte';
 	import { isWailsDesktop } from '$lib/wails';
+	import CoreSpinner from '$lib/core/CoreSpinner.svelte';
 	import Avatar from './Avatar.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import PromptDialog from './PromptDialog.svelte';
@@ -43,17 +45,17 @@
 	// top of the list — but never interleaved with another character's chats
 	// in between, unlike a flat sort of every chat individually would.
 	const groups = $derived.by(() => {
-		const byCharacter = new Map<CharacterId, Chat[]>();
+		const byCharacter = new Map<CharacterId, ChatSummary[]>();
 		for (const chat of chats) {
 			const list = byCharacter.get(chat.character_id) ?? [];
 			list.push(chat);
 			byCharacter.set(chat.character_id, list);
 		}
 		for (const list of byCharacter.values()) {
-			list.sort((a, b) => chatLastMessageAt(b) - chatLastMessageAt(a));
+			list.sort((a, b) => b.last_activity - a.last_activity);
 		}
 		return [...byCharacter.entries()].sort(
-			([, a], [, b]) => chatLastMessageAt(b[0]) - chatLastMessageAt(a[0])
+			([, a], [, b]) => b[0].last_activity - a[0].last_activity
 		);
 	});
 
@@ -80,10 +82,10 @@
 		return new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 	}
 
-	let deleteTarget = $state<Chat | null>(null);
-	let renameTarget = $state<Chat | null>(null);
+	let deleteTarget = $state<ChatSummary | null>(null);
+	let renameTarget = $state<ChatSummary | null>(null);
 
-	function handleDelete(chat: Chat) {
+	function handleDelete(chat: ChatSummary) {
 		deleteTarget = chat;
 	}
 
@@ -95,7 +97,7 @@
 		await deleteChat(chat.id);
 	}
 
-	function handleRename(chat: Chat) {
+	function handleRename(chat: ChatSummary) {
 		renameTarget = chat;
 	}
 
@@ -158,28 +160,28 @@
 		await goto(resolve('/chats/[id]', { id: chat.id }));
 	}
 
-	function handleExport(chat: Chat) {
+	function handleExport(chat: ChatSummary) {
 		return exportFile(() => exportChat(chat.id), `${safeFilename(chat.name, 'chat')}.json`);
 	}
 
-	async function handleShare(chat: Chat) {
+	async function handleShare(chat: ChatSummary) {
 		const character = resolveCharacter(chat.character_id);
 		if (!character) return;
 		const persona = chat.persona_id ? getPersona(chat.persona_id) : undefined;
 		const userName = persona ? personaDisplayName(persona) : (getMyProfile()?.username ?? null);
-		const data = buildSharedChatData(chat, character, userName);
 		let shareUrl: string;
 		try {
+			const data = buildSharedChatData(await loadChat(chat.id), character, userName);
 			shareUrl = await buildShareUrl(data, resolve('/shared'));
-		} catch {
-			notify(m.core_load_failed(), { kind: 'error' });
+		} catch (error) {
+			notify(m.error_generic({ message: error instanceof Error ? error.message : String(error) }), { kind: 'error' });
 			return;
 		}
 		await copyLink(shareUrl, m.chat_sidebar_share_link_copied());
 	}
 </script>
 
-{#snippet chatActions(chat: Chat)}
+{#snippet chatActions(chat: ChatSummary)}
 	<div class="dropdown dropdown-end">
 		<button
 			tabindex="0"
@@ -262,7 +264,7 @@
 								>
 									{chat.name}
 									<span class="block truncate text-xs opacity-50">
-										{describeMessageCount(chat)} · {formatDate(chatLastMessageAt(chat))}
+										{describeMessageCount(chat)} · {formatDate(chat.last_activity)}
 									</span>
 								</a>
 								<div class="shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100">
@@ -275,7 +277,11 @@
 			{/if}
 		</div>
 	{:else}
-		<p class="p-3 text-center text-sm opacity-60">{m.chat_sidebar_no_conversations()}</p>
+		{#if isChatsReady()}
+			<p class="p-3 text-center text-sm opacity-60">{m.chat_sidebar_no_conversations()}</p>
+		{:else}
+			<CoreSpinner />
+		{/if}
 	{/each}
 	</div>
 	{#if activeChat && activeCharacter}
@@ -298,7 +304,7 @@
 		<p class="text-sm opacity-80">
 			{m.chat_sidebar_delete_message_details({
 				messages: describeMessageCount(deleteTarget),
-				date: formatDate(chatLastMessageAt(deleteTarget))
+				date: formatDate(deleteTarget.last_activity)
 			})}
 		</p>
 	{/if}

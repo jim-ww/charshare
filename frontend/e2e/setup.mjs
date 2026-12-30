@@ -1,6 +1,6 @@
 // Runs the production build in real browser engines, served the way GitHub
 // Pages serves it. Needs `BASE_PATH=/charshare pnpm run build` first.
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { after, before, beforeEach, describe } from 'node:test';
@@ -83,7 +83,27 @@ export const CHARACTER = {
 	deleted: false, deleted_at: null
 };
 
-/** Fills IndexedDB the way versions before the Go core did. */
+/** Runs operations in a core of their own, as another tab would, one after the
+ *  other. Returns their results, or errors as text. */
+export async function callCore(page, ...calls) {
+	const worker = (await readdir(join(DIST, '_app/immutable/workers'))).find((name) => /^worker-.*\.js$/.test(name));
+	return page.evaluate(async ({ url, calls }) => {
+		const worker = new Worker(url, { type: 'module' });
+		const next = () => new Promise((resolve) => (worker.onmessage = ({ data }) => (data.type === 'event' ? undefined : resolve(data))));
+		await next();
+		const results = [];
+		for (const [id, [operation, input]] of calls.entries()) {
+			worker.postMessage({ id, operation, input: JSON.stringify(input ?? null) });
+			const { output, error, message } = await next();
+			results.push(error ?? message ?? JSON.parse(output ?? 'null'));
+		}
+		worker.terminate();
+		return results;
+	}, { url: `${origin}/_app/immutable/workers/${worker}`, calls });
+}
+
+/** Adds documents to IndexedDB the way versions before the Go core did. Chats
+ *  replace all that are there. */
 export async function seedPage(page, documents, passphrase) {
 	await page.goto(`${origin}/logo.png`); // same origin, but doesn't start the app
 	await page.evaluate(async ({ documents, passphrase }) => {
@@ -113,6 +133,7 @@ export async function seedPage(page, documents, passphrase) {
 			request.onerror = () => reject(request.error);
 		});
 		const transaction = database.transaction('keyval', 'readwrite');
+		if ('charshare:chats' in documents) transaction.objectStore('keyval').delete(IDBKeyRange.bound('charshare:chat-', 'charshare:chat-g'));
 		for (const [name, value] of Object.entries(documents)) transaction.objectStore('keyval').put(value, name);
 		await new Promise((resolve) => (transaction.oncomplete = resolve));
 		database.close();

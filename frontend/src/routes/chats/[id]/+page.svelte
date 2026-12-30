@@ -5,6 +5,10 @@
 	import { resolve } from "$app/paths";
 	import {
 		getChat,
+		getChatError,
+		getChatSummary,
+		isChatsReady,
+		openChat,
 		addMessage,
 		createChat,
 		deleteChat,
@@ -20,6 +24,7 @@
 	import ChatComposer from "$lib/components/ChatComposer.svelte";
 	import ChatSettingsSidebar from "$lib/components/ChatSettingsSidebar.svelte";
 	import ChatCharacterRecovery from "$lib/components/ChatCharacterRecovery.svelte";
+	import CoreSpinner from "$lib/core/CoreSpinner.svelte";
 	import { getPreferences } from "$lib/state/preferences.svelte";
 	import { initPersonas } from "$lib/state/personas.svelte";
 	import { m } from "$lib/paraglide/messages.js";
@@ -28,6 +33,11 @@
 
 	const chatId = $derived(page.params.id as string);
 	const chat = $derived(getChat(chatId));
+
+	$effect(() => {
+		const id = chatId;
+		untrack(() => void openChat(id));
+	});
 
 	let sidebarOpen = $state(false);
 
@@ -102,9 +112,17 @@
 </script>
 
 {#if !chat}
-	<div class="flex h-full items-center justify-center text-sm opacity-70">
-		Chat not found.
-	</div>
+	{#if getChatError(chatId)}
+		<div class="flex h-full items-center justify-center p-4 text-center text-sm opacity-70" role="alert">
+			{getChatError(chatId)}
+		</div>
+	{:else if isChatsReady() && !getChatSummary(chatId)}
+		<div class="flex h-full items-center justify-center text-sm opacity-70">
+			Chat not found.
+		</div>
+	{:else}
+		<div class="flex h-full"><CoreSpinner /></div>
+	{/if}
 {:else if !charactersReady}
 	<div class="flex h-full items-center justify-center text-sm opacity-70">
 		{m.char_list_loading()}

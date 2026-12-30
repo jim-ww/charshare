@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
 import { getPublicKey } from 'nostr-tools/pure';
-import { CHARACTER, core, inEachBrowser, origin, seedPage } from './setup.mjs';
+import { CHARACTER, callCore, core, inEachBrowser, origin, seedPage } from './setup.mjs';
 
 const CHARACTERS = { 'pk:id': { id: 'pk:id', published: false, character: CHARACTER } };
 // Surrounding spaces must survive every dialog.
@@ -28,6 +28,11 @@ inEachBrowser((t) => {
 		database.close();
 		return Object.fromEntries(keys.map((key, i) => [key, values[i]]));
 	});
+	const savedChats = async (passphrase) => {
+		const [, { chats, damaged }] = await callCore(t.page, ['storage.unlock', passphrase ?? ''], ['chats.list']);
+		assert.deepEqual(damaged ?? [], []);
+		return chats;
+	};
 	const seen = (text) => t.page.getByText(text).first().waitFor({ timeout: 20_000 });
 	const button = (name) => t.page.getByRole('button', { name, exact: true });
 	const openSettings = async (tab) => {
@@ -39,7 +44,8 @@ inEachBrowser((t) => {
 		await seed({ 'charshare:chats': { a: chat('a', 'Old chat 👋') } });
 		await t.page.goto(`${origin}/chats`);
 		await seen('Old chat 👋');
-		assert.deepEqual((await stored())['charshare:chats'].a, chat('a', 'Old chat 👋'));
+		assert.deepEqual(await savedChats(), [chat('a', 'Old chat 👋')]);
+		assert.equal('charshare:chats' in (await stored()), false);
 		assert.deepEqual(t.errors, []);
 	});
 
@@ -54,6 +60,7 @@ inEachBrowser((t) => {
 		await t.page.getByPlaceholder('Passphrase').fill(PASSPHRASE);
 		await button('Unlock').click();
 		await seen('Secret chat');
+		assert.deepEqual(await savedChats(PASSPHRASE), [chat('a', 'Secret chat')]);
 	});
 
 	it('encrypts, unlocks after a restart, and decrypts', async () => {
@@ -85,7 +92,7 @@ inEachBrowser((t) => {
 		await t.page.locator('dialog[open] form button[type=submit]:enabled').click();
 		await seen('Encryption disabled');
 		const decrypted = await stored();
-		assert.equal(decrypted['charshare:chats'].a.name, 'My chat');
+		assert.deepEqual(await savedChats(), [chat('a', 'My chat')]);
 		assert.equal(decrypted['charshare:encryption-meta'], undefined);
 	});
 
@@ -101,7 +108,6 @@ inEachBrowser((t) => {
 		const saved = t.page.waitForEvent('download');
 		await button('Download').click();
 		const buffer = await readFile(await (await saved).path());
-		const before = (await stored())['charshare:chats'];
 
 		await seed({ ...account('02'.repeat(32), 'second'), 'charshare:chats': {}, 'charshare:preferences': { theme: 'dark' } });
 		await t.page.goto(`${origin}/chats`);
@@ -114,14 +120,14 @@ inEachBrowser((t) => {
 		assert.equal(await box('Chats (1)').isChecked(), true);
 		await button('Cancel').click();
 		await t.page.waitForTimeout(300);
-		assert.deepEqual((await stored())['charshare:chats'], {});
+		assert.deepEqual(await savedChats(), []);
 		await choose();
 		await seen('It replaces the one you use now, second');
 		await box(/^Preferences/).last().uncheck(); // the first is for exporting
 		await button('Import').click();
 		await seen(/^Imported/);
 		const after = await stored();
-		assert.deepEqual(after['charshare:chats'], before);
+		assert.deepEqual(await savedChats(), [chat('a', 'My chat')]);
 		assert.equal(after['charshare:keyring'].secretKey, '02'.repeat(32));
 		assert.equal(after['charshare:preferences'].theme, 'dark');
 	});
@@ -184,7 +190,7 @@ inEachBrowser((t) => {
 		assert.ok(!JSON.stringify(after).includes(secretKey));
 		assert.equal(await images(t.page), 0);
 		assert.deepEqual(await t.page.evaluate(async () => [await caches.has('transformers-cache'), Object.keys(localStorage)]), [false, ['other']]);
-		assert.deepEqual(after['charshare:chats'] ?? {}, {});
+		assert.deepEqual(Object.keys(after).filter((key) => key.startsWith('charshare:chat')), []);
 		assert.deepEqual(t.errors, []);
 	});
 
@@ -274,6 +280,69 @@ inEachBrowser((t) => {
 		await t.page.goto(`${origin}/chats`);
 		await button('Retry').click({ timeout: 20_000 });
 		await seen('Old chat');
+	});
+
+	it('keeps the changes that two tabs make to a chat at the same moment', async () => {
+		await seed({ 'charshare:chats': { a: chat('a', 'My chat') } });
+		await callCore(t.page, ['chats.summaries']);
+		const other = await t.context.newPage();
+		await other.goto(`${origin}/logo.png`);
+		const add = (name) => Array.from({ length: 25 }, (_, i) => ['chats.addMessage', { chatId: 'a', role: 'user', content: `${name} ${i}` }]);
+		const results = await Promise.all([callCore(t.page, ...add('one')), callCore(other, ...add('two'))]);
+		const failed = results.flat().filter((result) => typeof result === 'string');
+		const added = results.flat().flatMap((result) => result.message?.content ?? []);
+		assert.ok(failed.every((error) => /try again/.test(error)), failed.join());
+		assert.equal(added.length + failed.length, 50);
+		assert.ok(added.length > 40, `only ${added.length} saved`);
+		const [saved] = await savedChats();
+		assert.deepEqual(saved.messages.map(({ content }) => content).sort(), ['Hi', ...added].sort());
+	});
+
+	it('takes over what an older version that is still open saves', async () => {
+		await seed({ 'charshare:chats': { a: chat('a', 'My chat') } });
+		await t.page.goto(`${origin}/chats`);
+		await seen('My chat');
+		await t.page.evaluate(async (chats) => {
+			const database = await new Promise((resolve) => {
+				const request = indexedDB.open('keyval-store');
+				request.onsuccess = () => resolve(request.result);
+			});
+			const transaction = database.transaction('keyval', 'readwrite');
+			transaction.objectStore('keyval').put(chats, 'charshare:chats');
+			await new Promise((resolve) => (transaction.oncomplete = resolve));
+			database.close();
+		}, { b: chat('b', 'Added by the older one') });
+		await t.page.reload();
+		await seen('My chat');
+		assert.deepEqual((await savedChats()).map(({ name }) => name).sort(), ['Added by the older one', 'My chat']);
+		assert.equal('charshare:chats' in (await stored()), false);
+	});
+
+	it('shows why a chat cannot be opened, and keeps the others', async () => {
+		const damaged = { ...chat('b', 'Broken chat'), messages: Array.from({ length: 200 }, (_, i) => ({
+			id: `m${i}`, parent_id: i ? `m${i - 1}` : null, role: 'user', content: 'x'.repeat(2000), created_at: i, updated_at: i
+		})), root_id: 'm0' };
+		await seed({ 'charshare:chats': { a: chat('a', 'My chat', 'Still here'), b: damaged }, 'charshare:my-characters': CHARACTERS });
+		await callCore(t.page, ['chats.summaries']);
+		await t.page.evaluate(async () => {
+			const database = await new Promise((resolve) => {
+				const request = indexedDB.open('keyval-store');
+				request.onsuccess = () => resolve(request.result);
+			});
+			const store = database.transaction('keyval', 'readwrite').objectStore('keyval');
+			const keys = await new Promise((resolve) => (store.getAllKeys().onsuccess = ({ target }) => resolve(target.result)));
+			store.delete(keys.find((key) => /^charshare:chat-[^-]+-/.test(key)));
+			await new Promise((resolve) => (store.transaction.oncomplete = resolve));
+			database.close();
+		});
+		await t.page.goto(`${origin}/chats/b`);
+		const error = t.page.getByRole('alert');
+		await error.waitFor({ timeout: 20_000 });
+		assert.match(await error.innerText(), /\w/);
+		assert.doesNotMatch(await error.innerText(), /not found/);
+		await t.page.goto(`${origin}/chats/a`);
+		await seen('Still here');
+		assert.equal((await stored())['charshare:chats'], undefined);
 	});
 
 	it('opens and saves large encrypted data quickly', async () => {

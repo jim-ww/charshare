@@ -3,13 +3,10 @@
 package main
 
 import (
-	"encoding/json/jsontext"
 	"errors"
 	"syscall/js"
 
-	"charshare/core/jsonx"
 	"charshare/core/store"
-	"charshare/core/vault"
 )
 
 // await blocks the calling goroutine until a promise settles.
@@ -58,35 +55,68 @@ func (s browserStore) Keys() ([]string, error) {
 }
 
 func (s browserStore) Write(batch store.Batch) error {
-	put := map[string]jsontext.Value{}
+	array := js.Global().Get("Array")
+	put, remove, expect := array.New(), array.New(), array.New()
 	for key, data := range batch.Put {
-		put[key] = data
+		put.Call("push", array.Call("of", key, string(data)))
 	}
-	documents, err := jsonx.Marshal(put)
-	if err != nil {
-		return err
-	}
-	remove := js.Global().Get("Array").New()
 	for _, key := range batch.Delete {
 		remove.Call("push", key)
 	}
-	_, err = await(s.js.Call("write", string(documents), remove))
+	for key, data := range batch.Expect {
+		stored := js.Undefined()
+		if data != nil {
+			stored = js.ValueOf(string(data))
+		}
+		expect.Call("push", array.Call("of", key, stored))
+	}
+	written, err := await(s.js.Call("write", put, remove, expect))
+	if err == nil && !written.Bool() {
+		return store.ErrChanged
+	}
 	return err
 }
 
+// hasWebCrypto is only true on HTTPS and localhost.
+func hasWebCrypto() bool {
+	crypto := js.Global().Get("crypto")
+	return crypto.Truthy() && crypto.Get("subtle").Truthy()
+}
+
 // browserKDF uses WebCrypto, which is about ten times faster than Go in WASM.
-// It only exists on HTTPS and localhost.
 func browserKDF(passphrase string, salt []byte, iterations, size int) ([]byte, error) {
-	if js.Global().Get("crypto").Get("subtle").IsUndefined() {
-		return vault.NativeKDF(passphrase, salt, iterations, size)
+	return awaitBytes(js.Global().Get("coreCrypto").Call("pbkdf2", passphrase, toJS(salt), iterations, size))
+}
+
+// browserGCM uses WebCrypto as well.
+type browserGCM struct{}
+
+func (browserGCM) Seal(key, nonce, plain []byte) ([]byte, error) {
+	return awaitBytes(js.Global().Get("coreCrypto").Call("seal", toJS(key), toJS(nonce), toJS(plain)))
+}
+
+func (browserGCM) Open(key, nonce, sealed []byte) ([]byte, error) {
+	plain, err := awaitBytes(js.Global().Get("coreCrypto").Call("open", toJS(key), toJS(nonce), toJS(sealed)))
+	if err != nil {
+		return nil, errDecrypt // browsers don't say more
 	}
-	saltArray := js.Global().Get("Uint8Array").New(len(salt))
-	js.CopyBytesToJS(saltArray, salt)
-	value, err := await(js.Global().Call("corePBKDF2", passphrase, saltArray, iterations, size))
+	return plain, nil
+}
+
+var errDecrypt = errors.New("could not decrypt, the data is damaged")
+
+func toJS(data []byte) js.Value {
+	array := js.Global().Get("Uint8Array").New(len(data))
+	js.CopyBytesToJS(array, data)
+	return array
+}
+
+func awaitBytes(promise js.Value) ([]byte, error) {
+	value, err := await(promise)
 	if err != nil {
 		return nil, err
 	}
-	key := make([]byte, value.Length())
-	js.CopyBytesToGo(key, value)
-	return key, nil
+	data := make([]byte, value.Length())
+	js.CopyBytesToGo(data, value)
+	return data, nil
 }

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import type { Chat, Character } from "$lib/types";
+	import type { Character, ChatSummary } from "$lib/types";
 	import { setChatImageIndex } from "$lib/state/chats.svelte";
 	import { openImageViewer } from "$lib/state/imageViewer.svelte";
 	import CharacterImageViewer from "./CharacterImageViewer.svelte";
 
 	interface Props {
-		chat: Chat;
+		chat: ChatSummary;
 		character: Character;
 	}
 

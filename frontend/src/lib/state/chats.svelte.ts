@@ -1,5 +1,5 @@
 import { browser } from '$app/environment';
-import type { Chat, ChatId, CharacterId, Message, MessageId, MessageRole, PersonaId } from '$lib/types';
+import type { Chat, ChatId, ChatSummary, CharacterId, Message, MessageId, MessageRole, PersonaId } from '$lib/types';
 import { run, runAlongside, save } from '$lib/storage';
 import { endStreaming, isMessageStreaming, startStreaming } from '$lib/state/messageStreaming.svelte';
 import { notify } from '$lib/state/notifications.svelte';
@@ -7,8 +7,16 @@ import { m } from '$lib/paraglide/messages.js';
 
 /** Chats are local-only, never published to any relay. The Go core owns them
  *  (see core/data/chats.go); this is a copy for the UI to show. Raw, as proxies
- *  make long chats slow, so a chat has to be replaced to show a change. */
+ *  make long chats slow, so a chat has to be replaced to show a change.
+ *
+ *  All chats are here without their messages, */
+let summaries = $state.raw<Record<ChatId, ChatSummary>>({});
+/** and the last used ones with them, so that switching between them is instant. */
 let chats = $state.raw<Record<ChatId, Chat>>({});
+const MAX_KEPT = 4;
+let openId: ChatId | null = null;
+/** Why a chat couldn't be opened. */
+let failures = $state.raw<Record<ChatId, string>>({});
 let ready = $state(false);
 let initPromise: Promise<void> | null = null;
 
@@ -24,25 +32,36 @@ class Reply {
 }
 const replies = new Map<MessageId, Reply>();
 
-export function getChats(): Chat[] {
-	return Object.values(chats);
+export function getChats(): ChatSummary[] {
+	return Object.values(summaries);
 }
 
+export function getChatSummary(id: ChatId): ChatSummary | undefined {
+	return summaries[id];
+}
+
+/** The whole chat, if it's loaded, see openChat. */
 export function getChat(id: ChatId): Chat | undefined {
 	return chats[id];
+}
+
+export function getChatError(id: ChatId): string | undefined {
+	return failures[id];
 }
 
 export function isChatsReady(): boolean {
 	return ready;
 }
 
-/** Timestamp of the most recent activity in `chat` — its own creation, or any
- *  message's last edit — whichever is newest. Used to sort chats (and groups
- *  of a character's chats) by actual recency rather than just `created_at`,
- *  which would otherwise leave a chat pinned at its original position after a
- *  fresh reply or edit. */
-export function chatLastMessageAt(chat: Chat): number {
-	return Math.max(chat.created_at, treeOf(chat).lastUpdate);
+/** Like Summary in core/data. */
+function summaryOf(chat: Chat): ChatSummary {
+	const { messages, root_id: _root, active_child: _child, ...rest } = chat;
+	return {
+		...rest,
+		message_count: messages.length,
+		shown_count: getActivePath(chat).length,
+		last_activity: Math.max(chat.created_at, treeOf(chat).lastUpdate)
+	};
 }
 
 /** The text of a message, also while the AI is writing it. */
@@ -61,9 +80,37 @@ export function initChats(): Promise<void> {
 
 /** Returns the IDs of chats that can't be read. */
 export async function reloadChats(): Promise<ChatId[]> {
-	const { chats: list, damaged } = await run<{ chats: Chat[]; damaged: ChatId[] }>('chats.list');
-	chats = Object.fromEntries(list.map((chat) => [chat.id, withUnsaved(chat)]));
+	const { chats: list, damaged } = await run<{ chats: ChatSummary[]; damaged: ChatId[] }>('chats.summaries');
+	summaries = Object.fromEntries(list.map((chat) => [chat.id, Object.assign(chat, unsaved.get(chat.id))]));
+	chats = openId !== null && summaries[openId] && chats[openId] ? { [openId]: chats[openId] } : {};
+	if (openId !== null && chats[openId]) await openChat(openId);
 	return damaged;
+}
+
+/** Loads a chat with its messages. One that is kept is shown meanwhile. */
+export async function openChat(id: ChatId): Promise<void> {
+	openId = id;
+	try {
+		show(await loadChat(id));
+		const { [id]: _solved, ...rest } = failures;
+		failures = rest;
+	} catch (error) {
+		failures = { ...failures, [id]: error instanceof Error ? error.message : String(error) };
+	}
+}
+
+export function loadChat(id: ChatId): Promise<Chat> {
+	return run<Chat>('chats.get', id);
+}
+
+/** Forgets the chats that were changed or opened longest ago. */
+function keep(chat: Chat): void {
+	const { [chat.id]: _old, ...others } = chats;
+	const rest = Object.values(others);
+	let excess = rest.length + 1 - MAX_KEPT;
+	const kept = rest.filter(({ id }) => id === openId || excess-- <= 0);
+	chats = Object.fromEntries([...kept, chat].map((chat) => [chat.id, chat]));
+	summaries = { ...summaries, [chat.id]: summaryOf(chat) };
 }
 
 /** Keeps what is newer here than in the core. */
@@ -88,7 +135,7 @@ function show(received: Chat): Chat {
 		if (sameItems(old.messages, chat.messages)) chat.messages = old.messages;
 		if (sameChat(old, chat)) return old;
 	}
-	chats = { ...chats, [chat.id]: chat };
+	keep(chat);
 	return chat;
 }
 
@@ -173,8 +220,9 @@ export const setChatDraft = (id: ChatId, draft: string): void => keepText(id, 'd
 
 /** The caller clamps the index to the current image count. */
 export function setChatImageIndex(id: ChatId, imageIndex: number): void {
-	if (!chats[id] || chats[id].image_index === imageIndex) return;
-	chats = { ...chats, [id]: { ...chats[id], image_index: imageIndex } };
+	if (!summaries[id] || summaries[id].image_index === imageIndex) return;
+	summaries = { ...summaries, [id]: { ...summaries[id], image_index: imageIndex } };
+	if (chats[id]) chats = { ...chats, [id]: { ...chats[id], image_index: imageIndex } };
 	saveSoon(id, { image_index: imageIndex });
 }
 
@@ -225,12 +273,15 @@ export async function deleteChat(id: ChatId): Promise<void> {
 	await save('chats.delete', id);
 	const { [id]: _removed, ...rest } = chats;
 	chats = rest;
+	const { [id]: _summary, ...others } = summaries;
+	summaries = others;
 }
 
 export async function deleteAllChats(): Promise<void> {
 	unsaved.clear();
 	await save('chats.deleteAll');
 	chats = {};
+	summaries = {};
 }
 
 export function exportChat(id: ChatId): Promise<string> {
@@ -294,8 +345,7 @@ export function getActivePath(chat: Chat): Message[] {
 }
 
 /** How many messages the visible conversation has, in words. */
-export function describeMessageCount(chat: Chat): string {
-	const count = getActivePath(chat).length;
+export function describeMessageCount({ shown_count: count }: ChatSummary): string {
 	return count === 1 ? m.chat_message_count_one() : m.chat_message_count({ count: String(count) });
 }
 
@@ -342,7 +392,7 @@ export async function receiveReply(
 ): Promise<void> {
 	const { chatId } = input;
 	// Fails if the chat was deleted in the meantime.
-	const refresh = () => run<Chat>('chats.get', chatId).then(show, () => {});
+	const refresh = () => loadChat(chatId).then(show, () => {});
 	let id: MessageId | null = null;
 	let original = '';
 	let finished = false;
@@ -398,6 +448,9 @@ export async function deleteMessage(chatId: ChatId, messageId: MessageId): Promi
 
 export function __setChatsForTests(next: Record<ChatId, Chat>): void {
 	chats = next;
+	summaries = Object.fromEntries(Object.values(next).map((chat) => [chat.id, summaryOf(chat)]));
+	failures = {};
+	openId = null;
 	ready = true;
 	unsaved.clear();
 	void run('storage.set', { key: 'charshare:chats', value: next });

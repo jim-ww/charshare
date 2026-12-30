@@ -5,7 +5,6 @@ import {
 	__setChatsForTests,
 	addChatBackground,
 	addMessage,
-	chatLastMessageAt,
 	createChat,
 	deleteAllChats,
 	deleteChat,
@@ -14,9 +13,13 @@ import {
 	exportChat,
 	getActivePath,
 	getChat,
+	getChatError,
 	getChats,
+	getChatSummary,
 	getSiblings,
 	importChat,
+	openChat,
+	reloadChats,
 	removeChatBackground,
 	renameChat,
 	setChatActiveBackground,
@@ -32,7 +35,7 @@ beforeEach(() => {
 describe('createChat / deleteChat', () => {
 	it('creates and lists a chat', async () => {
 		const chat = await createChat('char-1', 'Test chat');
-		expect(getChats()).toEqual([chat]);
+		expect(getChats()).toMatchObject([{ id: chat.id, name: 'Test chat', message_count: 0 }]);
 		expect(getChat(chat.id)).toEqual(chat);
 	});
 
@@ -57,10 +60,10 @@ describe('createChat / deleteChat', () => {
 	});
 });
 
-describe('chatLastMessageAt', () => {
+describe('last_activity', () => {
 	it("is the chat's own created_at when it has no messages yet", async () => {
 		const chat = await createChat('char-1', 'Test chat');
-		expect(chatLastMessageAt(chat)).toBe(chat.created_at);
+		expect(getChatSummary(chat.id)!.last_activity).toBe(chat.created_at);
 	});
 
 	it("reflects a message's edit time, not just the chat's creation time", async () => {
@@ -68,8 +71,8 @@ describe('chatLastMessageAt', () => {
 		const message = await addMessage(chat.id, 'user', 'Hello');
 		const edited = await editMessage(chat.id, message.id, 'Hello, edited');
 
-		expect(chatLastMessageAt(getChat(chat.id)!)).toBe(edited!.updated_at);
-		expect(chatLastMessageAt(getChat(chat.id)!)).toBeGreaterThanOrEqual(chat.created_at);
+		expect(getChatSummary(chat.id)!.last_activity).toBe(edited!.updated_at);
+		expect(getChatSummary(chat.id)!.last_activity).toBeGreaterThanOrEqual(chat.created_at);
 	});
 });
 
@@ -274,5 +277,38 @@ describe('changes made while another one is being saved', () => {
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(getChats()).toEqual([]);
 		expect(await saved(chat.id)).toBeUndefined();
+	});
+});
+
+describe('chats that are loaded', () => {
+	it('lists all, and keeps the messages of only the last used ones', async () => {
+		const ids: string[] = [];
+		for (let i = 0; i < 7; i++) {
+			const { id } = await createChat('char-1', `Chat ${i}`);
+			await addMessage(id, 'user', 'hello');
+			await openChat(ids[0] ?? id);
+			ids.push(id);
+		}
+		expect(getChats().map(({ name }) => name)).toEqual(ids.map((_, i) => `Chat ${i}`));
+		expect(getChats().every(({ message_count, shown_count }) => message_count === 1 && shown_count === 1)).toBe(true);
+		expect(ids.filter((id) => getChat(id))).toEqual([ids[0], ...ids.slice(-3)]);
+		await openChat(ids[1]);
+		expect(getChat(ids[1])!.messages[0].content).toBe('hello');
+	});
+
+	it('has the same summaries as the core', async () => {
+		const { id } = await createChat('char-1', 'Test chat');
+		await editMessage(id, (await addMessage(id, 'user', 'one')).id, 'two');
+		await addMessage(id, 'character', 'three');
+		const here = getChats();
+		expect(here[0]).toMatchObject({ message_count: 3, shown_count: 2 });
+		await reloadChats();
+		expect(getChats()).toEqual(here);
+	});
+
+	it('says why a chat cannot be opened', async () => {
+		await openChat('missing');
+		expect(getChat('missing')).toBeUndefined();
+		expect(getChatError('missing')).toBe('Chat not found.');
 	});
 });

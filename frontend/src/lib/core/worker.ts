@@ -1,5 +1,5 @@
 import { gunzipSync } from 'fflate';
-import { createStore, get, keys, promisifyRequest } from 'idb-keyval';
+import { browserStorage, coreCrypto, type CoreStorage } from './platform';
 import './gen/wasm_exec.js';
 import wasmUrl from './gen/core.wasm.gz?url';
 
@@ -11,37 +11,9 @@ const scope = globalThis as unknown as {
 	coreEvent(id: string, event: string): void;
 	coreReply(id: string, output?: string, error?: string): void;
 	coreReady(): void;
-	coreStorage: typeof storage;
-	corePBKDF2: typeof pbkdf2;
+	coreStorage: CoreStorage;
+	coreCrypto: typeof coreCrypto;
 };
-
-// idb-keyval's default database. Values are plain objects, not JSON text.
-const database = createStore('keyval-store', 'keyval');
-
-const storage = {
-	async get(key: string): Promise<string | undefined> {
-		return JSON.stringify(await get(key, database));
-	},
-	/** Only of Charshare, as other sites on the same origin may use the same
-	 *  database. */
-	async keys(): Promise<string[]> {
-		return (await keys(database)).filter((key) => typeof key === 'string' && key.startsWith('charshare:')) as string[];
-	},
-	/** A transaction, so it's saved completely or not at all. */
-	write(documents: string, remove: string[]): Promise<void> {
-		const put = Object.entries(JSON.parse(documents));
-		return database('readwrite', (store) => {
-			for (const [key, value] of put) store.put(value, key);
-			for (const key of remove) store.delete(key);
-			return promisifyRequest(store.transaction);
-		});
-	}
-};
-
-async function pbkdf2(passphrase: string, salt: Uint8Array<ArrayBuffer>, iterations: number, size: number) {
-	const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveBits']);
-	return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, size * 8));
-}
 
 const DOWNLOAD_ATTEMPTS = 3;
 
@@ -90,8 +62,8 @@ function fail(error: unknown): void {
 async function start(): Promise<void> {
 	const go = new Go();
 	const instance = await load(go.importObject);
-	scope.coreStorage = storage;
-	scope.corePBKDF2 = pbkdf2;
+	scope.coreStorage = browserStorage();
+	scope.coreCrypto = coreCrypto;
 	scope.coreEvent = (id, event) => postMessage({ type: 'event', id: Number(id), event });
 	scope.coreReply = (id, output, error) => postMessage({ type: 'result', id: Number(id), output, error });
 	scope.coreReady = () => {

@@ -76,3 +76,13 @@ export interface Chat {
   tts_pitch: number; // pitch-only ratio applied on top of the voice, e.g. 1.4 for a higher/younger-sounding read, 0.8 for a deeper one — independent of tts_speed
   tts_speed: number; // speaking-speed-only ratio, independent of tts_pitch — e.g. 1.2 for a faster, energetic delivery
 }
+
+/** A chat without its messages, for lists. */
+export interface ChatSummary extends Omit<Chat, 'messages' | 'root_id' | 'active_child'> {
+  // Across all branches.
+  message_count: number;
+  // Of the visible conversation.
+  shown_count: number;
+  // When the chat was created, or a message last written or edited.
+  last_activity: number;
+}

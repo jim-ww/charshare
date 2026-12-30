@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CATEGORY_IDS, exportData, importDataFile } from './dataExport';
-import { __setChatsForTests, createChat, getChats } from '$lib/state/chats.svelte';
+import { __setChatsForTests, createChat, getChat, getChats } from '$lib/state/chats.svelte';
 import { __setPersonasForTests, createPersona, getPersonas } from '$lib/state/personas.svelte';
 import type { Character } from '$lib/types';
 import { run } from '$lib/storage';
@@ -82,7 +82,7 @@ describe('export', () => {
 describe('chats import', () => {
 	it('restores an exported chats array, preserving ids', async () => {
 		const chat = await createChat('char-1', 'Original');
-		const file = fileOf('charshare-chats-2026-01-01.json', JSON.stringify(getChats(), null, 2));
+		const file = fileOf('charshare-chats-2026-01-01.json', JSON.stringify([getChat(chat.id)], null, 2));
 
 		__setChatsForTests({});
 		const summaries = await importDataFile(file);
@@ -96,8 +96,8 @@ describe('chats import', () => {
 	});
 
 	it('merges re-importing the same backup instead of duplicating', async () => {
-		await createChat('char-1', 'Original');
-		const file = fileOf('charshare-chats-2026-01-01.json', JSON.stringify(getChats(), null, 2));
+		const chat = await createChat('char-1', 'Original');
+		const file = fileOf('charshare-chats-2026-01-01.json', JSON.stringify([getChat(chat.id)], null, 2));
 
 		const summaries = await importDataFile(file);
 
