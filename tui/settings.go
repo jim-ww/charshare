@@ -445,7 +445,7 @@ func (s *settings) drawNetwork(c *ui.Column) {
 		if s.saveButton(c, "own-relays-save", m("network_tab_save"), enabled(ui.Primary, s.ownRelaysState == ownRelaysReady)) {
 			s.ownRelaysState, s.ownRelaysError = ownRelaysSaving, ""
 			relays := strings.Split(s.ownRelays, "\n")
-			fetched(a, func(ctx context.Context) (struct{}, error) { return struct{}{}, a.Social.PublishRelays(ctx, relays) }, func(_ struct{}, err error) {
+			written(a, func(ctx context.Context) (struct{}, error) { return struct{}{}, a.Social.PublishRelays(ctx, relays) }, func(_ struct{}, err error) {
 				if s.ownRelaysState = ownRelaysReady; err != nil {
 					s.ownRelaysError = problem(err)
 					return

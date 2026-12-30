@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
@@ -229,3 +230,80 @@ func BenchmarkOpenChat(b *testing.B) {
 		}
 	})
 }
+
+// BenchmarkChanges measures how long a change to the long chat keeps everything
+// else waiting, and when it can be seen.
+func BenchmarkChanges(b *testing.B) {
+	f, _ := startHeavy(b)
+	server := newFakeAI(b)
+	server.use(b, f.Services)
+	f.do(func() {
+		if _, _, err := f.Data.AddReply(longChat, longChat+"-message-4998", data.RoleUser, "Another version"); err != nil {
+			b.Error(err)
+		}
+		f.preferences, _ = f.Data.Preferences()
+		chat, _ := f.Data.Chat(longChat)
+		f.showChat(chat)
+		f.useNetwork(networkSettings{network.Settings{Mode: network.Full}, true})
+		f.App.visit(route{page: "chats", id: longChat})
+	})
+	path := func() []data.Message { return f.chats[longChat].ActivePath() }
+	last := func() data.Message { return path()[len(path())-1] }
+	button := func(name string) func() {
+		return func() { f.Press("chat/message/" + last().ID + "/" + name) }
+	}
+	enter := func() { f.Focus(composerID); f.in(tcell.KeyEnter) }
+	for _, bench := range []struct {
+		name    string
+		prepare func()
+		change  func()
+		shown   func(before data.Message) bool
+	}{
+		{"version", nil, func() {
+			if button("previous")(); last().Content != "Another version" {
+				button("next")()
+			}
+			f.Frame(f.draw)
+		}, func(before data.Message) bool { return last().ID != before.ID }},
+		{"edit", func() { f.startEditing(f.chats[longChat], &path()[len(path())-1]) }, func() {
+			f.chats[longChat].EditingDraft += "."
+			f.Press("chat/edit/save")
+			f.Frame(f.draw)
+		}, func(before data.Message) bool { return last().Content != before.Content }},
+		{"send", func() { f.chats[longChat].Draft = "Hello" }, enter, func(before data.Message) bool {
+			all := path()
+			return len(all) > f.count && all[f.count].Content == "Hello"
+		}},
+		{"regenerate", nil, func() { button("again")(); f.Frame(f.draw) }, func(before data.Message) bool { return last().ID != before.ID }},
+		{"delete", nil, func() { button("delete")(); f.Frame(f.draw); f.Press("confirm/yes"); f.Frame(f.draw) },
+			func(before data.Message) bool { return last().ID != before.ID }},
+	} {
+		b.Run(bench.name, func(b *testing.B) {
+			var blocked, shown time.Duration
+			for b.Loop() {
+				f.until(func() bool { return len(f.generating) == 0 })
+				f.changes.wait()
+				f.do(func() {})
+				if bench.prepare != nil {
+					f.do(bench.prepare)
+					f.changes.wait()
+					f.do(func() {})
+				}
+				var before data.Message
+				start := time.Now()
+				f.do(func() {
+					before, f.count = last(), len(path())
+					start = time.Now()
+					bench.change()
+					blocked += time.Since(start)
+				})
+				f.until(func() bool { return bench.shown(before) })
+				shown += time.Since(start)
+			}
+			b.ReportMetric(float64(blocked.Microseconds())/1000/float64(b.N), "blocked-ms/op")
+			b.ReportMetric(float64(shown.Microseconds())/1000/float64(b.N), "shown-ms/op")
+		})
+	}
+}
+
+func (f *fixture) in(key tcell.Key) { f.Handle(tcell.NewEventKey(key, "", 0), f.draw) }

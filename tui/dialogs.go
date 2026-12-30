@@ -269,7 +269,7 @@ func (a *App) saveFile(name string, build func() ([]byte, error), done func()) *
 	d := &fileDialog{title: m("tui_file_save"), path: filepath.Join(startFolder(), name), saving: true}
 	a.pickFile(d, func(path string) {
 		write := func() {
-			fetched(a, func(context.Context) (struct{}, error) {
+			written(a, func(context.Context) (struct{}, error) {
 				content, err := build()
 				if err != nil {
 					return struct{}{}, err

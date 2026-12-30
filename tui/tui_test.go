@@ -36,6 +36,36 @@ type fixture struct {
 	ended  chan struct{}
 	secret string // in the keychain
 	off    bool   // the keychain
+	disk   *disk
+	result error // of Run, after quitting
+	count  int   // of messages before a change, in a benchmark
+}
+
+// disk can be slow or broken.
+type disk struct {
+	store.Store
+	mu      sync.Mutex
+	hold    chan struct{} // if set, writing waits until it's closed
+	failure error
+}
+
+func (d *disk) set(hold chan struct{}, failure error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.hold, d.failure = hold, failure
+}
+
+func (d *disk) Write(b store.Batch) error {
+	d.mu.Lock()
+	hold, failure := d.hold, d.failure
+	d.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	if failure != nil {
+		return failure
+	}
+	return d.Store.Write(b)
 }
 
 // testPlatform also returns a function that closes the data folder.
@@ -102,6 +132,14 @@ func startIn(t testing.TB, tty tcell.Tty, relays nostrtest.Network) *fixture {
 	screen.EnableMouse(tcell.MouseButtonEvents | tcell.MouseDragEvents)
 	f := &fixture{t: t, screen: screen, ended: make(chan struct{})}
 	platform, closeStore := testPlatform(relays)
+	f.disk = &disk{}
+	open := platform.OpenStore
+	platform.OpenStore = func() (s store.Store, err error) {
+		if f.disk.Store, err = open(); err != nil {
+			return nil, err
+		}
+		return f.disk, nil
+	}
 	f.App = New(screen, platform, Keychain{
 		Save:   func(passphrase string) error { f.secret = passphrase; return nil },
 		Saved:  func() (string, error) { return f.secret, nil },
@@ -110,7 +148,7 @@ func startIn(t testing.TB, tty tcell.Tty, relays nostrtest.Network) *fixture {
 		Use:    func(use bool) error { f.off, f.secret = !use, ""; return nil },
 	})
 	go func() {
-		f.App.Run("")
+		f.result = f.App.Run("")
 		closeStore()
 		screen.Fini()
 		close(f.ended)

@@ -236,7 +236,7 @@ func (p *chatPage) switchVersion(chat *data.Chat, message *data.Message) {
 		return
 	}
 	next := versions[(slices.Index(versions, message.ID)+1)%len(versions)]
-	p.app.changeChat(func() (*data.Chat, error) { return p.app.Data.SwitchBranch(chat.ID, next) })
+	p.app.changeChat(chat.ID, func(chat *data.Chat) { switchBranch(chat, next) }, func() (*data.Chat, error) { return p.app.Data.SwitchBranch(chat.ID, next) })
 }
 
 func (p *chatPage) shortcuts() []shortcut {

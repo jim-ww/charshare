@@ -301,7 +301,7 @@ func (a *App) messageButtons(message *data.Message, in bubbleContext, user, stre
 		show := func(by int) func() {
 			return func() {
 				target := branches[at+by]
-				a.changeChat(func() (*data.Chat, error) { return a.Data.SwitchBranch(chatID, target) })
+				a.changeChat(chatID, func(chat *data.Chat) { switchBranch(chat, target) }, func() (*data.Chat, error) { return a.Data.SwitchBranch(chatID, target) })
 			}
 		}
 		out = append(out,
@@ -312,25 +312,29 @@ func (a *App) messageButtons(message *data.Message, in bubbleContext, user, stre
 	if streaming {
 		return append(out, messageButton{id: "stop", label: "■ " + m("chat_composer_stop"), tip: m("chat_bubble_stop_generating"), do: func() { a.stopGenerating(chatID) }})
 	}
+	if isUnsaved(messageID) {
+		return out
+	}
 	if !user {
 		free, character := a.generating[chatID] == nil, prompt(in.character)
 		out = append(out,
 			messageButton{id: "again", label: "↻", word: m("tui_key_regenerate"), tip: m("chat_bubble_regenerate_response"), disabled: !free, do: func() {
-				a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
-					return a.AI.Regenerate(ctx, chatID, messageID, character, emit)
-				}, nil)
+				a.generate(chatID, aiReply{begin: func(chat *data.Chat) string { return string(message.ParentID) },
+					run: func(ctx context.Context, emit func(ai.Event)) error {
+						return a.AI.Regenerate(ctx, chatID, messageID, character, emit)
+					}})
 			}},
 			messageButton{id: "continue", label: "»", word: m("tui_key_continue"), tip: m("chat_bubble_continue_message"), disabled: !free || message.Content == "", do: func() {
-				a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
+				a.generate(chatID, aiReply{id: messageID, run: func(ctx context.Context, emit func(ai.Event)) error {
 					return a.AI.Extend(ctx, chatID, messageID, character, emit)
-				}, nil)
+				}})
 			}})
 	}
 	return append(out,
 		messageButton{id: "edit", label: "✎", word: m("tui_key_edit"), tip: m("chat_bubble_edit_message"), do: func() { a.startEditing(chat, message) }},
 		messageButton{id: "delete", label: "✕", word: m("tui_key_delete"), tip: m("chat_bubble_delete_message"), do: func() {
 			a.ask(m("chat_bubble_delete_message"), ui.Truncate(ui.OneLine(message.Content), 200), m("chat_sidebar_delete"), true, func() {
-				a.changeChat(func() (*data.Chat, error) { return a.Data.DeleteMessage(chatID, messageID) })
+				a.changeChat(chatID, func(chat *data.Chat) { deleteMessage(chat, messageID) }, func() (*data.Chat, error) { return a.Data.DeleteMessage(chatID, messageID) })
 			})
 		}})
 }
@@ -405,7 +409,7 @@ func (a *App) startEditing(chat *data.Chat, message *data.Message) {
 					return
 				}
 				if draft := chat.EditingDraft; answer == confirmed {
-					a.changeChat(func() (*data.Chat, error) { return a.Data.SetMessage(chat.ID, other.ID, draft) })
+					a.rewrite(chat.ID, other.ID, draft)
 				}
 				start()
 			},
@@ -413,6 +417,10 @@ func (a *App) startEditing(chat *data.Chat, message *data.Message) {
 		return
 	}
 	start()
+}
+
+func (a *App) rewrite(chatID, messageID, text string) {
+	a.changeChat(chatID, func(chat *data.Chat) { setMessage(chat, messageID, text) }, func() (*data.Chat, error) { return a.Data.SetMessage(chatID, messageID, text) })
 }
 
 func (a *App) stopEditing(chatID string) {
@@ -438,7 +446,7 @@ func (a *App) drawMessageEditor(c *ui.Column, area ui.Rect, message *data.Messag
 	c.Y += height
 	draft := in.chat.EditingDraft
 	save := func() {
-		a.changeChat(func() (*data.Chat, error) { return a.Data.SetMessage(chatID, messageID, draft) })
+		a.rewrite(chatID, messageID, draft)
 		a.stopEditing(chatID)
 	}
 	buttons := &ui.Column{UI: a.UI, X: r.X, Y: c.Y, W: r.W}
@@ -447,9 +455,16 @@ func (a *App) drawMessageEditor(c *ui.Column, area ui.Rect, message *data.Messag
 		if flow.Button("chat/edit/send", m("char_detail_send_again"), ui.Primary) && a.generating[chatID] == nil {
 			character := prompt(in.character)
 			a.stopEditing(chatID)
-			a.generate(chatID, func(ctx context.Context, emit func(ai.Event)) error {
+			a.generate(chatID, aiReply{begin: func(chat *data.Chat) string {
+				if message.Content == draft {
+					return messageID
+				}
+				id := unsavedPrefix + "message/" + chatID
+				addMessage(chat, string(message.ParentID), id, data.RoleUser, draft)
+				return id
+			}, run: func(ctx context.Context, emit func(ai.Event)) error {
 				return a.AI.Resend(ctx, chatID, messageID, draft, character, emit)
-			}, nil)
+			}})
 		}
 		if flow.Button("chat/edit/save", m("chat_bubble_save_only"), ui.Plain) {
 			save()

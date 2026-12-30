@@ -52,7 +52,7 @@ func (s *settings) drawAccount(c *ui.Column) {
 			c.Faint(m("tui_create_account_public"))
 			c.Gap(1)
 			s.drawProfileForm(c, m("account_tab_create_account"), m("account_tab_creating"), nil, func(fields identity.ProfileFields) {
-				fetched(a, func(ctx context.Context) (data.Account, error) { return a.Social.Register(ctx, fields) }, func(account data.Account, err error) {
+				written(a, func(ctx context.Context) (data.Account, error) { return a.Social.Register(ctx, fields) }, func(account data.Account, err error) {
 					if f.saving = false; err != nil {
 						f.failure = problem(err)
 						return
@@ -184,7 +184,7 @@ func (s *settings) drawProfile(c *ui.Column) {
 	}
 	if f.editing {
 		s.drawProfileForm(c, m("account_tab_save_profile"), m("account_tab_saving"), func() { f.editing = false }, func(fields identity.ProfileFields) {
-			fetched(a, func(ctx context.Context) (data.Account, error) { return a.Social.UpdateProfile(ctx, fields) }, func(account data.Account, err error) {
+			written(a, func(ctx context.Context) (data.Account, error) { return a.Social.UpdateProfile(ctx, fields) }, func(account data.Account, err error) {
 				if f.saving = false; err != nil {
 					f.failure = problem(err)
 					return

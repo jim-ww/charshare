@@ -45,28 +45,52 @@ func (a *App) unshowChat(id string) {
 	a.chatOrder = slices.DeleteFunc(a.chatOrder, func(other string) bool { return other == id })
 }
 
-// changeChat shows the result of a change.
-func (a *App) changeChat(change func() (*data.Chat, error)) {
-	stored(a, change, func(chat *data.Chat, err error) {
+// changeChat shows a change right away, and saves it in the background.
+func (a *App) changeChat(id string, show func(*data.Chat), save func() (*data.Chat, error)) {
+	if chat := a.chats[id]; chat != nil {
+		show(chat)
+		a.changed(chat)
+	}
+	a.readChat(id, save, func(err error) {
 		if err != nil {
 			a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
-		} else if chat != nil && a.chats[chat.ID] != nil {
-			a.showChat(chat)
+			a.refreshChat(id)
 		}
 	})
 }
 
+// readChat shows what a chat is like in the data, unless something newer is
+// still being saved.
+func (a *App) readChat(id string, read func() (*data.Chat, error), done func(error)) {
+	a.savingChats[id]++
+	stored(a, read, func(chat *data.Chat, err error) {
+		a.chatSaved(id)
+		if err == nil && chat != nil && a.chats[id] != nil && a.savingChats[id] == 0 {
+			a.showChat(chat)
+		}
+		done(err)
+	})
+}
+
+func (a *App) chatSaved(id string) {
+	if a.savingChats[id]--; a.savingChats[id] <= 0 {
+		delete(a.savingChats, id)
+	}
+}
+
+func (a *App) refreshChat(id string) {
+	a.readChat(id, func() (*data.Chat, error) { return a.Data.Chat(id) }, func(error) {})
+}
+
 // updateChat changes fields right away.
 func (a *App) updateChat(id string, fields map[string]any) {
-	chat := a.chats[id]
-	if chat == nil {
+	if a.chats[id] == nil {
 		return
 	}
-	apply(&chat.ChatFields, fields)
 	for name := range fields {
 		delete(a.unsaved[id], name)
 	}
-	a.changeChat(func() (*data.Chat, error) { return a.Data.UpdateChat(id, encodeFields(fields)) })
+	a.changeChat(id, func(chat *data.Chat) { apply(&chat.ChatFields, fields) }, func() (*data.Chat, error) { return a.Data.UpdateChat(id, encodeFields(fields)) })
 }
 
 func encodeFields(fields map[string]any) jsontext.Value {
@@ -93,7 +117,12 @@ func (a *App) updateChatSoon(id, name string, value any) {
 func (a *App) saveUnsaved() {
 	for id, fields := range a.unsaved {
 		sent := maps.Clone(fields)
-		stored(a, func() (*data.Chat, error) { return a.Data.UpdateChat(id, encodeFields(sent)) }, func(chat *data.Chat, err error) {
+		stored(a, func() (*data.Chat, error) { return a.Data.UpdateChat(id, encodeFields(sent)) }, func(_ *data.Chat, err error) {
+			if err != nil && !errors.Is(err, data.ErrChatNotFound) {
+				// It's tried again with the next change, or when quitting.
+				a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
+				return
+			}
 			for name, value := range sent { // unless there is something newer
 				if a.unsaved[id][name] == value {
 					delete(a.unsaved[id], name)
@@ -101,9 +130,6 @@ func (a *App) saveUnsaved() {
 			}
 			if len(a.unsaved[id]) == 0 {
 				delete(a.unsaved, id)
-			}
-			if err != nil && !errors.Is(err, data.ErrChatNotFound) {
-				a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
 			}
 		})
 	}
@@ -114,8 +140,16 @@ func (a *App) deleteChat(id string) {
 	if g := a.generating[id]; g != nil {
 		g.cancel()
 	}
-	a.save(func() error { return a.Data.DeleteChat(id) }, nil)
+	chat := a.chats[id]
 	a.unshowChat(id)
+	stored(a, func() (struct{}, error) { return struct{}{}, a.Data.DeleteChat(id) }, func(_ struct{}, err error) {
+		if err != nil {
+			a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
+			if chat != nil {
+				a.showChat(chat)
+			}
+		}
+	})
 }
 
 func (a *App) deleteAllChats() {
@@ -123,10 +157,21 @@ func (a *App) deleteAllChats() {
 	for _, g := range a.generating {
 		g.cancel()
 	}
-	a.save(a.Data.DeleteAllChats, func() {
-		a.showChats(nil)
-		if page := a.route().page; page == "chats" {
-			a.replace(route{page: "chats"})
+	chats := make([]*data.Chat, 0, len(a.chatOrder))
+	for _, id := range a.chatOrder {
+		chats = append(chats, a.chats[id])
+	}
+	a.showChats(nil)
+	if page := a.route().page; page == "chats" {
+		a.replace(route{page: "chats"})
+	}
+	stored(a, func() (struct{}, error) { return struct{}{}, a.Data.DeleteAllChats() }, func(_ struct{}, err error) {
+		if err != nil {
+			a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
+			for _, chat := range chats {
+				a.showChat(chat)
+			}
+			return
 		}
 		a.notify(m("data_tab_delete_all_chats_done"), noticeSuccess, noticeTime)
 	})
@@ -134,14 +179,17 @@ func (a *App) deleteAllChats() {
 
 // createChat starts a chat, with messages to put into it, and goes there.
 func (a *App) createChat(c *data.Character, personaID string, history []data.Message) {
-	stored(a, func() (*data.Chat, error) {
-		chat, err := a.Data.CreateChat(c.ID, c.Name, personaID)
-		for _, message := range history {
-			if err != nil {
-				break
+	stored(a, func() (chat *data.Chat, err error) {
+		err = a.Data.Batch(func(d *data.Data) (err error) {
+			chat, err = d.CreateChat(c.ID, c.Name, personaID)
+			for _, message := range history {
+				if err != nil {
+					break
+				}
+				chat, _, err = d.AddMessage(chat.ID, message.Role, message.Content)
 			}
-			chat, _, err = a.Data.AddMessage(chat.ID, message.Role, message.Content)
-		}
+			return err
+		})
 		return chat, err
 	}, a.visitChat)
 }
@@ -186,9 +234,18 @@ func (a *App) importChat(characterID string) {
 	})
 }
 
+// answer is a message that the AI writes or goes on with.
+type aiReply struct {
+	id string // if it already exists
+	// begin shows what comes before a new one, and returns its parent.
+	begin func(*data.Chat) (parent string)
+	run   func(ctx context.Context, emit func(ai.Event)) error
+	done  func(error) // may be nil
+}
+
 // reply runs something that adds a message of the AI, and shows the text as
 // it arrives.
-func (a *App) reply(chatID string, run func(ctx context.Context, emit func(ai.Event)) error, done func(error)) {
+func (a *App) reply(chatID string, r aiReply) {
 	if a.generating[chatID] != nil {
 		return
 	}
@@ -196,44 +253,63 @@ func (a *App) reply(chatID string, run func(ctx context.Context, emit func(ai.Ev
 	g := &generation{cancel: cancel}
 	a.generating[chatID] = g
 	delete(a.chatErrors, chatID)
-	refresh := func() {
-		stored(a, func() (*data.Chat, error) { return a.Data.Chat(chatID) }, func(chat *data.Chat, err error) {
-			if err == nil && a.chats[chatID] != nil {
-				a.showChat(chat)
-			}
-		})
+	id, content := r.id, ""
+	if chat := a.chats[chatID]; chat != nil {
+		if id == "" {
+			id = unsavedPrefix + "reply/" + chatID
+			addMessage(chat, r.begin(chat), id, data.RoleCharacter, "")
+			a.changed(chat)
+		} else if known := findMessage(chat, id); known != nil {
+			content = known.Content
+		}
 	}
+	a.streaming[id] = content
+	a.savingChats[chatID]++ // until the first event
 	message, original := "", ""
 	settled := a.settled() // the settings may have just changed
-	a.replies.Add(1)
+	a.unfinished.Add(1)
 	go func() {
-		defer a.replies.Done()
+		defer a.unfinished.Done()
 		settled()
-		err := run(ctx, func(e ai.Event) {
+		err := r.run(ctx, func(e ai.Event) {
 			a.Do(func() {
-				a.streaming[e.MessageID] = e.Content
+				chat := a.chats[chatID]
 				if message == "" {
 					message, original = e.MessageID, e.Content
-					refresh()
-				} else if chat := a.chats[chatID]; chat != nil {
-					a.showText(chat, e.MessageID, e.Content)
+					if chat != nil {
+						renameMessage(chat, id, message)
+						a.changed(chat)
+					}
+					delete(a.streaming, id)
+					a.chatSaved(chatID)
+					a.refreshChat(chatID)
+				}
+				a.streaming[message] = e.Content
+				if chat != nil {
+					a.showText(chat, message, e.Content)
 				}
 			})
 		})
+		seen := a.unseen.add(err)
 		a.Do(func() {
+			seen()
 			cancel()
 			delete(a.generating, chatID)
+			if message == "" {
+				delete(a.streaming, id)
+				a.chatSaved(chatID)
+			}
 			// Failing after text has arrived means that it couldn't be saved.
 			// It stays visible, so that the user can copy it.
 			if err == nil || message == "" || a.streaming[message] == original {
 				delete(a.streaming, message)
-				refresh()
+				a.refreshChat(chatID)
 			}
 			if err != nil && !errors.Is(err, context.Canceled) {
 				a.chatErrors[chatID] = a.aiProblem(err)
 			}
-			if done != nil {
-				done(err)
+			if r.done != nil {
+				r.done(err)
 			}
 		})
 	}()

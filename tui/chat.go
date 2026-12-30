@@ -2,14 +2,12 @@ package tui
 
 import (
 	"cmp"
-	"context"
 	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"charshare/core/ai"
 	"charshare/core/data"
 	"charshare/core/network"
 	"charshare/core/share"
@@ -480,22 +478,21 @@ func (p *chatPage) greet(chat *data.Chat, c *data.Character) {
 	p.greeting = true
 	greetings := append([]string{c.FirstMessage}, c.AlternateGreetings...)
 	greeting, id := greetings[rand.IntN(len(greetings))], chat.ID
-	stored(p.app, func() (*data.Chat, error) {
+	addMessage(chat, "", unsavedPrefix+"message/"+id, data.RoleCharacter, greeting)
+	p.app.changed(chat)
+	p.app.readChat(id, func() (*data.Chat, error) {
 		chat, err := p.app.Data.Chat(id)
 		if err != nil || chat.RootID != "" {
 			return chat, err
 		}
 		chat, _, err = p.app.Data.AddMessage(id, data.RoleCharacter, greeting)
 		return chat, err
-	}, func(chat *data.Chat, err error) {
+	}, func(err error) {
 		if err != nil {
 			p.app.notifyError(err)
 			return // trying again would fail again
 		}
 		p.greeting = false
-		if p.app.chats[id] != nil {
-			p.app.showChat(chat)
-		}
 	})
 }
 
@@ -546,7 +543,12 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 			a.Image(ui.Rect{X: r.X + 1, Y: r.Y, W: r.W - 5, H: r.H}, picture.Picture, true, a.Theme.Base300)
 		}
 		if a.Button(id+"/delete", ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}, "✕", ui.Danger) {
-			a.changeChat(func() (*data.Chat, error) { return a.Data.RemoveBackground(chat.ID, url) })
+			a.changeChat(chat.ID, func(chat *data.Chat) {
+				chat.Backgrounds = slices.DeleteFunc(slices.Clone(chat.Backgrounds), func(b string) bool { return b == url })
+				if string(chat.ActiveBackground) == url {
+					chat.ActiveBackground = ""
+				}
+			}, func() (*data.Chat, error) { return a.Data.RemoveBackground(chat.ID, url) })
 		}
 		a.Explain(id+"/delete", m("chat_settings_background_delete"))
 	}
@@ -558,7 +560,11 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 	if (a.Button("chat/background/add", ui.Rect{X: r.X + r.W - add, Y: r.Y, W: add, H: 1}, m("chat_settings_background_add"), ui.Plain) || entered) && strings.TrimSpace(p.newURL) != "" {
 		if address := strings.TrimSpace(p.newURL); isImageAddress(address) {
 			p.newURL = ""
-			a.changeChat(func() (*data.Chat, error) { return a.Data.AddBackground(chat.ID, address) })
+			a.changeChat(chat.ID, func(chat *data.Chat) {
+				if !slices.Contains(chat.Backgrounds, address) {
+					chat.Backgrounds = append(chat.Backgrounds, address)
+				}
+			}, func() (*data.Chat, error) { return a.Data.AddBackground(chat.ID, address) })
 		} else {
 			p.badURL = true
 		}
@@ -569,15 +575,15 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 }
 
 // generate runs a reply of the AI in a chat, unless one is being written.
-func (a *App) generate(chatID string, run func(context.Context, func(ai.Event)) error, done func(error)) {
+func (a *App) generate(chatID string, r aiReply) {
 	if err := a.policy.Allow(network.AI); err != nil {
 		a.chatErrors[chatID] = a.aiProblem(err)
-		if done != nil {
-			done(err)
+		if r.done != nil {
+			r.done(err)
 		}
 		return
 	}
-	a.reply(chatID, run, done)
+	a.reply(chatID, r)
 }
 
 func (a *App) stopGenerating(chatID string) {

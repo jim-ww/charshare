@@ -84,8 +84,9 @@ func (a *App) eraseEverything() {
 		g.cancel()
 	}
 	a.stop()
+	a.stopWrites()
 	stored(a, func() (left error, err error) {
-		a.replies.Wait() // as they are saved when canceled
+		a.unfinished.Wait() // as they are saved when canceled
 		if err := a.Vault.Erase(); err != nil {
 			return nil, err
 		}
@@ -116,6 +117,7 @@ func (a *App) eraseEverything() {
 // reset forgets everything that is about the user's data, also at the start.
 func (a *App) reset() {
 	a.ctx, a.stop = context.WithCancel(context.Background())
+	a.writes, a.stopWrites = context.WithCancel(context.Background())
 	a.history, a.at, a.page = []route{{}}, 0, nil
 	a.menu, a.settingsTab, a.dialogs, a.notices, a.backupNotice, a.about = nil, "", nil, nil, nil, aboutPage{}
 	a.preferences, a.account, a.profileSynced, a.stopProfile = data.DefaultPreferences(), nil, false, nil

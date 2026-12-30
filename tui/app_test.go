@@ -1349,7 +1349,7 @@ func TestStart(t *testing.T) {
 	f.see("I'm Aria.")
 	chat := at(f)
 	f.do(func() {
-		f.changeChat(func() (*data.Chat, error) {
+		f.changeChat(chat.id, func(*data.Chat) {}, func() (*data.Chat, error) {
 			chat, _, err := f.Data.AddMessage(chat.id, data.RoleUser, "Hello")
 			return chat, err
 		})

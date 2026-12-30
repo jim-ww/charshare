@@ -334,7 +334,7 @@ func (p *formPage) save(draft social.CharacterDraft, localOnly, republished bool
 	a := p.app
 	p.saving = true
 	history, snapshot := p.history, p.snapshot()
-	fetched(a, func(ctx context.Context) (*data.OwnCharacter, error) {
+	written(a, func(ctx context.Context) (*data.OwnCharacter, error) {
 		return a.Social.SaveCharacter(ctx, draft, localOnly)
 	}, func(own *data.OwnCharacter, err error) {
 		if p.saving = false; err != nil {

@@ -67,6 +67,5 @@ func run(link string, images bool) error {
 		<-stop
 		app.Do(app.Quit)
 	}()
-	app.Run(link)
-	return nil
+	return app.Run(link)
 }

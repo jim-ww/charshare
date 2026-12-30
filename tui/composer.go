@@ -172,19 +172,22 @@ func (c *composer) send(a *App, chat *data.Chat, character *data.Character) {
 	c.history = 0
 	a.ScrollToEnd("chat/messages/" + id)
 	added := false
-	a.generate(id, func(ctx context.Context, emit func(ai.Event)) error {
-		if _, _, err := a.Data.AddMessage(id, data.RoleUser, text); err != nil {
-			return err
-		}
-		added = true
-		return a.AI.Continue(ctx, id, prompt(character), emit)
-	}, func(err error) {
+	a.generate(id, aiReply{begin: func(chat *data.Chat) string {
+		message := unsavedPrefix + "message/" + id
+		addMessage(chat, a.lastMessage(chat), message, data.RoleUser, text)
+		return message
+	}, run: func(ctx context.Context, emit func(ai.Event)) error {
+		return a.AI.Send(ctx, id, prompt(character), text, func(e ai.Event) {
+			added = true
+			emit(e)
+		})
+	}, done: func(err error) {
 		// It comes back if it isn't in the chat, unless the user has started
 		// another message.
 		if chat := a.chats[id]; err != nil && !added && chat != nil && chat.Draft == "" {
 			c.set(a, chat, backup)
 		}
-	})
+	}})
 }
 
 // unanswered reports whether the last message is the user's.
@@ -198,9 +201,9 @@ func (a *App) unanswered(chat *data.Chat) bool {
 func (c *composer) next(a *App, chat *data.Chat, character *data.Character) {
 	id := chat.ID
 	a.ScrollToEnd("chat/messages/" + id)
-	a.generate(id, func(ctx context.Context, emit func(ai.Event)) error {
+	a.generate(id, aiReply{begin: a.lastMessage, run: func(ctx context.Context, emit func(ai.Event)) error {
 		return a.AI.Continue(ctx, id, prompt(character), emit)
-	}, nil)
+	}})
 }
 
 // generate writes the user's next message for them.

@@ -117,7 +117,7 @@ func (p *characterPage) loadComments() {
 // then shows the text called done.
 func (p *characterPage) change(name, done string, do func(context.Context) (*data.OwnCharacter, error)) {
 	p.busy = name
-	fetched(p.app, do, func(own *data.OwnCharacter, err error) {
+	written(p.app, do, func(own *data.OwnCharacter, err error) {
 		if p.busy = ""; err != nil {
 			p.app.notifyError(err)
 			return

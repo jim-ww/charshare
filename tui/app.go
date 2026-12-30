@@ -39,10 +39,14 @@ type App struct {
 	// keychainOff is what the keychain says, which is asked at the start.
 	keychainOff bool
 
-	ctx     context.Context // ends when the app does
-	stop    context.CancelFunc
-	changes queue          // to saved data, in order
-	replies sync.WaitGroup // being written, or saved
+	ctx         context.Context // ends when the app does
+	stop        context.CancelFunc
+	writes      context.Context // ends some time after that
+	stopWrites  context.CancelFunc
+	unseen      failures
+	changes     queue          // to saved data, in order
+	savingChats map[string]int // changes that aren't in the data yet, by chat
+	unfinished  sync.WaitGroup // being written, or saved
 
 	phase   phase
 	failure string
@@ -141,6 +145,7 @@ func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 	a := &App{
 		UI: ui.New(screen), platform: platform, policy: platform.Network, keychain: keychain,
 	}
+	a.savingChats = map[string]int{}
 	a.reset()
 	a.changes.wake = sync.NewCond(&a.changes.mu)
 	go a.changes.run()
@@ -148,11 +153,11 @@ func New(screen tcell.Screen, platform api.Platform, keychain Keychain) *App {
 }
 
 // Run shows the app until the user quits, starting at a link to a chat or
-// character if there is one.
-func (a *App) Run(link string) {
+// character if there is one. It returns what couldn't be saved in the end.
+func (a *App) Run(link string) error {
 	a.start(link)
 	a.UI.Run(a.draw)
-	a.finish()
+	return a.finish()
 }
 
 func (a *App) start(link string) {
@@ -169,16 +174,21 @@ func (a *App) start(link string) {
 	a.open()
 }
 
+// writeTime is how long quitting waits for what needs the network.
+const writeTime = 10 * time.Second
+
 // finish saves what is left.
-func (a *App) finish() {
+func (a *App) finish() error {
 	a.saveUnsaved()
 	for _, g := range a.generating {
 		g.cancel()
 	}
 	a.stop()
+	defer time.AfterFunc(writeTime, a.stopWrites).Stop()
 	a.Discard()
-	a.replies.Wait()
+	a.unfinished.Wait()
 	a.changes.wait()
+	return a.unseen.left()
 }
 
 // queue runs functions one after the other.
@@ -228,11 +238,45 @@ func (a *App) settled() (wait func()) {
 	return func() { <-done }
 }
 
+// failures are errors that the user hasn't seen yet.
+type failures struct {
+	mu  sync.Mutex
+	all map[*error]bool
+}
+
+// add returns a function to call when the user gets to see it.
+func (f *failures) add(err error) (seen func()) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, data.ErrChatNotFound) {
+		return func() {}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.all == nil {
+		f.all = map[*error]bool{}
+	}
+	f.all[&err] = true
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		delete(f.all, &err)
+	}
+}
+
+func (f *failures) left() (err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for each := range f.all {
+		err = errors.Join(err, *each)
+	}
+	return err
+}
+
 // stored reads or changes saved data in the background, one call at a time.
 func stored[T any](a *App, work func() (T, error), done func(T, error)) {
 	a.changes.add(func() {
 		out, err := work()
-		a.Do(func() { done(out, err) })
+		seen := a.unseen.add(err)
+		a.Do(func() { seen(); done(out, err) })
 	})
 }
 
@@ -253,6 +297,18 @@ func fetched[T any](a *App, work func(context.Context) (T, error), done func(T, 
 	go func() {
 		out, err := work(ctx)
 		a.Do(func() { done(out, err) })
+	}()
+}
+
+// written is like fetched, for what must not be cut off by quitting.
+func written[T any](a *App, work func(context.Context) (T, error), done func(T, error)) {
+	ctx := a.writes
+	a.unfinished.Add(1)
+	go func() {
+		defer a.unfinished.Done()
+		out, err := work(ctx)
+		seen := a.unseen.add(err)
+		a.Do(func() { seen(); done(out, err) })
 	}()
 }
 
