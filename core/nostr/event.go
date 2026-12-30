@@ -70,7 +70,18 @@ func Sign(t Template, secret [32]byte) (Event, error) {
 
 // Verify reports whether the ID matches the contents and the signature is by
 // PubKey.
-func (e Event) Verify() bool {
+func (e Event) Verify() bool { return e.idMatches() && e.signatureMatches() }
+
+// idMatches reports whether the ID is that of the contents.
+func (e Event) idMatches() bool {
+	id, ok := decodeHex(e.ID, 32)
+	// NIP-01 includes control characters verbatim, while most libraries
+	// escape them. Either way the ID covers exactly this content.
+	return ok && ([32]byte(id) == e.hash(false) || [32]byte(id) == e.hash(true))
+}
+
+// signatureMatches reports whether PubKey has signed the ID.
+func (e Event) signatureMatches() bool {
 	id, ok := decodeHex(e.ID, 32)
 	if !ok {
 		return false
@@ -81,11 +92,6 @@ func (e Event) Verify() bool {
 	}
 	sig, ok := decodeHex(e.Sig, 64)
 	if !ok {
-		return false
-	}
-	// NIP-01 includes control characters verbatim, while most libraries
-	// escape them. Either way the ID covers exactly this content.
-	if [32]byte(id) != e.hash(false) && [32]byte(id) != e.hash(true) {
 		return false
 	}
 	pub, err := schnorr.ParsePubKey(pubkey)

@@ -179,6 +179,29 @@ func TestUntrustworthyRelay(t *testing.T) {
 	})
 }
 
+func TestSignaturesAreCheckedOnceButAlways(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		real := note("real")
+		unsigned, altered := real, real
+		unsigned.Sig = note("other").Sig
+		altered.Content = "altered"
+		p := pool(map[string]*fakeRelay{"wss://bad": serving(unsigned, altered, unsigned), "wss://good": serving(real, real)})
+		defer p.Disconnect()
+		got, err := query(t, p, "wss://bad")
+		expect(t, got, err)
+		for range 2 {
+			got, err = query(t, p, "wss://bad", "wss://good")
+			expect(t, got, err, "real")
+		}
+		if len(p.signatures.valid) != 1 {
+			t.Errorf("remembers %d signatures", len(p.signatures.valid))
+		}
+		// Not even a signature that is known to be valid proves the contents.
+		got, err = query(t, p, "wss://bad")
+		expect(t, got, err)
+	})
+}
+
 func TestFailuresAreToldApartFromNoResults(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		down := &fakeRelay{fail: errors.New("refused")}

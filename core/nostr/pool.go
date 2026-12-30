@@ -30,6 +30,8 @@ type Pool struct {
 
 	mu     sync.Mutex
 	relays map[string]*relay
+
+	signatures signatures
 }
 
 func NewPool(dial Dial, allowRead, allowPublish func() error) *Pool {
@@ -120,7 +122,7 @@ func (p *Pool) Query(ctx context.Context, urls []string, filter Filter, event fu
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	d := &delivery{event: event, seen: map[string]bool{}}
+	d := p.newDelivery(event)
 	defer d.stop()
 	results := make(chan error, len(relays))
 	for _, r := range relays {
@@ -137,6 +139,7 @@ func (p *Pool) Query(ctx context.Context, urls []string, filter Filter, event fu
 			missing = append(missing, err)
 		}
 	}
+	d.finish()
 	if len(missing) == len(relays) && d.count() == 0 {
 		return nil, errors.Join(missing...)
 	}
@@ -238,7 +241,7 @@ func (p *Pool) Subscribe(ctx context.Context, urls []string, filter Filter, even
 	if len(relays) == 0 {
 		return ErrNoRelays
 	}
-	d := &delivery{event: event, seen: map[string]bool{}}
+	d := p.newDelivery(event)
 	defer d.stop()
 	var wg sync.WaitGroup
 	for _, r := range relays {
@@ -345,12 +348,55 @@ func (p *Pool) Publish(ctx context.Context, urls []string, e Event) error {
 	return errors.Join(failures...)
 }
 
+// signature is a claim that an event was signed. As the ID is a hash that also
+// covers the public key, checking it once is enough.
+type signature struct{ id, sig string }
+
+// signatures remembers which were valid, because relays and queries often
+// return the same events.
+type signatures struct {
+	mu    sync.Mutex
+	valid map[signature]bool
+}
+
+const maxSignatures = 10_000
+
+// check needs an event whose ID matches its contents.
+func (s *signatures) check(e Event) bool {
+	key := signature{e.ID, e.Sig}
+	s.mu.Lock()
+	known := s.valid[key]
+	s.mu.Unlock()
+	if known {
+		return true
+	}
+	if !e.signatureMatches() {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.valid == nil || len(s.valid) >= maxSignatures {
+		s.valid = map[signature]bool{}
+	}
+	s.valid[key] = true
+	return true
+}
+
 // delivery merges events from several relays.
 type delivery struct {
+	event      func(Event)
+	signatures *signatures
+	checking   sync.WaitGroup
+
 	mu      sync.Mutex
-	event   func(Event)
 	seen    map[string]bool
-	stopped bool
+	claimed map[signature]bool // checked already, or being checked
+	ended   bool               // takes no more events
+	stopped bool               // delivers none either
+}
+
+func (p *Pool) newDelivery(event func(Event)) *delivery {
+	return &delivery{event: event, signatures: &p.signatures, seen: map[string]bool{}, claimed: map[signature]bool{}}
 }
 
 func (d *delivery) receive(e Event) {
@@ -359,7 +405,11 @@ func (d *delivery) receive(e Event) {
 	d.mu.Unlock()
 	// An ID only counts as seen once verified. Otherwise a relay could hide
 	// an event by sending a fake with the same ID first.
-	if known || !e.Verify() {
+	if known || !e.idMatches() || !d.claim(e) {
+		return
+	}
+	defer d.checking.Done()
+	if !d.signatures.check(e) {
 		return
 	}
 	d.mu.Lock()
@@ -369,6 +419,28 @@ func (d *delivery) receive(e Event) {
 	}
 	d.seen[e.ID] = true
 	d.event(e)
+}
+
+// claim returns false if the same event from another relay is being checked,
+// which leaves this one free to go on with the next event.
+func (d *delivery) claim(e Event) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := signature{e.ID, e.Sig}
+	if d.ended || d.stopped || d.claimed[key] {
+		return false
+	}
+	d.claimed[key] = true
+	d.checking.Add(1)
+	return true
+}
+
+// finish waits for events that are still being checked.
+func (d *delivery) finish() {
+	d.mu.Lock()
+	d.ended = true
+	d.mu.Unlock()
+	d.checking.Wait()
 }
 
 func (d *delivery) stop() {
