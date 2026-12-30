@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"charshare/core/store"
 )
@@ -24,3 +25,7 @@ func (m memory) Write(batch store.Batch) error {
 	}
 	return nil
 }
+
+var started = time.Now()
+
+func cpuTime() time.Duration { return time.Since(started) }

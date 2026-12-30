@@ -65,11 +65,12 @@ func (c *counted) report(b *testing.B, f func()) {
 	c.writes.Store(0)
 	c.bytes.Store(0)
 	b.ReportAllocs()
-	n := 0
+	n, start := 0, cpuTime()
 	for b.Loop() {
 		f()
 		n++
 	}
+	b.ReportMetric(float64(cpuTime()-start)/float64(n)/1e6, "cpu-ms/op")
 	b.ReportMetric(float64(c.writes.Load())/float64(n), "writes/op")
 	b.ReportMetric(float64(c.bytes.Load())/float64(n)/1e6, "MB-written/op")
 }
@@ -170,6 +171,9 @@ func open(b *testing.B, passphrase string, documents map[string]jsontext.Value) 
 			b.Fatal(err)
 		}
 	}
+	if _, _, err := services.Data.ChatList(); err != nil { // converts them
+		b.Fatal(err)
+	}
 	return s, services
 }
 
@@ -180,7 +184,7 @@ func BenchmarkStartup(b *testing.B) {
 			s.report(b, func() {
 				if kind.passphrase != "" {
 					// The key derivation has its own benchmark.
-					services = &api.Services{Vault: services.Vault, Data: data.New(services.Vault)}
+					forget(services.Vault)
 				} else {
 					services = must(api.Open(platform(s, nil)))
 				}
@@ -189,12 +193,61 @@ func BenchmarkStartup(b *testing.B) {
 				must(services.Data.OwnCharacters())
 				must(services.Data.SavedCharacters())
 				must(services.Data.Personas())
-				if chats, _, err := services.Data.Chats(); err != nil || len(chats) != benchChats+1 {
+				if chats, _, err := services.Data.ChatList(); err != nil || len(chats) != benchChats+1 {
 					b.Fatal(len(chats), err)
 				}
 			})
 		})
 	}
+}
+
+// forget drops all decoded documents.
+func forget(v *vault.Vault) {
+	for _, key := range must(v.Keys()) {
+		v.Replace(key, func(any) any { return nil })
+	}
+}
+
+// BenchmarkMigrate converts the chats of an older version.
+func BenchmarkMigrate(b *testing.B) {
+	for _, kind := range kinds {
+		b.Run(kind.name, func(b *testing.B) {
+			s := &counted{Store: openStore(b)}
+			services := must(api.Open(platform(s, nil)))
+			if err := services.Vault.Import(heavy()); err != nil {
+				b.Fatal(err)
+			}
+			if kind.passphrase != "" {
+				if err := services.Vault.Enable(kind.passphrase); err != nil {
+					b.Fatal(err)
+				}
+			}
+			old := map[string][]byte{data.OldChatsKey: must(s.Get(data.OldChatsKey))}
+			s.report(b, func() {
+				if chats, _, err := services.Data.ChatList(); err != nil || len(chats) != benchChats+1 {
+					b.Fatal(len(chats), err)
+				}
+				b.StopTimer()
+				if err := services.Data.DeleteAllChats(); err != nil {
+					b.Fatal(err)
+				}
+				if err := s.Store.Write(store.Batch{Put: old}); err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+			})
+		})
+	}
+}
+
+// BenchmarkEncrypt turns encryption on and off.
+func BenchmarkEncrypt(b *testing.B) {
+	s, services := open(b, "", heavy())
+	s.report(b, func() {
+		if err := errors.Join(services.Vault.Enable("secret"), services.Vault.Disable("secret")); err != nil {
+			b.Fatal(err)
+		}
+	})
 }
 
 func BenchmarkUnlock(b *testing.B) {
@@ -211,6 +264,13 @@ func BenchmarkSave(b *testing.B) {
 		s, services := open(b, kind.passphrase, heavy())
 		d := services.Data
 		long := must(d.Chat(longChat))
+		versions := []string{long.Messages[100].ID, ""}
+		_, other, err := d.AddReply(longChat, long.Messages[99].ID, data.RoleCharacter, "Other")
+		if err != nil {
+			b.Fatal(err)
+		}
+		versions[1] = other.ID
+		switched := 0
 		last := long.Messages[len(long.Messages)-1].ID
 		for _, action := range []struct {
 			name string
@@ -218,9 +278,13 @@ func BenchmarkSave(b *testing.B) {
 		}{
 			{"message", func() { d.AddMessage(longChat, data.RoleUser, "Hello there") }},
 			{"edit", func() { must(d.SetMessage(longChat, last, "Edited")) }},
+			{"edit-old", func() { switched++; must(d.SetMessage(longChat, long.Messages[1000].ID, strconv.Itoa(switched))) }},
+			{"switch-branch", func() { switched++; must(d.SwitchBranch(longChat, versions[switched%2])) }},
 			{"branch", func() { d.AddReply(longChat, long.Messages[100].ID, data.RoleCharacter, "Other") }},
 			{"draft", func() { must(d.UpdateChat("chat1", jsontext.Value(`{"draft":"typing"}`))) }},
+			{"draft-long", func() { must(d.UpdateChat(longChat, jsontext.Value(`{"draft":"typing"}`))) }},
 			{"open-chat", func() { must(d.Chat(longChat)) }},
+			{"open-chat-first", func() { forget(services.Vault); must(d.Chat(longChat)) }},
 			{"character", func() { must(d.SaveCharacter(benchCharacter(3, strings.Repeat("ab", 32)), false)) }},
 			{"preferences", func() {
 				var patch jsonx.Map[jsontext.Value]
