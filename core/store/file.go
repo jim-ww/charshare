@@ -23,6 +23,8 @@ const (
 	journalName = "journal"
 	lockName    = "lock"
 	tempSuffix  = ".tmp"
+
+	parallelSyncs = 32
 )
 
 // File stores each document in its own file. A batch touching several files
@@ -38,6 +40,7 @@ type File struct {
 	broken error
 	// beforeStep lets tests stop at any disk operation.
 	beforeStep func() error
+	stepMu     sync.Mutex
 	// sync is replaced in tests.
 	sync func() error
 }
@@ -183,29 +186,59 @@ func (f *File) replay() error {
 }
 
 func (f *File) apply(batch Batch) error {
-	for key, data := range batch.Put {
-		path, err := f.path(key)
-		if err != nil {
-			return err
-		}
-		if err := f.replace(path, data); err != nil {
-			return err
-		}
+	if err := f.rewriteAll(batch.Put); err != nil {
+		return err
 	}
 	for _, key := range batch.Delete {
 		path, err := f.path(key)
 		if err != nil {
 			return err
 		}
-		if err := f.remove(path); err != nil {
+		if err := f.unlink(path); err != nil {
 			return err
 		}
 	}
-	return nil
+	// Once for all of them, as the journal stays until this is done.
+	return f.sync()
+}
+
+// rewriteAll syncs many files at once, as disks are much faster at that.
+func (f *File) rewriteAll(put map[string][]byte) error {
+	keys := slices.Collect(maps.Keys(put))
+	workers := min(parallelSyncs, len(keys))
+	failures := make([]error, workers)
+	var wg sync.WaitGroup
+	for worker := range workers {
+		wg.Go(func() {
+			for i := worker; i < len(keys) && failures[worker] == nil; i += workers {
+				path, err := f.path(keys[i])
+				if err == nil {
+					err = f.rewrite(path, put[keys[i]])
+				}
+				failures[worker] = err
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(failures...)
+}
+
+func (f *File) step() error {
+	f.stepMu.Lock()
+	defer f.stepMu.Unlock()
+	return f.beforeStep()
 }
 
 func (f *File) replace(path string, data []byte) error {
-	if err := f.beforeStep(); err != nil {
+	if err := f.rewrite(path, data); err != nil {
+		return err
+	}
+	return f.sync()
+}
+
+// rewrite needs a sync of the folder afterwards, as does unlink.
+func (f *File) rewrite(path string, data []byte) error {
+	if err := f.step(); err != nil {
 		return err
 	}
 	temp, err := os.OpenFile(path+tempSuffix, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
@@ -219,23 +252,27 @@ func (f *File) replace(path string, data []byte) error {
 	if err := errors.Join(err, temp.Close()); err != nil {
 		return err
 	}
-	if err := f.beforeStep(); err != nil {
+	if err := f.step(); err != nil {
 		return err
 	}
-	if err := os.Rename(temp.Name(), path); err != nil {
+	return os.Rename(temp.Name(), path)
+}
+
+func (f *File) remove(path string) error {
+	if err := f.unlink(path); err != nil {
 		return err
 	}
 	return f.sync()
 }
 
-func (f *File) remove(path string) error {
-	if err := f.beforeStep(); err != nil {
+func (f *File) unlink(path string) error {
+	if err := f.step(); err != nil {
 		return err
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return f.sync()
+	return nil
 }
 
 // syncDir makes renames and removals durable. Windows can't sync folders.
