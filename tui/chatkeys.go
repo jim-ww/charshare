@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"charshare/core/data"
@@ -112,6 +115,40 @@ func (p *chatPage) navigate(chat *data.Chat, r ui.Rect) {
 	}
 }
 
+// measureAll uses all cores if there is much to do. Otherwise it returns nil.
+func measureAll(n int, needed func(int) bool, measure func(int) int) []int {
+	const few = 100
+	count := 0
+	for i := range n {
+		if needed(i) {
+			count++
+		}
+	}
+	if count < few {
+		return nil
+	}
+	out := make([]int, n)
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for {
+				start := int(next.Add(few)) - few
+				if start >= n {
+					return
+				}
+				for i := start; i < min(start+few, n); i++ {
+					if needed(i) {
+						out[i] = measure(i)
+					}
+				}
+			}
+		})
+	}
+	wg.Wait()
+	return out
+}
+
 func (p *chatPage) drawMessages(r ui.Rect, chat *data.Chat, character *data.Character) {
 	a := p.app
 	conversation := a.conversation(chat)
@@ -123,12 +160,21 @@ func (p *chatPage) drawMessages(r ui.Rect, chat *data.Chat, character *data.Char
 		c.X, c.W = c.X+1, c.W-2
 		c.Gap(1)
 		in := bubbleContext{chat: chat, character: character, userName: a.chatUserName(chat)}
+		if in.userName == "" {
+			in.userName = m("chat_bubble_default_user_name")
+		}
 		layout := messageLayout{name: character.Name, userName: in.userName, day: time.Now().Format(time.DateOnly), width: c.W}
+		headers := map[headerKey]int{}
+		measure := func(i int) int {
+			return bubbleHeight(messageText(&path[i], in.userName, len(a.generating) > 0 && a.isStreaming(chat.ID, path[i].ID)), bubbleWidth(c.W))
+		}
+		// All of a long chat are unknown after opening it and resizing.
+		bubbles := measureAll(len(path), func(i int) bool { return conversation.layouts[i].width != c.W }, measure)
 		for i := range path {
 			message, top := &path[i], c.Y
 			in.selected = message == selected
 			layout.id, layout.content, layout.selected = message.ID, message.Content, in.selected
-			layout.streaming = len(a.streaming) > 0 && a.isStreaming(message.ID)
+			layout.streaming = len(a.generating) > 0 && a.isStreaming(chat.ID, message.ID)
 			layout.version, layout.others = 0, 0
 			if len(conversation.versions) > 0 {
 				if versions := conversation.versions[message.ParentID]; len(versions) > 1 {
@@ -136,13 +182,23 @@ func (p *chatPage) drawMessages(r ui.Rect, chat *data.Chat, character *data.Char
 				}
 			}
 			known := &conversation.layouts[i]
-			layout.height = known.height
+			if layout.height = known.height; layout != *known {
+				key := headerKey{user: message.Role == data.RoleUser, streaming: layout.streaming, version: layout.version, others: layout.others}
+				bubble := 0
+				if bubbles != nil {
+					bubble = bubbles[i]
+				}
+				if bubble == 0 {
+					bubble = measure(i)
+				}
+				layout.height = a.messageHeight(message, in, c.W, bubble, key, headers)
+			}
 			// Keys can be about the selected one while it's out of view.
-			if layout != *known || in.selected || string(chat.EditingMessageID) == message.ID || a.Visible(ui.Rect{Y: c.Y, H: known.height}, 8) {
+			if in.selected || string(chat.EditingMessageID) == message.ID || a.Visible(ui.Rect{Y: c.Y, H: layout.height}, 8) {
 				a.drawMessage(c, message, in)
 				layout.height = c.Y - top
 			} else {
-				c.Y += known.height
+				c.Y += layout.height
 			}
 			*known = layout
 			area := ui.Rect{X: r.X, Y: top, W: r.W - 1, H: c.Y - top}

@@ -139,6 +139,86 @@ func Wrap(spans []Span, width int) []Line {
 	return lines
 }
 
+// Rows returns how many lines Wrap makes of a text, which is much faster than
+// making them.
+func Rows(text string, width int) int {
+	for i := range len(text) {
+		if b := text[i]; b < ' ' && b != '\n' || b == 0x7f || b == 0xc2 { // which starts control characters
+			text = printable(text)
+			break
+		}
+	}
+	c := rowCounter{width: max(width, 1), rows: 1}
+	for at := 0; at < len(text); {
+		end := at
+		for end < len(text) && text[end] > ' ' && text[end] <= '~' {
+			end++
+		}
+		if end > at && end < len(text) && text[end] >= utf8.RuneSelf {
+			end-- // it may be combined with that
+		}
+		if n := end - at; n > 0 && !c.full && c.line+n <= c.width {
+			c.line, c.word, c.length, c.letters = c.line+n, c.word+n, c.length+n, c.letters+n
+			at = end
+		} else if n > 0 {
+			c.add(false, 1)
+			at++
+		} else if text[at] == '\n' {
+			c.next()
+			at++
+		} else if simple(text, at) {
+			c.add(true, 1)
+			at++
+		} else {
+			for next := range clusters(text[at:]) {
+				if at += len(next.text); next.text == "\n" {
+					c.next()
+				} else {
+					c.add(next.text == " ", next.width)
+				}
+				if at < len(text) && simple(text, at) {
+					break
+				}
+			}
+		}
+	}
+	return c.rows
+}
+
+// rowCounter follows Wrap without keeping the text.
+type rowCounter struct {
+	width, rows     int
+	line, word      int  // widths of the line, and of what is after its last space
+	length, letters int  // clusters in them
+	spaces, full    bool // whether there are any, and one went past the edge
+}
+
+func (c *rowCounter) next() { *c = rowCounter{width: c.width, rows: c.rows + 1} }
+
+func (c *rowCounter) add(space bool, width int) {
+	if c.full && !space {
+		c.next()
+	}
+	for c.line+width > c.width && c.length > 0 && !c.full {
+		if space {
+			c.full = true
+			break
+		}
+		if c.rows++; c.spaces {
+			c.line, c.length, c.spaces = c.word, c.letters, false
+		} else {
+			c.line, c.word, c.length, c.letters = 0, 0, 0, 0
+		}
+	}
+	if c.full {
+		return
+	}
+	c.line, c.word, c.length, c.letters = c.line+width, c.word+width, c.length+1, c.letters+1
+	if space {
+		c.word, c.letters, c.spaces = 0, 0, true
+	}
+}
+
 // clusters returns what a reader sees as single characters.
 func clusters(s string) iter.Seq[cluster] {
 	return func(yield func(cluster) bool) {

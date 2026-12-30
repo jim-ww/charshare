@@ -45,25 +45,42 @@ const messageImageHeight = 12
 
 var (
 	markdownImage = regexp.MustCompile(`\[([^\]]*)\]\((https?://[^\s)]+)\)`)
-	markdownStars = regexp.MustCompile(`\*([^*]+)\*`)
 	parentheses   = regexp.MustCompile(`\([^)]+\)`)
 	userMacro     = regexp.MustCompile(`(?i)\{\{user\}\}`)
 )
 
+// withoutStars also returns where the texts are that were between them.
+func withoutStars(text string) (plain string, actions [][]int) {
+	var out strings.Builder
+	for {
+		start := strings.IndexByte(text, '*')
+		if start < 0 {
+			break
+		}
+		length := strings.IndexByte(text[start+1:], '*')
+		if length < 0 {
+			break
+		}
+		if length == 0 { // the second one may start an action
+			out.WriteString(text[:start+1])
+			text = text[start+1:]
+			continue
+		}
+		out.WriteString(text[:start])
+		actions = append(actions, []int{out.Len(), out.Len() + length})
+		out.WriteString(text[start+1 : start+1+length])
+		text = text[start+length+2:]
+	}
+	if out.Len() == 0 {
+		return text, actions
+	}
+	out.WriteString(text)
+	return out.String(), actions
+}
+
 // format dims *actions*, and marks instructions of the user in parentheses.
 func format(text string, user bool, t *ui.Theme) []ui.Span {
-	var plain strings.Builder
-	var actions [][]int
-	last := 0
-	for _, at := range markdownStars.FindAllStringSubmatchIndex(text, -1) {
-		plain.WriteString(text[last:at[0]])
-		start := plain.Len()
-		plain.WriteString(text[at[2]:at[3]])
-		actions = append(actions, []int{start, plain.Len()})
-		last = at[1]
-	}
-	plain.WriteString(text[last:])
-	out := plain.String()
+	out, actions := withoutStars(text)
 	var asides [][]int
 	if user {
 		asides = parentheses.FindAllStringIndex(out, -1)
@@ -110,7 +127,7 @@ func (a *App) bubble(key bubbleKey) *bubble {
 		b.parts = append(b.parts, part)
 	}
 	last := 0
-	for _, at := range markdownImage.FindAllStringSubmatchIndex(key.content, -1) {
+	for _, at := range images(key.content) {
 		add(key.content[last:at[0]])
 		b.parts = append(b.parts, bubblePart{alt: key.content[at[2]:at[3]], image: key.content[at[4]:at[5]]})
 		b.width = min(40, key.width)
@@ -119,6 +136,33 @@ func (a *App) bubble(key bubbleKey) *bubble {
 	add(key.content[last:])
 	a.bubbles[key] = b
 	return b
+}
+
+// images returns where images are in a text. Most have none, which is quicker
+// to find out.
+func images(text string) [][]int {
+	if !strings.Contains(text, "](http") {
+		return nil
+	}
+	return markdownImage.FindAllStringSubmatchIndex(text, -1)
+}
+
+// bubbleHeight is how high the bubble for a text would be.
+func bubbleHeight(content string, width int) (height int) {
+	add := func(text string) {
+		if text = strings.Trim(text, "\n"); text != "" {
+			plain, _ := withoutStars(text)
+			height += ui.Rows(plain, width)
+		}
+	}
+	last := 0
+	for _, at := range images(content) {
+		add(content[last:at[0]])
+		height += messageImageHeight
+		last = at[1]
+	}
+	add(content[last:])
+	return max(height, 1)
 }
 
 func (b *bubble) height() (height int) {
@@ -159,6 +203,8 @@ func (a *App) drawBubble(r ui.Rect, b *bubble) {
 	}
 }
 
+const longestTime = "Jan 22, 15:04"
+
 // messageTime leaves out the date if it's today.
 func messageTime(at data.Time) string {
 	t := time.UnixMilli(int64(at))
@@ -168,6 +214,57 @@ func messageTime(at data.Time) string {
 	return t.Format("Jan 2, 15:04")
 }
 
+// avatarSpace is what the avatar takes next to a message.
+const avatarSpace = avatarWidth + 2
+
+func bubbleWidth(messageWidth int) int { return max((messageWidth-avatarSpace)*9/10-4, 8) }
+
+// messageText is what a message shows.
+func messageText(message *data.Message, userName string, streaming bool) string {
+	content := message.Content
+	if strings.Contains(content, "{{") {
+		content = userMacro.ReplaceAllLiteralString(content, userName)
+	}
+	if content == "" && message.Role != data.RoleUser {
+		if streaming {
+			return "*" + m("chat_bubble_replying") + "…*"
+		}
+		return "*" + m("chat_bubble_generation_interrupted") + "*"
+	}
+	return content
+}
+
+// headerKey is what the width of the line above a message depends on.
+type headerKey struct {
+	user, streaming bool
+	version, others int
+	time            int // its length
+}
+
+// messageHeight is how high drawMessage makes a message that is neither
+// selected nor edited, with a bubble of that height. The widths of headers are kept in known.
+func (a *App) messageHeight(message *data.Message, in bubbleContext, width, bubble int, key headerKey, known map[headerKey]int) int {
+	space := width - avatarSpace
+	header := func(at string) int {
+		key.time = len(at)
+		header, ok := known[key]
+		if !ok {
+			name := in.character.Name
+			if key.user {
+				name = in.userName
+			}
+			header = headerWidth(name, at, space, a.messageButtons(message, in, key.user, key.streaming))
+			known[key] = header
+		}
+		return header
+	}
+	height := 1
+	if header(longestTime) > space && header(messageTime(message.CreatedAt)) > space {
+		height = 2
+	}
+	return max(height+bubble, avatarHeight) + 1
+}
+
 func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext) {
 	t, chat, top := a.Theme, in.chat, c.Y
 	user := message.Role == data.RoleUser
@@ -175,7 +272,6 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	if in.userName == "" {
 		in.userName = m("chat_bubble_default_user_name")
 	}
-	content := userMacro.ReplaceAllLiteralString(message.Content, in.userName)
 	if user {
 		name, image = in.userName, ""
 		if !in.readonly && a.account != nil && a.account.Profile != nil {
@@ -191,8 +287,7 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 		}
 	}
 
-	const gutter = avatarWidth + 2
-	area := ui.Rect{X: c.X + gutter, Y: c.Y, W: c.W - gutter}
+	area := ui.Rect{X: c.X + avatarSpace, Y: c.Y, W: c.W - avatarSpace}
 	avatarX := c.X
 	if user {
 		area.X, avatarX = c.X, c.X+c.W-avatarWidth
@@ -205,7 +300,7 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	}
 
 	editing := !in.readonly && string(chat.EditingMessageID) == message.ID
-	streaming := a.generating[chat.ID] != nil && !a.generating[chat.ID].draft && a.isStreaming(message.ID)
+	streaming := a.isStreaming(chat.ID, message.ID)
 	var buttons []messageButton
 	if !in.readonly && !editing {
 		buttons = a.messageButtons(message, in, user, streaming)
@@ -219,18 +314,12 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	}
 	c.Y += a.drawMessageHeader(area, message, name, user, open, buttons)
 	end()
-	maxWidth := max(area.W*9/10-4, 8)
+	maxWidth := bubbleWidth(c.W)
 	switch {
 	case editing:
 		a.drawMessageEditor(c, area, message, in, user, maxWidth)
 	default:
-		if content == "" && !user {
-			content = "*" + m("chat_bubble_generation_interrupted") + "*"
-			if streaming {
-				content = "*" + m("chat_bubble_replying") + "…*"
-			}
-		}
-		b := a.bubble(bubbleKey{content, user, maxWidth, t})
+		b := a.bubble(bubbleKey{messageText(message, in.userName, streaming), user, maxWidth, t})
 		box := ui.Rect{X: area.X, Y: c.Y, W: b.width + 4, H: b.height()}
 		if user {
 			box.X = area.X + area.W - box.W
@@ -259,7 +348,10 @@ func (a *App) drawMessage(c *ui.Column, message *data.Message, in bubbleContext)
 	}
 }
 
-func (a *App) isStreaming(messageID string) bool {
+func (a *App) isStreaming(chatID, messageID string) bool {
+	if g := a.generating[chatID]; g == nil || g.draft {
+		return false
+	}
 	_, streaming := a.streaming[messageID]
 	return streaming
 }
@@ -339,15 +431,26 @@ func (a *App) messageButtons(message *data.Message, in bubbleContext, user, stre
 		}})
 }
 
+func headerName(name, at string, space int) string {
+	return ui.Truncate(ui.OneLine(name), max(space-ui.Width(at)-12, 4))
+}
+
+func headerWidth(name, at string, space int, buttons []messageButton) int {
+	width := ui.ButtonWidth(headerName(name, at, space)) + ui.Width(at) + 1
+	for _, b := range buttons {
+		width += b.width()
+	}
+	return width
+}
+
 // drawMessageHeader has the name, time and buttons on one line, or on two if
 // they don't fit. It returns its height.
 func (a *App) drawMessageHeader(area ui.Rect, message *data.Message, name string, user bool, open func(), buttons []messageButton) int {
 	t, at, id := a.Theme, messageTime(message.CreatedAt), "chat/message/"+message.ID
-	name = ui.Truncate(ui.OneLine(name), max(area.W-ui.Width(at)-12, 4))
-	width, tools := ui.ButtonWidth(name)+ui.Width(at)+1, 0
-	for _, b := range buttons {
-		tools += b.width()
-	}
+	total := headerWidth(name, at, area.W, buttons)
+	name = headerName(name, at, area.W)
+	width := ui.ButtonWidth(name) + ui.Width(at) + 1
+	tools := total - width
 	x, y, height := area.X, area.Y, 1
 	if user {
 		x = area.X + area.W - width

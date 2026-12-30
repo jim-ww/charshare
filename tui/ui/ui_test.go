@@ -127,6 +127,20 @@ func TestWrap(t *testing.T) {
 	}
 }
 
+func TestRows(t *testing.T) {
+	parts := []string{"a", "b", " ", " ", "\n", "日", "👨‍👩‍👧", "é", "’", "—", "longword", "\t", "\x1b"}
+	for range 20000 {
+		text := ""
+		for range rand.IntN(30) {
+			text += parts[rand.IntN(len(parts))]
+		}
+		width := rand.IntN(14)
+		if got, want := Rows(text, width), len(Wrap([]Span{{Text: text}}, width)); got != want {
+			t.Fatalf("%q in %d: got %d, want %d", text, width, got, want)
+		}
+	}
+}
+
 func TestRowsKeepAllText(t *testing.T) {
 	letters := []string{"a", "b", " ", "\n", "日", "👨‍👩‍👧", "é", "longword"}
 	for range 3000 {

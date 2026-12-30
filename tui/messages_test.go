@@ -11,6 +11,7 @@ import (
 	"charshare/core/api"
 	"charshare/core/data"
 	"charshare/core/network"
+	"charshare/tui/ui"
 )
 
 func content(messages []data.Message) string {
@@ -218,4 +219,34 @@ func TestPictureOrder(t *testing.T) {
 	if p.byURL["10"] != nil || p.byURL["190"] == nil || len(p.waiting) != maxWaiting/2-3 {
 		t.Errorf("%d are still waiting", len(p.waiting))
 	}
+}
+
+// The height of a message has to be the same whether it's drawn or not.
+func TestMessageHeight(t *testing.T) {
+	f, _, id := startChatting(t)
+	parts := []string{"She *looks* up. ", "(quietly) ", "\n", "\n\n", "**", "*", "’quoted’ — ", "日本語", "[a](https://image.example/a.png)", "word", " ", "{{user}} ", "\t"}
+	f.do(func() {
+		chat, character := f.chats[id], f.character(f.chats[id].CharacterID)
+		for i := range 3000 {
+			message := &data.Message{ID: "x", ParentID: data.Ref(chat.RootID), CreatedAt: now(), Role: data.RoleUser}
+			if i%2 == 0 {
+				message.Role = data.RoleCharacter
+			}
+			if i%3 == 0 {
+				message.CreatedAt = 1e12
+			}
+			for range rand.IntN(40) {
+				message.Content += parts[rand.IntN(len(parts))]
+			}
+			in := bubbleContext{chat: chat, character: character, userName: strings.Repeat("name ", 1+rand.IntN(8))}
+			width := 20 + rand.IntN(100)
+			bubble := bubbleHeight(messageText(message, in.userName, false), bubbleWidth(width))
+			height := f.messageHeight(message, in, width, bubble, headerKey{user: message.Role == data.RoleUser}, map[headerKey]int{})
+			c := &ui.Column{UI: f.UI, W: width}
+			f.drawMessage(c, message, in)
+			if c.Y != height {
+				t.Fatalf("%q in %d: %d instead of %d", message.Content, width, height, c.Y)
+			}
+		}
+	})
 }
