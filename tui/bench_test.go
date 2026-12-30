@@ -271,6 +271,7 @@ func BenchmarkChanges(b *testing.B) {
 			message := last()
 			f.startEditing(f.chats[longChat], &message)
 			f.chats[longChat].EditingDraft += "."
+			f.updateChatSoon(longChat, "editing_draft", f.chats[longChat].EditingDraft)
 		}, func(data.Message) {
 			f.Press("chat/edit/save")
 			f.Frame(f.draw)

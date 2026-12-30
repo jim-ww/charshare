@@ -111,7 +111,16 @@ type chatGroup struct {
 	chats       []*data.Chat // most recent first
 }
 
-func (a *App) chatGroups() (out []chatGroup) {
+// chatGroups must not be changed. It's worked out again after chats change.
+func (a *App) chatGroups() []chatGroup {
+	if a.groups == nil {
+		a.groups = a.groupChats()
+	}
+	return a.groups
+}
+
+func (a *App) groupChats() []chatGroup {
+	out := []chatGroup{}
 	at := map[string]int{}
 	for _, id := range a.chatOrder {
 		chat := a.chats[id]
@@ -209,12 +218,6 @@ func (p *chatPage) drawSidebar(r ui.Rect) {
 
 func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 	a, shown := p.app, p.shown(group)
-	a.needCharacter(group.characterID)
-	character := a.character(group.characterID)
-	name, image := m("chat_sidebar_unknown_character"), ""
-	if character != nil {
-		name, image = character.Name, firstImage(character.Media)
-	}
 	id := "chats/" + group.characterID
 	expanded := a.expandedChats[group.characterID] && len(group.chats) > 1
 
@@ -242,6 +245,12 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 	}
 	if !expanded && !a.Visible(r, 5) && !a.Focused(id) { // keys can be about the one with the keyboard
 		return
+	}
+	a.needCharacter(group.characterID)
+	character := a.character(group.characterID)
+	name, image := m("chat_sidebar_unknown_character"), ""
+	if character != nil {
+		name, image = character.Name, firstImage(character.Media)
 	}
 	if a.Visible(r, 5) {
 		a.avatar(r.X+1, r.Y, orUnknown(character), image)
@@ -425,7 +434,7 @@ func (p *chatPage) drawHeader(r ui.Rect, chat *data.Chat, character *data.Charac
 	if (a.Screen().W < 90 || a.view.HideChats) && left.Button("chat/list", "☰ "+m("navbar_nav_chats"), ui.Plain) {
 		a.focusChats()
 	}
-	siblings := a.chatsWith(chat.CharacterID)
+	siblings := slices.Clone(a.chatsWith(chat.CharacterID))
 	slices.SortStableFunc(siblings, func(x, y *data.Chat) int { return cmp.Compare(x.CreatedAt, y.CreatedAt) })
 	if len(siblings) > 1 {
 		at := slices.IndexFunc(siblings, func(c *data.Chat) bool { return c.ID == chat.ID })

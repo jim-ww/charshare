@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
@@ -15,7 +14,7 @@ import (
 )
 
 func (a *App) showChats(chats []*data.Chat) {
-	a.chats, a.chatOrder = map[string]*data.Chat{}, nil
+	a.chats, a.chatOrder, a.groups = map[string]*data.Chat{}, nil, nil
 	clear(a.conversations)
 	for _, chat := range chats {
 		a.showChat(chat)
@@ -40,6 +39,7 @@ func (a *App) showChat(chat *data.Chat) {
 }
 
 func (a *App) unshowChat(id string) {
+	a.groups = nil
 	delete(a.chats, id)
 	delete(a.conversations, id)
 	a.chatOrder = slices.DeleteFunc(a.chatOrder, func(other string) bool { return other == id })
@@ -315,13 +315,13 @@ func (a *App) reply(chatID string, r aiReply) {
 	}()
 }
 
-// chatsWith returns the chats with a character, most recent first.
-func (a *App) chatsWith(characterID string) (out []*data.Chat) {
-	for _, id := range a.chatOrder {
-		if chat := a.chats[id]; chat.CharacterID == characterID {
-			out = append(out, chat)
+// chatsWith returns the chats with a character, most recent first. They must
+// not be changed.
+func (a *App) chatsWith(characterID string) []*data.Chat {
+	for _, group := range a.chatGroups() {
+		if group.characterID == characterID {
+			return group.chats
 		}
 	}
-	slices.SortStableFunc(out, func(x, y *data.Chat) int { return cmp.Compare(a.conversation(y).latest, a.conversation(x).latest) })
-	return out
+	return nil
 }

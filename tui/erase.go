@@ -122,6 +122,7 @@ func (a *App) reset() {
 	a.menu, a.settingsTab, a.dialogs, a.notices, a.backupNotice, a.about = nil, "", nil, nil, nil, aboutPage{}
 	a.preferences, a.account, a.profileSynced, a.stopProfile = data.DefaultPreferences(), nil, false, nil
 	a.chatsReady, a.charactersReady = false, false
+	a.groups = nil
 	a.chats, a.chatOrder, a.unsaved, a.streaming = map[string]*data.Chat{}, nil, map[string]map[string]any{}, map[string]string{}
 	a.generating, a.chatErrors, a.expandedChats, a.bubbles = map[string]*generation{}, map[string]*aiProblem{}, map[string]bool{}, map[bubbleKey]*bubble{}
 	a.conversations = map[string]*conversation{}

@@ -72,7 +72,8 @@ type App struct {
 	stopProfile     context.CancelFunc
 
 	chats         map[string]*data.Chat
-	chatOrder     []string // as added
+	chatOrder     []string    // as added
+	groups        []chatGroup // for chatGroups
 	chatsReady    bool
 	unsaved       map[string]map[string]any // fields of chats that are newer here
 	unsavedTimer  *time.Timer
