@@ -315,11 +315,11 @@ func TestImportCharacter(t *testing.T) {
 	f := newFixture(t)
 	bring := func(c data.Character, replace bool) data.Restored {
 		t.Helper()
-		result, err := f.ImportCharacter(t.Context(), &c, true, replace)
+		results, err := f.ImportCharacters(t.Context(), []ImportedCharacter{{&c, true}}, replace)
 		if err != nil {
 			t.Error(err)
 		}
-		return result
+		return results[0]
 	}
 	c := data.Character{ID: data.CharacterID(f.account.PublicKey, "x"), Author: f.account.PublicKey, Version: 2, CharacterFields: data.CharacterFields{Name: "a"}}
 	changed, newer, older := c, c, c
@@ -357,8 +357,13 @@ func TestImportCharacter(t *testing.T) {
 	if bring(theirs, false) != data.Added || bring(theirs, false) != data.Updated || len(must(f.Data.SavedCharacters())) != 1 {
 		t.Error("not saved")
 	}
-	if _, err := f.ImportCharacter(t.Context(), &data.Character{ID: "junk", Author: f.account.PublicKey}, false, false); err == nil {
+	last := c
+	last.ID = data.CharacterID(f.account.PublicKey, "last")
+	if _, err := f.ImportCharacters(t.Context(), []ImportedCharacter{{&last, false}, {&data.Character{ID: "junk", Author: f.account.PublicKey}, false}}, false); err == nil {
 		t.Error("no error")
+	}
+	if must(f.Data.OwnCharacter(last.ID)) == nil {
+		t.Error("lost the one before the invalid one")
 	}
 }
 

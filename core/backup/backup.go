@@ -387,51 +387,68 @@ func (b *Backup) restore(ctx context.Context, p *part, replace []Item) (*Summary
 	if account.Profile != nil {
 		username = account.Profile.Username
 	}
-	tried := false
+	var (
+		items      []Item
+		characters []social.ImportedCharacter
+		restores   []func(*data.Data) (data.Restored, error)
+		invalid    error // keeps the items after it from being restored
+	)
 	for _, raw := range p.items {
 		item := Item{Category: p.category}
-		var add func(replace bool) (data.Restored, error)
-		var err error
+		character := social.ImportedCharacter{}
+		var add func(*data.Data) (data.Restored, error)
 		switch p.category {
 		case Characters, SavedCharacters:
 			var c data.Character
 			var own struct {
 				KeepPublished bool `json:"keep_published"`
 			}
-			err = jsonx.Unmarshal(raw, &c)
+			invalid = jsonx.Unmarshal(raw, &c)
 			jsonx.Unmarshal(raw, &own)
 			item.ID, item.Name = c.ID, c.Name
-			add = func(replace bool) (data.Restored, error) {
-				if p.category == SavedCharacters {
-					return b.Social.ImportSavedCharacter(&c)
-				}
-				return b.Social.ImportCharacter(ctx, &c, own.KeepPublished, replace)
-			}
+			character = social.ImportedCharacter{Character: &c, KeepPublished: own.KeepPublished}
+			add = func(d *data.Data) (data.Restored, error) { return social.ImportSavedCharacter(d, &c) }
 		case Personas:
 			var persona data.Persona
-			err = jsonx.Unmarshal(raw, &persona)
+			invalid = jsonx.Unmarshal(raw, &persona)
 			item.ID, item.Name = persona.ID, persona.DisplayName(username)
-			add = func(replace bool) (data.Restored, error) { return b.Data.RestorePersona(&persona, replace) }
+			add = func(d *data.Data) (data.Restored, error) { return d.RestorePersona(&persona, replace != nil) }
 		case Chats:
 			var chat data.Chat
-			err = jsonx.Unmarshal(raw, &chat)
+			invalid = jsonx.Unmarshal(raw, &chat)
 			item.ID, item.Name = chat.ID, chat.Name
-			add = func(replace bool) (data.Restored, error) { return b.Data.RestoreChat(&chat, replace) }
+			add = func(d *data.Data) (data.Restored, error) { return d.RestoreChat(&chat, replace != nil) }
 		}
-		if err == nil && item.ID == "" {
-			err = errors.New("the backup has an item without an ID")
+		if invalid == nil && item.ID == "" {
+			invalid = errors.New("the backup has an item without an ID")
 		}
-		if err != nil {
-			return nil, err
+		if invalid != nil {
+			break
 		}
 		if replace != nil && !slices.ContainsFunc(replace, func(r Item) bool { return r.Category == item.Category && r.ID == item.ID }) {
 			continue
 		}
-		tried = true
-		result, err := add(replace != nil)
-		if err != nil {
-			return nil, err
-		}
+		items, characters, restores = append(items, item), append(characters, character), append(restores, add)
+	}
+	var results []data.Restored
+	if p.category == Characters {
+		results, err = b.Social.ImportCharacters(ctx, characters, replace != nil)
+	} else {
+		err = b.Data.Batch(func(d *data.Data) error {
+			for _, restore := range restores {
+				result, err := restore(d)
+				if err != nil {
+					return err
+				}
+				results = append(results, result)
+			}
+			return nil
+		})
+	}
+	if err = cmp.Or(err, invalid); err != nil {
+		return nil, err
+	}
+	for i, result := range results {
 		switch result {
 		case data.Added:
 			summary.Added++
@@ -440,10 +457,10 @@ func (b *Backup) restore(ctx context.Context, p *part, replace []Item) (*Summary
 		case data.Skipped:
 			summary.Skipped++
 		case data.Conflict:
-			summary.Conflicts = append(summary.Conflicts, item)
+			summary.Conflicts = append(summary.Conflicts, items[i])
 		}
 	}
-	if replace != nil && !tried {
+	if replace != nil && len(items) == 0 {
 		return nil, nil
 	}
 	return summary, nil

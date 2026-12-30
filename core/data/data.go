@@ -27,6 +27,13 @@ type Data struct {
 	vault *vault.Vault
 	now   func() time.Time
 	mu    sync.Mutex
+	// batch holds the documents used in a Batch, by key. It's nil outside.
+	batch map[string]*batched
+}
+
+type batched struct {
+	items   collection
+	changed bool
 }
 
 func New(v *vault.Vault) *Data { return &Data{vault: v, now: time.Now} }
@@ -56,12 +63,41 @@ func (r *Ref) UnmarshalJSONFrom(d *jsontext.Decoder) error {
 type collection = jsonx.Map[jsontext.Value]
 
 func (d *Data) load(key string) (collection, error) {
+	if known := d.batch[key]; known != nil {
+		return known.items.Clone(), nil
+	}
 	items, err := vault.Read[collection](d.vault, key)
+	if d.batch != nil && err == nil {
+		d.batch[key] = &batched{items: items}
+	}
 	return items.Clone(), err
+}
+
+// Batch lets f change many chats, personas or characters, and saves them all at
+// once at the end, also if f fails. Meanwhile nothing else can be changed, so f
+// must not wait for the network, and only use the Data it's given.
+func (d *Data) Batch(f func(*Data) error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	batch := &Data{vault: d.vault, now: d.now, batch: map[string]*batched{}}
+	err := f(batch)
+	for key, document := range batch.batch {
+		if !document.changed {
+			continue
+		}
+		if saveErr := d.save(key, document.items); saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
+	}
+	return err
 }
 
 // save doesn't parse the items again, as that would take most of the time.
 func (d *Data) save(key string, items collection) error {
+	if d.batch != nil {
+		d.batch[key] = &batched{items, true}
+		return nil
+	}
 	size := 2
 	for id, raw := range items.All() {
 		size += len(id) + len(raw) + 8

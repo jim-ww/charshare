@@ -492,22 +492,83 @@ func (c *Client) KeepPublished(id string, keep bool) (*data.OwnCharacter, error)
 	})
 }
 
-// ImportCharacter restores a character from a backup with the same ID, as
-// opposed to importing someone's shared character, which makes a new one.
-func (c *Client) ImportCharacter(ctx context.Context, character *data.Character, keepPublished, replace bool) (data.Restored, error) {
+// ImportedCharacter is one of the user's characters in a backup.
+type ImportedCharacter struct {
+	*data.Character
+	KeepPublished bool
+}
+
+// ImportCharacters restores characters from a backup with the same IDs, as
+// opposed to importing someone's shared character, which makes a new one. If
+// one fails, the ones before it are restored.
+func (c *Client) ImportCharacters(ctx context.Context, characters []ImportedCharacter, replace bool) ([]data.Restored, error) {
 	user, err := c.Data.Identity()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if character.Author != user.Keyring.PublicKey {
+	published, err := c.publishedVersions(ctx, user, characters)
+	if err != nil {
+		return nil, err
+	}
+	var results []data.Restored
+	return results, c.Data.Batch(func(d *data.Data) error {
+		for _, character := range characters {
+			result, err := importCharacter(d, user.Keyring.PublicKey, published, character.Character, character.KeepPublished, replace)
+			if err != nil {
+				return err
+			}
+			results = append(results, result)
+		}
+		return nil
+	})
+}
+
+// publishedVersions asks relays about the characters that aren't here. If they
+// can't be reached, SyncCharacters finds out later.
+func (c *Client) publishedVersions(ctx context.Context, user data.Account, characters []ImportedCharacter) (map[string]nostr.Event, error) {
+	found := map[string]nostr.Event{}
+	if !user.Registered {
+		return found, nil
+	}
+	own, err := c.Data.OwnCharacters()
+	if err != nil {
+		return nil, err
+	}
+	here := map[string]bool{}
+	for _, o := range own {
+		here[o.ID] = o.Character != nil || o.Published
+	}
+	var names []string
+	for _, character := range characters {
+		if author, name := data.SplitCharacterID(character.ID); author == user.Keyring.PublicKey && name != "" && !here[character.ID] {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return found, nil
+	}
+	relays, err := c.authorRelays(ctx, user.Keyring.PublicKey)
+	if err != nil {
+		return found, nil
+	}
+	for batch := range slices.Chunk(names, 50) {
+		c.Pool.Query(ctx, relays, nostr.Filter{
+			Kinds: []uint16{characterKind}, Authors: []string{user.Keyring.PublicKey}, Tags: map[string][]string{"d": batch},
+		}, keepNewest(found))
+	}
+	return found, nil
+}
+
+func importCharacter(d *data.Data, user string, published map[string]nostr.Event, character *data.Character, keepPublished, replace bool) (data.Restored, error) {
+	if character.Author != user {
 		// The user couldn't change it.
-		return c.ImportSavedCharacter(character)
+		return ImportSavedCharacter(d, character)
 	}
 	if author, name := data.SplitCharacterID(character.ID); author != character.Author || name == "" {
 		return "", errors.New("the backup has an invalid character")
 	}
 	character.Normalize()
-	own, err := c.Data.OwnCharacter(character.ID)
+	own, err := d.OwnCharacter(character.ID)
 	if err != nil {
 		return "", err
 	}
@@ -515,12 +576,9 @@ func (c *Client) ImportCharacter(ctx context.Context, character *data.Character,
 	switch {
 	case own == nil || own.Character == nil && !own.Published:
 		own, result = &data.OwnCharacter{ID: character.ID}, data.Added
-		// If relays can't be reached, SyncCharacters finds out later.
-		if user.Registered {
-			if event, err := c.characterEvent(ctx, character.ID); err == nil && event != nil {
-				if published := parseCharacter(*event); published != nil {
-					own.Published, own.Event, character = true, event, published
-				}
+		if event, ok := published[characterAddress(character.ID)]; ok {
+			if newest := parseCharacter(event); newest != nil {
+				own.Published, own.Event, character = true, &event, newest
 			}
 		}
 	case own.Published || character.Version < own.Character.Version || character.Same(own.Character):
@@ -532,12 +590,12 @@ func (c *Client) ImportCharacter(ctx context.Context, character *data.Character,
 	if keepPublished {
 		own.KeepPublished = new(true)
 	}
-	return result, c.Data.SaveOwnCharacter(own)
+	return result, d.SaveOwnCharacter(own)
 }
 
 // ImportSavedCharacter restores a saved copy of someone's character.
-func (c *Client) ImportSavedCharacter(character *data.Character) (data.Restored, error) {
-	existing, err := c.Data.SavedCharacters()
+func ImportSavedCharacter(d *data.Data, character *data.Character) (data.Restored, error) {
+	existing, err := d.SavedCharacters()
 	if err != nil {
 		return "", err
 	}
@@ -545,7 +603,7 @@ func (c *Client) ImportSavedCharacter(character *data.Character) (data.Restored,
 	if slices.ContainsFunc(existing, func(saved *data.SavedCharacter) bool { return saved.Character.ID == character.ID }) {
 		result = data.Updated
 	}
-	_, err = c.Data.SaveCharacter(character, false)
+	_, err = d.SaveCharacter(character, false)
 	return result, err
 }
 
