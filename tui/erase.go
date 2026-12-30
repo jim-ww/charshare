@@ -131,7 +131,7 @@ func (a *App) reset() {
 	a.followed, a.followedFor, a.likes, a.counts = map[string]bool{}, "", map[string]social.Likes{}, map[*data.Character]characterTokens{}
 	// Answers to earlier searches may still arrive.
 	a.browser = browser{app: a, latest: a.browser.latest + 1, feed: a.browser.feed + 1, unnamed: map[string]bool{}}
-	a.pictures.app, a.pictures.size = a, 0
+	a.pictures.app, a.pictures.waiting = a, nil
 	clear(a.pictures.byURL)
 	a.imageBackup = imageBackup{app: a}
 	lastFolder = ""

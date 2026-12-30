@@ -23,6 +23,7 @@ type Picture struct {
 	small  image.Image // for small sizes, which is faster
 	colors color.Palette
 	scaled map[scaling]*rendered
+	bytes  int // of source and small
 
 	mu       sync.Mutex // for what is below, used by goroutines
 	nearest  []int16    // color for the upper 5 bits of red, green and blue, or -1
@@ -37,12 +38,36 @@ const maxPixels, smallPixels = 1600, 640
 func NewPicture(source image.Image) *Picture {
 	p := &Picture{source: shrink(source, maxPixels), nearest: make([]int16, 1<<15), scaled: map[scaling]*rendered{}, paletted: map[size]*image.Paletted{}}
 	p.small = shrinkFast(p.source, smallPixels)
+	p.bytes = pixelBytes(p.source)
+	if p.small != p.source {
+		p.bytes += pixelBytes(p.small)
+	}
 	// One is left for the background.
 	p.colors = median.Quantizer(255).Quantize(make(color.Palette, 0, 255), shrinkFast(p.small, 160))
 	for i := range p.nearest {
 		p.nearest[i] = -1
 	}
 	return p
+}
+
+func pixelBytes(source image.Image) int {
+	size := source.Bounds().Size()
+	return size.X * size.Y * 4
+}
+
+// Bytes is about how much memory it takes, with all sizes it was drawn in.
+func (p *Picture) Bytes() int {
+	total := p.bytes
+	for s, out := range p.scaled {
+		total += len(out.sixel)
+		if out.pixels != nil {
+			total += len(out.pixels.Pix)
+		}
+		if s.sixel && s.top == 0 { // for paletted
+			total += s.width * s.cellW * s.height * s.cellH
+		}
+	}
+	return total
 }
 
 // shrink makes the longer side of an image as long as given, if it's longer.

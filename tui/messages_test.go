@@ -200,3 +200,22 @@ func (f *fixture) shown(n int) (id string) {
 	})
 	return id
 }
+
+func TestPictureOrder(t *testing.T) {
+	p := pictures{byURL: map[string]*picture{}, loading: parallelImages}
+	var loaded []string
+	for i := range maxWaiting + 1 {
+		entry := &picture{used: i, address: itoa(i)}
+		entry.load = func() { loaded = append(loaded, entry.address) }
+		p.byURL[entry.address], p.waiting = entry, append(p.waiting, entry)
+	}
+	p.waiting[150].used = 1000
+	p.loading -= 3
+	p.next()
+	if want := []string{"150", "200", "199"}; !slices.Equal(loaded, want) {
+		t.Errorf("loaded %v", loaded)
+	}
+	if p.byURL["10"] != nil || p.byURL["190"] == nil || len(p.waiting) != maxWaiting/2-3 {
+		t.Errorf("%d are still waiting", len(p.waiting))
+	}
+}

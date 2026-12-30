@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ const (
 	maxImagePixels = 60_000_000
 	maxCacheBytes  = 256 << 20
 	parallelImages = 6
+	maxWaiting     = 200
 	imageTimeout   = time.Minute
 )
 
@@ -38,45 +40,75 @@ const (
 type pictures struct {
 	app     *App
 	byURL   map[string]*picture
-	size    int
 	clock   int
-	loading chan struct{}
+	waiting []*picture // to be loaded
+	loading int
 }
 
 type picture struct {
 	*ui.Picture       // nil until it's loaded
 	err         error // why it can't be
-	size, used  int
+	used        int
+	address     string
+	load        func()
 }
 
 // get starts loading an image if it hasn't been yet.
 func (p *pictures) get(address string) *picture {
-	p.clock++
+	if p.clock++; p.clock%5000 == 0 {
+		p.shrink() // as more sizes of them have been drawn since
+	}
 	if known := p.byURL[address]; known != nil {
 		known.used = p.clock
 		return known
 	}
 	if p.byURL == nil {
-		p.byURL, p.loading = map[string]*picture{}, make(chan struct{}, parallelImages)
+		p.byURL = map[string]*picture{}
 	}
 	entry := &picture{used: p.clock}
 	p.byURL[address] = entry
 	a, client := p.app, p.app.policy.Client(network.Read)
-	fetched(a, func(ctx context.Context) (*ui.Picture, error) {
-		p.loading <- struct{}{}
-		defer func() { <-p.loading }()
-		ctx, cancel := context.WithTimeout(ctx, imageTimeout)
-		defer cancel()
-		return loadPicture(ctx, client, address)
-	}, func(loaded *ui.Picture, err error) {
-		if entry.Picture, entry.err = loaded, err; err == nil {
-			size := loaded.Size()
-			entry.size = size.X * size.Y * 4
-			p.size += entry.size
-			p.shrink()
-		}
-	})
+	entry.load = func() {
+		fetched(a, func(ctx context.Context) (*ui.Picture, error) {
+			ctx, cancel := context.WithTimeout(ctx, imageTimeout)
+			defer cancel()
+			return loadPicture(ctx, client, address)
+		}, func(loaded *ui.Picture, err error) {
+			p.loading--
+			if entry.Picture, entry.err = loaded, err; err == nil {
+				p.shrink()
+			}
+			p.next()
+		})
+	}
+	entry.address = address
+	p.waiting = append(p.waiting, entry)
+	p.next()
 	return entry
+}
+
+// next loads the images first that were on the screen last. Those that many
+// others have been scrolled past since are left out.
+func (p *pictures) next() {
+	if len(p.waiting) > maxWaiting {
+		slices.SortFunc(p.waiting, func(x, y *picture) int { return y.used - x.used })
+		for _, entry := range p.waiting[maxWaiting/2:] {
+			p.forget(entry.address)
+		}
+		p.waiting = p.waiting[:maxWaiting/2]
+	}
+	for p.loading < parallelImages && len(p.waiting) > 0 {
+		at := 0
+		for i, entry := range p.waiting {
+			if entry.used > p.waiting[at].used {
+				at = i
+			}
+		}
+		entry := p.waiting[at]
+		p.waiting = slices.Delete(p.waiting, at, at+1)
+		p.loading++
+		entry.load()
+	}
 }
 
 // complete is whether an address can be loaded, as opposed to one that is
@@ -93,7 +125,13 @@ func complete(address string) bool {
 
 // shrink drops the images that weren't used for the longest time.
 func (p *pictures) shrink() {
-	for p.size > maxCacheBytes {
+	size := 0
+	for _, entry := range p.byURL {
+		if entry.Picture != nil {
+			size += entry.Bytes()
+		}
+	}
+	for size > maxCacheBytes {
 		oldest := ""
 		for address, entry := range p.byURL {
 			if entry.Picture != nil && (oldest == "" || entry.used < p.byURL[oldest].used) {
@@ -103,16 +141,12 @@ func (p *pictures) shrink() {
 		if oldest == "" || p.byURL[oldest].used == p.clock {
 			return
 		}
-		p.forget(oldest)
+		size -= p.byURL[oldest].Bytes()
+		delete(p.byURL, oldest)
 	}
 }
 
-func (p *pictures) forget(address string) {
-	if entry := p.byURL[address]; entry != nil {
-		p.size -= entry.size
-		delete(p.byURL, address)
-	}
-}
+func (p *pictures) forget(address string) { delete(p.byURL, address) }
 
 // retry loads all images again that failed.
 func (p *pictures) retry() {
