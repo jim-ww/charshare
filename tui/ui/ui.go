@@ -642,25 +642,26 @@ func (u *UI) Popup(r Rect, modal bool, draw func()) {
 	u.popups = append(u.popups, popup{r, modal, draw})
 }
 
-func (u *UI) style(s Style, x, y int) tcell.Style {
-	out := tcell.StyleDefault.Foreground(s.Color.tcell()).Bold(s.Bold).Italic(s.Italic).StrikeThrough(s.Strike)
-	if s.Underline {
-		out = out.Underline(true)
-	}
-	if s.Background != nil {
-		return out.Background(s.Background.tcell())
-	}
-	_, below, _ := u.screen.Get(x, y)
-	return out.Background(below.GetBackground())
-}
-
 // Print writes one line of text, as far as it's visible. It returns its width.
 func (u *UI) Print(x, y int, text string, s Style) int {
 	start := x
-	visible := y >= u.clip.Y && y < u.clip.Y+u.clip.H
+	if y < u.clip.Y || y >= u.clip.Y+u.clip.H {
+		return Width(text)
+	}
+	style := tcell.StyleDefault.Foreground(s.Color.tcell()).Bold(s.Bold).Italic(s.Italic).StrikeThrough(s.Strike)
+	if s.Underline {
+		style = style.Underline(true)
+	}
+	if s.Background != nil {
+		style = style.Background(s.Background.tcell())
+	}
 	for c := range clusters(text) {
-		if visible && x >= u.clip.X && x+c.width <= u.clip.X+u.clip.W && c.width > 0 {
-			u.screen.Put(x, y, c.text, u.style(s, x, y))
+		if x >= u.clip.X && x+c.width <= u.clip.X+u.clip.W && c.width > 0 {
+			if s.Background == nil {
+				_, below, _ := u.screen.Get(x, y)
+				style = style.Background(below.GetBackground())
+			}
+			u.screen.Put(x, y, c.text, style)
 		}
 		x += c.width
 	}
@@ -725,7 +726,8 @@ type wrapKey struct {
 	width int
 }
 
-func (u *UI) wrap(text string, s Style, width int) []Line {
+// Wrap is like the function, and remembers the lines.
+func (u *UI) Wrap(text string, s Style, width int) []Line {
 	key := wrapKey{text, s, width}
 	lines, ok := u.wrapped[key]
 	if !ok {

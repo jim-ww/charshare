@@ -54,8 +54,11 @@ type browser struct {
 	unnamed map[string]bool // authors whose names were asked for
 	naming  []string        // authors to ask for after drawing
 
-	list   []*data.Character // for shownResults
-	listed bool
+	list       []*data.Character // the last results, and what they are from
+	listed     listed
+	listedFrom []*data.Character
+	listedOwn  []*data.OwnCharacter
+	unused     []*data.Character // space for the next listedFrom
 
 	slideCard  string // that the keyboard is on
 	slideStart time.Time
@@ -254,20 +257,38 @@ func (b *browser) setTags(tags []string) {
 	b.search()
 }
 
-// shownResults is like results, which takes a while, but gives what was drawn
-// in this frame if that's possible.
-func (b *browser) shownResults() []*data.Character {
-	if !b.listed {
-		b.list, b.listed = b.results(), true
+// listed is what results depends on. Characters are replaced when they change.
+type listed struct {
+	query, tags, filter, foundQuery, me string
+	oldestFirst, showHidden, hideForks  bool
+	preferences                         *data.Preferences
+}
+
+// results returns what is shown. It must not be changed.
+func (b *browser) results() []*data.Character {
+	a := b.app
+	of := listed{b.query, strings.Join(b.tags, ","), b.filter, b.foundQuery, a.pubkey(), b.oldestFirst, b.showHidden, b.hideForks, a.preferences}
+	from := b.unused[:0]
+	for _, saved := range a.saved {
+		from = append(from, saved.Character)
+	}
+	from = append(append(append(from, nil), b.network...), nil)
+	from = append(from, b.found...)
+	// Who the user follows can change at any time.
+	if b.subscribed || of != b.listed || !slices.Equal(from, b.listedFrom) || !slices.Equal(a.own, b.listedOwn) {
+		b.list, b.listed, b.listedOwn = b.find(), of, append(b.listedOwn[:0], a.own...)
+		b.unused, b.listedFrom = b.listedFrom, from
+	} else {
+		b.unused = from
 	}
 	return b.list
 }
 
-func (b *browser) results() []*data.Character {
+func (b *browser) find() []*data.Character {
 	a, query := b.app, strings.TrimSpace(b.query)
 	wanted := b.wanted()
-	var list []*data.Character
-	known := map[string]bool{}
+	most := len(a.saved) + len(a.own) + len(b.network) + len(b.found)
+	list, known := make([]*data.Character, 0, most), make(map[string]bool, most)
 	add := func(c *data.Character) {
 		if c != nil && !known[c.ID] {
 			known[c.ID] = true
@@ -338,7 +359,7 @@ func (b *browser) results() []*data.Character {
 func (b *browser) shortcuts() []shortcut {
 	a := b.app
 	var out []shortcut
-	if c := b.current(b.shownResults()); c != nil && !a.inNavBar() {
+	if c := b.current(b.results()); c != nil && !a.inNavBar() {
 		id := "characters/card/" + c.ID
 		out = append(out, shortcut{"c", m("tui_key_chat"), func() { b.chat(c) }, ""})
 		if c.Author != a.pubkey() {
@@ -419,8 +440,7 @@ func (b *browser) draw(r ui.Rect) {
 	}
 	top.Line()
 
-	b.list, b.listed = b.results(), true
-	results := b.list
+	results := b.results()
 	if wanted := b.wanted(); wanted != b.selectedFor { // start at the top of other results
 		b.selected, b.at, b.selectedFor = "", 0, wanted
 		a.ScrollToStart("characters")
@@ -749,7 +769,7 @@ func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character, curren
 		badges = badges[:len(badges)-1] // rather than a part of it
 	}
 	center(y+1, strings.Join(badges, " · "), faint)
-	lines := ui.Wrap([]ui.Span{{Text: ui.OneLine(c.Description), Style: normal}}, r.W-2)
+	lines := a.Wrap(ui.OneLine(c.Description), normal, r.W-2)
 	for i, line := range lines[:min(len(lines), 2)] {
 		text := ""
 		for _, span := range line {

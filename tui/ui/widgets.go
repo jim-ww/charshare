@@ -33,7 +33,7 @@ func (c *Column) Gap(height int) { c.Y += height }
 
 // Text writes wrapped text.
 func (c *Column) Text(text string, s Style) {
-	for _, line := range c.wrap(text, s, c.W) {
+	for _, line := range c.Wrap(text, s, c.W) {
 		c.PrintLine(c.X, c.Y, line)
 		c.Y++
 	}
@@ -169,7 +169,7 @@ func (u *UI) MouseButton(id string, r Rect, label string, color Color) bool {
 
 // Checkbox returns whether it was changed.
 func (c *Column) Checkbox(id, label string, value *bool) bool {
-	focused, pressed := c.pressed(id, Rect{c.X, c.Y, c.W, len(c.wrap(label, Style{Color: c.Theme.BaseContent}, c.W-4))})
+	focused, pressed := c.pressed(id, Rect{c.X, c.Y, c.W, len(c.Wrap(label, Style{Color: c.Theme.BaseContent}, c.W-4))})
 	if pressed {
 		*value = !*value
 	}
@@ -186,7 +186,7 @@ func (c *Column) Checkbox(id, label string, value *bool) bool {
 
 // Radio returns whether it was picked.
 func (c *Column) Radio(id, label string, selected bool) bool {
-	focused, pressed := c.pressed(id, Rect{c.X, c.Y, c.W, len(c.wrap(label, Style{Color: c.Theme.BaseContent}, c.W-4))})
+	focused, pressed := c.pressed(id, Rect{c.X, c.Y, c.W, len(c.Wrap(label, Style{Color: c.Theme.BaseContent}, c.W-4))})
 	box, mark := "( )", Style{Color: c.Theme.BaseContent}
 	if selected {
 		box, mark = "(●)", Style{Color: c.Theme.Primary, Bold: true}
@@ -284,7 +284,7 @@ func (c *Column) checkbox(label string, value bool, mark, text Style) {
 
 func (c *Column) marked(box, label string, mark, text Style) {
 	c.Print(c.X, c.Y, box, mark)
-	for _, line := range c.wrap(label, text, c.W-4) {
+	for _, line := range c.Wrap(label, text, c.W-4) {
 		c.PrintLine(c.X+4, c.Y, line)
 		c.Y++
 	}

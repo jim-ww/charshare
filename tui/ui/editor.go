@@ -383,7 +383,7 @@ func (u *UI) drawEdit(e *editor, r, inner Rect, value string, lines []row, focus
 	}
 	if value == "" {
 		u.Within(r, func() {
-			for i, line := range u.wrap(f.Placeholder, Style{Color: t.Faint().Mix(background, 0.3)}, inner.W) {
+			for i, line := range u.Wrap(f.Placeholder, Style{Color: t.Faint().Mix(background, 0.3)}, inner.W) {
 				if i == 0 || f.Multiline {
 					u.PrintLine(inner.X, inner.Y+i, line)
 				}
