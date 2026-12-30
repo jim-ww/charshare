@@ -61,6 +61,8 @@ inEachBrowser((t) => {
 		assert.equal((await stop.innerText()).trim(), 'Stop');
 		await box().press('Enter');
 		await t.page.waitForTimeout(300);
+		// Stopped any earlier, the message would go back to the box.
+		for (let i = 0; i < 200 && !respond; i++) await t.page.waitForTimeout(50);
 		await stop.click();
 		await button('Get a reply').waitFor();
 		assert.equal(await box().inputValue(), '');
