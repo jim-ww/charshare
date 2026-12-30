@@ -22,6 +22,7 @@
 	import { openStorage, unlock } from '$lib/storage';
 	import { isWailsDesktop, secretServiceGet } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
+	import { markOpenModal } from '$lib/openModal';
 	import { installWailsConsoleForward } from '$lib/wailsConsoleForward';
 
 	let { children } = $props();
@@ -81,6 +82,7 @@
 
 	onMount(() => {
 		installWailsConsoleForward();
+		markOpenModal();
 		void open();
 	});
 
