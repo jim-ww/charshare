@@ -6,8 +6,6 @@
 	import {
 		getChat,
 		addMessage,
-		getActivePath,
-		messageText,
 		createChat,
 		deleteChat,
 	} from "$lib/state/chats.svelte";
@@ -18,22 +16,19 @@
 	} from "$lib/state/characterCache.svelte";
 	import { isCharactersReady } from "$lib/state/characters.svelte";
 	import ChatThreadSwitcher from "$lib/components/ChatThreadSwitcher.svelte";
-	import ChatBubble from "$lib/components/ChatBubble.svelte";
+	import ChatMessages from "$lib/components/ChatMessages.svelte";
 	import ChatComposer from "$lib/components/ChatComposer.svelte";
 	import ChatSettingsSidebar from "$lib/components/ChatSettingsSidebar.svelte";
 	import ChatCharacterRecovery from "$lib/components/ChatCharacterRecovery.svelte";
 	import { getPreferences } from "$lib/state/preferences.svelte";
 	import { initPersonas } from "$lib/state/personas.svelte";
-	import { getEditingMessageId } from "$lib/state/chatEditing.svelte";
 	import { m } from "$lib/paraglide/messages.js";
 
 	untrack(() => void initPersonas());
 
 	const chatId = $derived(page.params.id as string);
 	const chat = $derived(getChat(chatId));
-	const activeMessages = $derived(chat ? getActivePath(chat) : []);
 
-	let scrollContainer = $state<HTMLDivElement | undefined>();
 	let sidebarOpen = $state(false);
 
 	// "My characters" (including local-only ones never published to a relay) load
@@ -44,22 +39,6 @@
 
 	$effect(() => {
 		if (chat && charactersReady) ensureCharacterLoaded(chat.character_id);
-	});
-
-	// Re-run whenever a message is added and scroll it into view — but not
-	// while a message is being edited, since saving an edit elsewhere in the
-	// thread updates `activeMessages` too, and jumping to the bottom would
-	// yank the view away from whatever message the user is actively editing.
-	$effect(() => {
-		const lastMessage = activeMessages[activeMessages.length - 1];
-		if (!lastMessage || !scrollContainer || getEditingMessageId() !== null) return;
-		messageText(lastMessage);
-		untrack(() => {
-			scrollContainer?.scrollTo({
-				top: scrollContainer.scrollHeight,
-				behavior: "smooth",
-			});
-		});
 	});
 
 	const character = $derived(
@@ -187,24 +166,9 @@
 				</div>
 			</div>
 			<div class="relative flex-1 overflow-hidden">
-				<div
-					class="h-full overflow-y-auto p-4"
-					bind:this={scrollContainer}
-				>
-					{#each activeMessages as message (message.id)}
-						{#if character}
-							<div
-								style="opacity: {chatOpacity}"
-							>
-								<ChatBubble
-									{chat}
-									{message}
-									{character}
-								/>
-							</div>
-						{/if}
-					{/each}
-				</div>
+				{#key chatId}
+					<ChatMessages {chat} {character} />
+				{/key}
 			</div>
 			{#if character}
 				<div

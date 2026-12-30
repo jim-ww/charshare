@@ -221,6 +221,13 @@
 	// editing bubble sits a touch inside that edge instead of landing exactly
 	// flush with it.
 	let chatRowWidth = $state(0);
+	let chatRow: HTMLElement;
+	$effect(() => {
+		if (!editing) return; // following the size of every message is slow
+		const observer = new ResizeObserver(() => (chatRowWidth = chatRow.clientWidth));
+		observer.observe(chatRow);
+		return () => observer.disconnect();
+	});
 	const editMaxWidthPx = $derived(
 		chatRowWidth > 0 ? Math.max((chatRowWidth - 64) * 0.9 - 48, 160) : undefined
 	);
@@ -390,13 +397,22 @@
 	}
 
 	let showOwnProfile = $state(false);
+
+	// Long chats would have thousands of dialogs otherwise. Once opened, they stay
+	// for the closing animation.
+	let hasTtsConsent = $state(false);
+	let hasOwnProfile = $state(false);
+	$effect(() => {
+		if (showTtsConsent) hasTtsConsent = true;
+		if (showOwnProfile) hasOwnProfile = true;
+	});
 </script>
 
 <div
 	class="chat group"
 	class:chat-end={message.role === 'user'}
 	class:chat-start={message.role === 'character'}
-	bind:clientWidth={chatRowWidth}
+	bind:this={chatRow}
 >
 	<div class="chat-image">
 		{#if message.role === 'character'}
@@ -651,17 +667,21 @@
 	</div>
 </div>
 
-<ConfirmDialog
-	open={showTtsConsent}
-	title={m.chat_bubble_tts_consent_title()}
-	message={m.chat_bubble_tts_consent_message({ sizeMB: TTS_MODELS.default.approxSizeMB })}
-	confirmLabel={m.chat_bubble_tts_consent_confirm()}
-	onconfirm={handleTtsConsentConfirm}
-	oncancel={handleTtsConsentCancel}
-/>
+{#if hasTtsConsent}
+	<ConfirmDialog
+		open={showTtsConsent}
+		title={m.chat_bubble_tts_consent_title()}
+		message={m.chat_bubble_tts_consent_message({ sizeMB: TTS_MODELS.default.approxSizeMB })}
+		confirmLabel={m.chat_bubble_tts_consent_confirm()}
+		onconfirm={handleTtsConsentConfirm}
+		oncancel={handleTtsConsentCancel}
+	/>
+{/if}
 
-<UserProfileModal
-	open={showOwnProfile}
-	pubkey={getCurrentUser()}
-	onclose={() => (showOwnProfile = false)}
-/>
+{#if hasOwnProfile}
+	<UserProfileModal
+		open={showOwnProfile}
+		pubkey={getCurrentUser()}
+		onclose={() => (showOwnProfile = false)}
+	/>
+{/if}
