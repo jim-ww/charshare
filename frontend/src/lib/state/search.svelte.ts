@@ -185,8 +185,13 @@ function matchesWord(c: Character, word: string): boolean {
  *  leaves out characters with a tag. Like Matches in core/social/browse.go, but
  *  usable while typing. */
 export function matchesQuery(c: Character, q: string): boolean {
+	return queryMatcher(q)(c);
+}
+
+/** The same for many characters, only looking at the query once. */
+export function queryMatcher(q: string): (c: Character) => boolean {
 	const words = queryWords(q);
-	return words.every((w) => matchesWord(c, w));
+	return (c) => words.every((word) => matchesWord(c, word));
 }
 
 /** Searches the network for characters with all words and tags. "@" with a

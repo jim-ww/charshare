@@ -8,7 +8,7 @@ export const DEFAULT_PREFERENCES = defaults.preferences as unknown as Preference
 
 /** The Go core owns preferences (see core/data/preferences.go); this is a copy
  *  for the UI to show. */
-let preferences = $state<Preferences>(DEFAULT_PREFERENCES);
+let preferences = $state.raw<Preferences>(DEFAULT_PREFERENCES);
 let ready = $state(false);
 let initPromise: Promise<void> | null = null;
 
