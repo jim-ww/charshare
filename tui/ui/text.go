@@ -3,6 +3,7 @@ package ui
 import (
 	"iter"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/clipperhouse/displaywidth"
 )
@@ -61,35 +62,47 @@ func printable(s string) string {
 type cluster struct {
 	text  string
 	width int
-	style *Style
 }
 
 // Wrap breaks text into lines at spaces, or within words that are too long.
 func Wrap(spans []Span, width int) []Line {
+	type piece struct {
+		cluster
+		span, at int
+	}
 	width = max(width, 1)
+	texts := make([]string, len(spans))
 	var lines []Line
-	var line []cluster
+	var line []piece
 	lineWidth := 0
-	flush := func(clusters []cluster) {
+	flush := func(pieces []piece) {
 		var out Line
-		for _, c := range clusters {
-			if last := len(out) - 1; last >= 0 && out[last].Style == *c.style {
-				out[last].Text += c.text
-			} else {
-				out = append(out, Span{c.text, *c.style})
+		for len(pieces) > 0 {
+			span, n := pieces[0].span, 1
+			for n < len(pieces) && pieces[n].span == span {
+				n++
 			}
+			end := pieces[n-1]
+			text, style := texts[span][pieces[0].at:end.at+len(end.text)], spans[span].Style
+			if last := len(out) - 1; last >= 0 && out[last].Style == style {
+				out[last].Text += text
+			} else {
+				out = append(out, Span{text, style})
+			}
+			pieces = pieces[n:]
 		}
 		lines = append(lines, out)
 	}
 	full := false // a space went past the edge, so the next word starts a line
 	for i := range spans {
-		style := &spans[i].Style
-		graphemes := displaywidth.StringGraphemes(printable(spans[i].Text))
-		for graphemes.Next() {
-			c := cluster{graphemes.Value(), graphemes.Width(), style}
+		texts[i] = printable(spans[i].Text)
+		at := 0
+		for c := range clusters(texts[i]) {
+			p := piece{c, i, at}
+			at += len(c.text)
 			if c.text == "\n" || full && c.text != " " {
 				flush(line)
-				line, lineWidth, full = nil, 0, false
+				line, lineWidth, full = line[:0], 0, false
 				if c.text == "\n" {
 					continue
 				}
@@ -102,19 +115,22 @@ func Wrap(spans []Span, width int) []Line {
 				for cut > 0 && line[cut-1].text != " " {
 					cut--
 				}
-				var rest []cluster
-				if cut > 0 {
-					rest = append(rest, line[cut:]...)
-					line = line[:cut-1]
+				if cut == 0 {
+					flush(line)
+				} else {
+					flush(line[:cut-1])
 				}
-				flush(line)
-				line, lineWidth = rest, 0
-				for _, c := range rest {
-					lineWidth += c.width
+				rest := 0
+				if cut > 0 {
+					rest = copy(line, line[cut:])
+				}
+				line, lineWidth = line[:rest], 0
+				for _, p := range line {
+					lineWidth += p.width
 				}
 			}
 			if !full {
-				line = append(line, c)
+				line = append(line, p)
 				lineWidth += c.width
 			}
 		}
@@ -126,11 +142,30 @@ func Wrap(spans []Span, width int) []Line {
 // clusters returns what a reader sees as single characters.
 func clusters(s string) iter.Seq[cluster] {
 	return func(yield func(cluster) bool) {
-		graphemes := displaywidth.StringGraphemes(s)
-		for graphemes.Next() {
-			if !yield(cluster{graphemes.Value(), graphemes.Width(), nil}) {
-				return
+		for at := 0; at < len(s); {
+			if simple(s, at) {
+				if !yield(cluster{s[at : at+1], 1}) {
+					return
+				}
+				at++
+				continue
+			}
+			graphemes := displaywidth.StringGraphemes(s[at:])
+			for graphemes.Next() {
+				c := cluster{graphemes.Value(), graphemes.Width()}
+				if !yield(c) {
+					return
+				}
+				if at += len(c.text); at < len(s) && simple(s, at) {
+					break
+				}
 			}
 		}
 	}
+}
+
+// simple reports whether a character is printable ASCII that nothing combines
+// with.
+func simple(s string, at int) bool {
+	return s[at] >= ' ' && s[at] <= '~' && (at+1 == len(s) || s[at+1] < utf8.RuneSelf)
 }
