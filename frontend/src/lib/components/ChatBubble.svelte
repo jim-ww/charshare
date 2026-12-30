@@ -1,3 +1,9 @@
+<script module lang="ts">
+	// Creating these is slow.
+	const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+	const dayFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+</script>
+
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -104,9 +110,9 @@
 	const formattedTime = $derived.by(() => {
 		const date = new Date(message.created_at);
 		const isToday = date.toDateString() === new Date().toDateString();
-		const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+		const time = timeFormat.format(date);
 		if (isToday) return time;
-		return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+		return `${dayFormat.format(date)}, ${time}`;
 	});
 
 	// Other branches regenerated at this same point in the tree — the "other

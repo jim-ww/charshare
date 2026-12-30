@@ -51,10 +51,7 @@
 		if (!lastMessage || getEditingMessageId() !== null) return;
 		messageText(lastMessage);
 		untrack(() => {
-			scrollContainer.scrollTo({
-				top: scrollContainer.scrollHeight,
-				behavior: "smooth",
-			});
+			scrollContainer.scrollTo({ top: 0, behavior: "smooth" }); // the end, see below
 		});
 	});
 </script>
