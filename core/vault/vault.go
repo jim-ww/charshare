@@ -14,6 +14,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"reflect"
 	"strings"
 	"sync"
@@ -69,7 +70,18 @@ type Vault struct {
 	mu   sync.Mutex
 	key  []byte // nil while locked or not encrypted
 	meta *meta  // nil if not encrypted
+	// decoded holds what Read returned, only while unlocked.
+	decoded map[string]decoded
 }
+
+// decoded is a document and the hash of its stored form, which may be
+// encrypted.
+type decoded struct {
+	hash  uint64
+	value any
+}
+
+var hashSeed = maphash.MakeSeed()
 
 func Open(s store.Store, kdf KDF) (*Vault, error) {
 	v := &Vault{store: s, kdf: kdf}
@@ -85,7 +97,7 @@ func (v *Vault) refresh() error {
 	}
 	v.meta = m
 	if m == nil || v.key != nil && !v.keyFits() {
-		v.key = nil
+		v.key, v.decoded = nil, nil
 	}
 	return nil
 }
@@ -188,15 +200,57 @@ func (v *Vault) Get(key string, out any) (bool, error) {
 	if err != nil || data == nil {
 		return false, err
 	}
+	return true, v.decode(key, data, out)
+}
+
+func (v *Vault) decode(key string, data []byte, out any) error {
 	if v.meta != nil {
+		var err error
 		if data, err = v.decrypt(data); err != nil {
-			return false, fmt.Errorf("%s: %w", key, err)
+			return fmt.Errorf("%s: %w", key, err)
 		}
 	}
 	if err := jsonx.Unmarshal(data, out); err != nil {
-		return false, fmt.Errorf("%s: %w", key, err)
+		return fmt.Errorf("%s: %w", key, err)
 	}
-	return true, nil
+	return nil
+}
+
+// Read is like Get, but only decodes a document again once it has changed. It
+// returns the zero value if there is none. Callers share the result, so they
+// must not change it.
+func Read[T any](v *Vault, key string) (T, error) {
+	var out T
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if key == metaKey {
+		return out, errReserved
+	}
+	if err := v.refresh(); err != nil {
+		return out, err
+	}
+	data, err := v.store.Get(key)
+	if err != nil || data == nil {
+		return out, err
+	}
+	hash := maphash.Bytes(hashSeed, data)
+	if known, ok := v.decoded[key]; ok && known.hash == hash && (v.meta == nil || v.key != nil) {
+		if value, ok := known.value.(T); ok {
+			return value, nil
+		}
+	}
+	if err := v.decode(key, data, &out); err != nil {
+		return out, err
+	}
+	v.remember(key, hash, out)
+	return out, nil
+}
+
+func (v *Vault) remember(key string, hash uint64, value any) {
+	if v.decoded == nil {
+		v.decoded = map[string]decoded{}
+	}
+	v.decoded[key] = decoded{hash, value}
 }
 
 func (v *Vault) Set(key string, value any) error {
@@ -209,15 +263,36 @@ func (v *Vault) Set(key string, value any) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	_, err = v.write(key, data)
+	return err
+}
+
+// Write saves a document that is encoded already, and keeps value for Read.
+func Write[T any](v *Vault, key string, data []byte, value T) error {
+	if key == metaKey {
+		return errReserved
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	stored, err := v.write(key, data)
+	if err == nil {
+		v.remember(key, maphash.Bytes(hashSeed, stored), value)
+	}
+	return err
+}
+
+// write returns what it stored.
+func (v *Vault) write(key string, data []byte) ([]byte, error) {
 	if err := v.refresh(); err != nil {
-		return err
+		return nil, err
 	}
 	if v.meta != nil {
+		var err error
 		if data, err = encrypt(v.key, data); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return v.store.Write(store.Batch{Put: map[string][]byte{key: data}})
+	return data, v.store.Write(store.Batch{Put: map[string][]byte{key: data}})
 }
 
 func (v *Vault) Delete(key string) error {
@@ -239,7 +314,7 @@ func (v *Vault) Lock() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	clear(v.key)
-	v.key = nil
+	v.key, v.decoded = nil, nil
 }
 
 // Enable encrypts all existing data.
@@ -317,7 +392,7 @@ func (v *Vault) Erase() error {
 		return err
 	}
 	clear(v.key)
-	v.meta, v.key = nil, nil
+	v.meta, v.key, v.decoded = nil, nil, nil
 	return nil
 }
 

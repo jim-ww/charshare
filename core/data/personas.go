@@ -116,7 +116,7 @@ func (d *Data) DeletePersona(id string) error {
 		return errOnlyPersona
 	}
 	items.Delete(id)
-	return d.vault.Set(personasKey, items)
+	return d.save(personasKey, items)
 }
 
 // RestorePersona adds a persona from a backup under its original ID.

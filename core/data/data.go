@@ -56,9 +56,28 @@ func (r *Ref) UnmarshalJSONFrom(d *jsontext.Decoder) error {
 type collection = jsonx.Map[jsontext.Value]
 
 func (d *Data) load(key string) (collection, error) {
-	var items collection
-	_, err := d.vault.Get(key, &items)
-	return items, err
+	items, err := vault.Read[collection](d.vault, key)
+	return items.Clone(), err
+}
+
+// save doesn't parse the items again, as that would take most of the time.
+func (d *Data) save(key string, items collection) error {
+	size := 2
+	for id, raw := range items.All() {
+		size += len(id) + len(raw) + 8
+	}
+	out := append(make([]byte, 0, size), '{')
+	for id, raw := range items.All() {
+		name, err := jsonx.Marshal(id)
+		if err != nil {
+			return err
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		out = append(append(append(out, name...), ':'), raw...)
+	}
+	return vault.Write(d.vault, key, append(out, '}'), items)
 }
 
 // put saves one item without changing any other.
@@ -67,12 +86,17 @@ func put(d *Data, key, id string, item any) error {
 	if err != nil {
 		return err
 	}
+	return d.putIn(items, key, id, item)
+}
+
+// putIn is put for a document that is already loaded.
+func (d *Data) putIn(items collection, key, id string, item any) error {
 	raw, err := jsonx.Marshal(item)
 	if err != nil {
 		return err
 	}
 	items.Set(id, raw)
-	return d.vault.Set(key, items)
+	return d.save(key, items)
 }
 
 // Restored is the outcome of restoring an item from a backup.
@@ -112,7 +136,7 @@ func restore(d *Data, key, id string, item any, replace bool) (Restored, error) 
 		result = Updated
 	}
 	items.Set(id, raw)
-	return result, d.vault.Set(key, items)
+	return result, d.save(key, items)
 }
 
 func sameJSON(a, b jsontext.Value) bool {

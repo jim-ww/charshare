@@ -255,3 +255,46 @@ func TestSettingsKeyIsReserved(t *testing.T) {
 		}
 	}
 }
+
+func TestReadNoticesChanges(t *testing.T) {
+	const key = "charshare:a"
+	m := &memory{data: map[string][]byte{}}
+	v, other := open_(t, m), open_(t, m)
+	read := func(want string) {
+		t.Helper()
+		if got, err := Read[string](v, key); err != nil || got != want {
+			t.Errorf("got %q, %v, want %q", got, err, want)
+		}
+	}
+	read("")
+	if err := Write(v, key, []byte(`"one"`), "one"); err != nil {
+		t.Fatal(err)
+	}
+	read("one")
+	other.Set(key, "two") // as another browser tab does
+	read("two")
+	if _, err := Read[int](v, key); err == nil {
+		t.Error("read as another type")
+	}
+	if err := v.Enable("p"); err != nil {
+		t.Fatal(err)
+	}
+	read("two")
+	v.Lock()
+	if got, err := Read[string](v, key); got != "" || !errors.Is(err, ErrLocked) {
+		t.Errorf("read while locked: %q, %v", got, err)
+	}
+	if err := Write(v, key, []byte(`"x"`), "x"); !errors.Is(err, ErrLocked) {
+		t.Errorf("wrote while locked: %v", err)
+	}
+	v.Unlock("p")
+	read("two")
+	m.fail = errors.New("full")
+	if err := Write(v, key, []byte(`"three"`), "three"); !errors.Is(err, m.fail) {
+		t.Errorf("got %v", err)
+	}
+	read("two")
+	m.fail = nil
+	v.Delete(key)
+	read("")
+}

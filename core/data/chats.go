@@ -107,6 +107,10 @@ func (d *Data) Chat(id string) (*Chat, error) {
 	if err != nil {
 		return nil, err
 	}
+	return chatIn(items, id)
+}
+
+func chatIn(items collection, id string) (*Chat, error) {
 	raw, ok := items.Get(id)
 	if !ok {
 		return nil, ErrChatNotFound
@@ -117,14 +121,18 @@ func (d *Data) Chat(id string) (*Chat, error) {
 func (d *Data) changeChat(id string, change func(*Chat) error) (*Chat, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	chat, err := d.Chat(id)
+	items, err := d.load(chatsKey)
+	if err != nil {
+		return nil, err
+	}
+	chat, err := chatIn(items, id)
 	if err != nil {
 		return nil, err
 	}
 	if err := change(chat); err != nil {
 		return nil, err
 	}
-	return chat, put(d, chatsKey, id, chat)
+	return chat, d.putIn(items, chatsKey, id, chat)
 }
 
 func (d *Data) CreateChat(characterID, name, personaID string) (*Chat, error) {
@@ -160,13 +168,13 @@ func (d *Data) DeleteChat(id string) error {
 		return err
 	}
 	items.Delete(id)
-	return d.vault.Set(chatsKey, items)
+	return d.save(chatsKey, items)
 }
 
 func (d *Data) DeleteAllChats() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.vault.Set(chatsKey, collection{})
+	return d.save(chatsKey, collection{})
 }
 
 func (d *Data) AddBackground(id, url string) (*Chat, error) {

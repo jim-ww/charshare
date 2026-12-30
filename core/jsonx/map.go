@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"iter"
+	"maps"
 	"slices"
 )
 
@@ -35,6 +36,11 @@ func (m *Map[V]) Delete(key string) {
 		delete(m.values, key)
 		m.keys = slices.DeleteFunc(m.keys, func(k string) bool { return k == key })
 	}
+}
+
+// Clone returns a copy that can be changed without affecting m.
+func (m *Map[V]) Clone() Map[V] {
+	return Map[V]{slices.Clone(m.keys), maps.Clone(m.values)}
 }
 
 func (m *Map[V]) Len() int { return len(m.keys) }

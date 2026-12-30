@@ -389,6 +389,29 @@ func TestImportPreferences(t *testing.T) {
 	}
 }
 
+func TestSaveEncodesLikeMarshal(t *testing.T) {
+	d := newData(t)
+	var items collection
+	check := func() {
+		t.Helper()
+		if err := d.save(chatsKey, items); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := d.stored(chatsKey), string(must(jsonx.Marshal(items))); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+	check()
+	items.Set("b", jsontext.Value(`{"text":"\ud83d"}`))
+	items.Set("a\"\\\n<é\xff", jsontext.Value(`1.50`))
+	check()
+	loaded := must(d.load(chatsKey))
+	loaded.Delete("b")
+	if again := must(d.load(chatsKey)); again.Len() != 2 {
+		t.Error("changing a loaded document changed the next one")
+	}
+}
+
 func TestLockedDataIsReported(t *testing.T) {
 	d := newData(t)
 	must(d.CreateChat("c", "", ""))

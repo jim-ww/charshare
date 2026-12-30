@@ -169,7 +169,7 @@ func (d *Data) remove(key, id string) error {
 		return err
 	}
 	items.Delete(id)
-	return d.vault.Set(key, items)
+	return d.save(key, items)
 }
 
 // SavedCharacter is a copy of someone else's character, which stays usable if
@@ -213,7 +213,7 @@ func (d *Data) SaveCharacter(character *Character, auto bool) (*SavedCharacter, 
 	if raw, ok := items.Get(character.ID); ok && jsonx.Unmarshal(raw, &existing) == nil {
 		saved.Auto = auto && existing.Auto
 	}
-	return saved, put(d, savedCharactersKey, character.ID, saved)
+	return saved, d.putIn(items, savedCharactersKey, character.ID, saved)
 }
 
 // UpdateSavedCharacter replaces the copy, if there is one, with a newer
@@ -234,7 +234,7 @@ func (d *Data) UpdateSavedCharacter(character *Character) error {
 		return nil
 	}
 	saved.Character = character
-	return put(d, savedCharactersKey, character.ID, &saved)
+	return d.putIn(items, savedCharactersKey, character.ID, &saved)
 }
 
 func (d *Data) RemoveSavedCharacter(id string) error { return d.remove(savedCharactersKey, id) }
