@@ -1,4 +1,4 @@
-import { cookieName, setLocale, type Locale } from '$lib/paraglide/runtime';
+import { cookieName, getLocale, overwriteGetLocale, setLocale, type Locale } from '$lib/paraglide/runtime';
 
 // Locales with real translations filled in. "ja" exists in the paraglide
 // project config so the plumbing (routing, locale switcher) is ready, but
@@ -33,4 +33,12 @@ export function applyBrowserLocaleOnFirstVisit(): void {
 	if (hasCookie) return;
 	const locale = detectPreferredLocale(navigator.languages ?? [navigator.language]);
 	setLocale(locale, { reload: false });
+}
+
+/** Every message looks up the locale, which parses the cookies each time. It
+ *  can't change without a reload, so once is enough. */
+export function rememberLocale(): void {
+	if (typeof document === 'undefined') return;
+	const locale = getLocale();
+	overwriteGetLocale(() => locale);
 }
