@@ -92,7 +92,7 @@ func (p *chatPage) navigate(chat *data.Chat, r ui.Rect) {
 		a.copyText(chat.Draft)
 	}
 	writing := a.Focused(composerID)
-	if writing && (a.Selecting() || strings.Contains(chat.Draft, "\n") || ui.FieldHeight(chat.Draft, min(r.W-2, 110)) > 1) {
+	if writing && (a.Selecting() || strings.Contains(chat.Draft, "\n") || a.FieldHeight(chat.Draft, min(r.W-2, 110)) > 1) {
 		return // they move the cursor
 	}
 	if !writing && !a.Idle() {

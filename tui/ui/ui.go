@@ -113,6 +113,7 @@ type UI struct {
 	open                 map[string]bool // popups of menus and selects
 	menuAt               int             // the choice the keyboard is on
 	wrapped              map[wrapKey][]Line
+	rowsOf               map[rowsKey][]row
 	modals, modalsBefore map[string]int // layers of open ones, in this frame and the last
 	images               imageDrawer
 
@@ -124,7 +125,7 @@ func New(screen tcell.Screen) *UI {
 	return &UI{
 		Theme: FindTheme("dracula"), screen: screen,
 		groupFocus: map[string]string{}, scrolls: map[string]*scroll{}, editors: map[string]*editor{}, open: map[string]bool{},
-		wrapped: map[wrapKey][]Line{}, jobs: make(chan func(), 1000),
+		wrapped: map[wrapKey][]Line{}, rowsOf: map[rowsKey][]row{}, jobs: make(chan func(), 1000),
 	}
 }
 

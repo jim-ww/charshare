@@ -427,7 +427,7 @@ func (a *App) drawMessageEditor(c *ui.Column, area ui.Rect, message *data.Messag
 		longest = max(longest, ui.Width(line))
 	}
 	width := min(max(longest+5, 40), maxWidth+4)
-	height := min(ui.FieldHeight(in.chat.EditingDraft, width), max(a.Screen().H*6/10, 3))
+	height := min(a.FieldHeight(in.chat.EditingDraft, width), max(a.Screen().H*6/10, 3))
 	r := ui.Rect{X: area.X, Y: c.Y, W: width, H: height}
 	if user {
 		r.X = area.X + area.W - width

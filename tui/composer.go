@@ -48,7 +48,7 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 	t := a.Theme
 	width := min(r.W-2, 110)
 	x := r.X + (r.W-width)/2
-	field := min(max(ui.FieldHeight(chat.Draft, width), 3), max(min(r.H/3, 12), 3))
+	field := min(max(a.FieldHeight(chat.Draft, width), 3), max(min(r.H/3, 12), 3))
 	if c.tall {
 		field = max(r.H/2, 3)
 	}

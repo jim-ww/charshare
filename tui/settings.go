@@ -173,7 +173,7 @@ func (s *settings) saveButton(c *ui.Column, id, label string, look ui.Look) bool
 }
 
 func (s *settings) area(c *ui.Column, id string, value *string, placeholder string, rows int) (changed bool) {
-	changed, _ = s.app.Edit("settings/"+id, c.Row(min(max(ui.FieldHeight(*value, c.W), rows), 12)), value, ui.Field{Placeholder: placeholder, Multiline: true})
+	changed, _ = s.app.Edit("settings/"+id, c.Row(min(max(s.app.FieldHeight(*value, c.W), rows), 12)), value, ui.Field{Placeholder: placeholder, Multiline: true})
 	return changed
 }
 

@@ -707,7 +707,7 @@ func (p *characterPage) post(content, replyTo string, done func(error)) {
 
 func (p *characterPage) drawCommentField(c *ui.Column, id, placeholder, label string, value *string, cancel func()) (post bool) {
 	a := p.app
-	height := min(max(ui.FieldHeight(*value, c.W), 2), 10)
+	height := min(max(a.FieldHeight(*value, c.W), 2), 10)
 	a.Edit(id, c.Row(height), value, ui.Field{Placeholder: placeholder, Multiline: true, MaxLength: maxCommentLength})
 	r := c.Row(1)
 	look := ui.Primary

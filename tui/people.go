@@ -80,7 +80,7 @@ func (d *personaDialog) draw() {
 		c.Gap(1)
 		a.Edit("persona/name", c.Row(1), &d.name, ui.Field{Placeholder: m("persona_selector_name_placeholder")})
 		c.Gap(1)
-		a.Edit("persona/description", c.Row(min(max(ui.FieldHeight(d.description, c.W), 3), 8)), &d.description, ui.Field{Placeholder: m("persona_selector_description_placeholder"), Multiline: true})
+		a.Edit("persona/description", c.Row(min(max(a.FieldHeight(d.description, c.W), 3), 8)), &d.description, ui.Field{Placeholder: m("persona_selector_description_placeholder"), Multiline: true})
 		c.Gap(1)
 		look := ui.Primary
 		if strings.TrimSpace(d.name) == "" {

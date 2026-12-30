@@ -85,8 +85,28 @@ func rows(text string, width int) (out []row) {
 	return append(out, row{start, len(text)})
 }
 
+type rowsKey struct {
+	text  string
+	width int
+}
+
+// rows is like the function, which takes a while for long texts, and remembers
+// the last ones.
+func (u *UI) rows(text string, width int) []row {
+	key := rowsKey{text, width}
+	out, ok := u.rowsOf[key]
+	if !ok {
+		if len(u.rowsOf) >= 16 {
+			clear(u.rowsOf)
+		}
+		out = rows(text, width)
+		u.rowsOf[key] = out
+	}
+	return out
+}
+
 // FieldHeight returns how many rows a text needs in a multiline field.
-func FieldHeight(text string, width int) int { return len(rows(text, width-3)) }
+func (u *UI) FieldHeight(text string, width int) int { return len(u.rows(text, width-3)) }
 
 // previous and next return the position one character away.
 func previous(text string, at int) int {
@@ -267,7 +287,7 @@ func (u *UI) Edit(id string, r Rect, value *string, f Field) (changed, submitted
 	}
 	layout := func() []row {
 		if f.Multiline {
-			return rows(*value, inner.W)
+			return u.rows(*value, inner.W)
 		}
 		return []row{{0, len(*value)}}
 	}

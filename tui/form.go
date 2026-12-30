@@ -445,7 +445,7 @@ func first(id string, count int) string {
 }
 
 func (p *formPage) area(c *ui.Column, id string, value *string, placeholder string, rows int) {
-	p.app.Edit(id, c.Row(min(max(ui.FieldHeight(*value, c.W), rows), 30)), value, ui.Field{Placeholder: placeholder, Multiline: true})
+	p.app.Edit(id, c.Row(min(max(p.app.FieldHeight(*value, c.W), rows), 30)), value, ui.Field{Placeholder: placeholder, Multiline: true})
 }
 
 func (p *formPage) drawTexts(c *ui.Column) {
