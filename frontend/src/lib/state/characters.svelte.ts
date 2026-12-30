@@ -78,7 +78,8 @@ export async function refreshCharacters(): Promise<void> {
 
 export function initCharacters(): Promise<void> {
 	if (!browser) return Promise.resolve();
-	initPromise ??= initAuth().then(refreshCharacters);
+	// Asks for the list right away, before slower requests are waiting.
+	initPromise ??= Promise.all([initAuth(), reloadCharacters()]).then(sync);
 	return initPromise;
 }
 
