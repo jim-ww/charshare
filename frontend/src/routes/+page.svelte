@@ -133,7 +133,7 @@
 <div class="mx-auto max-w-5xl px-6 py-16">
 	<section class="flex flex-col items-center gap-6 py-16 text-center">
 		<img
-			src={asset("/logo_round.png")}
+			src={asset("/logo-384.webp")}
 			alt="Charshare"
 			class="h-32 w-32"
 		/>
