@@ -368,6 +368,7 @@
 	"chat_settings_background_placeholder": "https://…",
 	"chat_settings_background_add": "Add",
 	"chat_settings_background_invalid": "That isn't the web address of an image. It starts with https:// or http://.",
+	"tui_converting": "Converting your chats for this version. This happens only once…",
 	"tui_chat_persona_label": "You play as",
 	"tui_chat_delete_message": "This deletes \"{name}\" with {count}, last used on {date}. It can't be undone.",
 	"tui_chat_edit_hint": "Sending again gets a new reply. What came after this message isn't lost: ‹ › leads back to it. \"Save only\" just changes the text.",

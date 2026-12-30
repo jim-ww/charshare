@@ -48,10 +48,11 @@ type App struct {
 	savingChats map[string]int // changes that aren't in the data yet, by chat
 	unfinished  sync.WaitGroup // being written, or saved
 
-	phase   phase
-	failure string
-	unlock  unlockForm
-	about   aboutPage
+	phase      phase
+	converting time.Time // since when chats of an older version are, if they are
+	failure    string
+	unlock     unlockForm
+	about      aboutPage
 
 	history      []route
 	at           int // in history
@@ -71,9 +72,11 @@ type App struct {
 	profileSynced   bool
 	stopProfile     context.CancelFunc
 
-	chats         map[string]*data.Chat
-	chatOrder     []string    // as added
-	groups        []chatGroup // for chatGroups
+	list          map[string]*data.ChatSummary
+	chats         map[string]*data.Chat // with messages: the open one, and those with something going on
+	chatFailures  map[string]error      // why chats can't be opened
+	chatOrder     []string              // as added
+	groups        []chatGroup           // for chatGroups
 	chatsReady    bool
 	unsaved       map[string]map[string]any // fields of chats that are newer here
 	unsavedTimer  *time.Timer
@@ -359,7 +362,7 @@ func (a *App) load(fail func(error)) {
 		preferences *data.Preferences
 		network     networkSettings
 		view        viewSettings
-		chats       []*data.Chat
+		chats       []*data.ChatSummary
 		damaged     []string
 		personas    []*data.Persona
 		own         []*data.OwnCharacter
@@ -388,7 +391,12 @@ func (a *App) load(fail func(error)) {
 		if l.personas, err = a.Data.Personas(); err != nil {
 			return
 		}
-		l.chats, l.damaged, err = a.Data.Chats()
+		if keys, err := a.Vault.Keys(); err == nil && slices.Contains(keys, data.OldChatsKey) {
+			since := time.Now()
+			a.Do(func() { a.converting = since })
+			defer a.Do(func() { a.converting = time.Time{} })
+		}
+		l.chats, l.damaged, err = a.Data.ChatList()
 		return
 	}, func(l loaded, err error) {
 		if err != nil {
@@ -465,6 +473,11 @@ func (a *App) showRoute() {
 	}
 	a.FocusHome()
 	r := a.route()
+	if r.page == "chats" {
+		a.openChat(r.id)
+	} else {
+		a.openChat("")
+	}
 	a.rememberRoute(r)
 	switch r.page {
 	case "about":
@@ -517,6 +530,10 @@ func (a *App) draw() {
 	switch a.phase {
 	case opening:
 		a.Spinner(screen.W/2-1, screen.H/2)
+		if !a.converting.IsZero() && time.Since(a.converting) > 300*time.Millisecond {
+			text := ui.Truncate(m("tui_converting"), screen.W-2)
+			a.Print((screen.W-ui.Width(text))/2, screen.H/2+2, text, ui.Style{Color: a.Theme.BaseContent})
+		}
 	case failed:
 		c := a.Column(ui.Rect{X: 2, Y: screen.H/2 - 3, W: screen.W - 4})
 		c.Error(a.failure)

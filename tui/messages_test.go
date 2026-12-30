@@ -24,7 +24,7 @@ func content(messages []data.Message) string {
 
 // What is shown before saving has to be what is saved then.
 func TestShownLikeSaved(t *testing.T) {
-	a := &App{conversations: map[string]*conversation{}}
+	a := &App{conversations: map[string]*conversation{}, list: map[string]*data.ChatSummary{}}
 	prepare(t, "", func(s *api.Services) {
 		random := rand.New(rand.NewPCG(1, 2))
 		check := func(err error) {
@@ -70,6 +70,9 @@ func TestShownLikeSaved(t *testing.T) {
 				a.changed(&shown)
 				if got, want := content(a.conversation(&shown).path), content(saved.ActivePath()); got != want {
 					t.Fatalf("shows %q, saved %q", got, want)
+				}
+				if got, want := a.list[chat.ID], saved.Summary(); got.Messages != want.Messages || got.Shown != want.Shown {
+					t.Fatalf("lists %+v, saved %+v", got, want)
 				}
 				for _, message := range shown.Messages {
 					versions := len(a.conversation(&shown).versions[message.ParentID])
@@ -155,6 +158,7 @@ func TestSlowDisk(t *testing.T) {
 		t.Error(f.result)
 	}
 	f = start(t, nil)
+	f.until(func() bool { return f.chats[id] != nil })
 	f.do(func() {
 		if chat := f.chats[id]; content(chat.ActivePath()) != "Hi|Goodbye|Wait" || chat.Draft != "More" {
 			t.Errorf("saved %q and %q", content(chat.ActivePath()), chat.Draft)
@@ -174,7 +178,7 @@ func TestBrokenDisk(t *testing.T) {
 
 	// The text of a message that isn't in the chat comes back.
 	f.enter(composerID, "Wait")
-	f.until(func() bool { return len(f.generating) == 0 && path() == "Hi|Hello|Bye" && f.chats[id].Draft == "Wait" })
+	f.until(func() bool { return len(f.generating) == 0 && path() == "Hi|Hello|Bye" && f.list[id].Draft == "Wait" })
 
 	f.fill(composerID, "Draft")
 	f.until(func() bool {
@@ -183,7 +187,7 @@ func TestBrokenDisk(t *testing.T) {
 	f.do(func() { f.deleteChat("other"); f.refreshChat(id) })
 	f.until(func() bool { return len(f.savingChats) == 0 })
 	f.do(func() {
-		if draft := f.chats[id].Draft; draft != "Draft" {
+		if draft := f.list[id].Draft; draft != "Draft" {
 			t.Errorf("the draft is %q", draft)
 		}
 	})
@@ -249,4 +253,120 @@ func TestMessageHeight(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Keys pressed while a chat is read are meant for it.
+func TestTypeWhileOpening(t *testing.T) {
+	f, _, id := startChatting(t)
+	f.visit(route{page: "characters"})
+	f.until(func() bool { return len(f.chats) == 0 })
+	before := f.text()
+	hold := make(chan struct{})
+	f.do(func() {
+		f.changes.add(func() { <-hold })
+		f.App.visit(route{page: "chats", id: id})
+	})
+	f.write("Hel")
+	if f.do(func() {}); f.text() != before {
+		t.Errorf("the screen changed:\n%s", f.text())
+	}
+	f.see(m("core_loading")) // it takes too long
+	f.write("lo")
+	close(hold)
+	f.until(func() bool { return f.chats[id] != nil && f.chats[id].Draft == "Hello" })
+	f.see("Bye")
+	f.see("Hello")
+}
+
+func TestDamagedChat(t *testing.T) {
+	f, _, id := startChatting(t)
+	f.visit(route{page: "characters"})
+	f.until(func() bool { return len(f.chats) == 0 })
+	broken := errors.New("bad sector")
+	f.disk.setRead(broken)
+	f.do(func() { f.Services.Data = data.New(f.Vault) }) // without what it remembers
+	f.visit(route{page: "chats", id: id})
+	f.see("bad sector")
+	f.visit(route{page: "characters"})
+	f.do(func() {
+		if f.list[id] == nil {
+			t.Error("the chat is gone")
+		}
+	})
+	f.visit(route{page: "chats", id: id})
+	f.see("bad sector")
+	f.disk.setRead(nil)
+	f.tap("chat/retry")
+	f.see("Bye")
+}
+
+func TestKeptChats(t *testing.T) {
+	f, server, id := startChatting(t)
+	server.mu.Lock()
+	server.hold = make(chan struct{})
+	server.mu.Unlock()
+	f.enter(composerID, "Wait")
+	f.see("Answer")
+	f.visit(route{page: "characters"})
+	f.do(func() {
+		if f.chats[id] == nil {
+			t.Error("forgot a chat that gets an answer")
+		}
+	})
+	close(server.hold)
+	f.until(func() bool { return len(f.generating) == 0 && len(f.savingChats) == 0 })
+	f.do(func() {
+		if got := f.list[id]; got.Shown != 5 {
+			t.Errorf("lists %d messages", got.Shown)
+		}
+		f.App.visit(route{page: "chats"})
+		if len(f.chats) > 0 {
+			t.Error("kept a chat that isn't open")
+		}
+		f.updateChat(id, map[string]any{"name": "Renamed"})
+		if f.list[id].Name != "Renamed" {
+			t.Error("the new name doesn't show")
+		}
+	})
+	f.until(func() bool { return len(f.savingChats) == 0 })
+	f.do(func() {
+		if got := f.list[id]; got.Name != "Renamed" || got.Shown != 5 {
+			t.Errorf("lists %+v", got)
+		}
+	})
+	f.visit(route{page: "chats", id: id})
+	f.see("Answer 1.")
+}
+
+// Chats of older versions are converted when the app starts.
+func TestOldChats(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		prepare(t, network.Offline, func(s *api.Services) {
+			own := addCharacter(t, s, "Aria")
+			if err := s.Vault.Set(data.OldChatsKey, map[string]any{"old": benchChat("old", own.ID, 60)}); err != nil {
+				t.Fatal(err)
+			}
+			if encrypted {
+				if err := s.Vault.Enable("secret words"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		for range 2 {
+			f := start(t, nil)
+			if encrypted {
+				f.enter("unlock/passphrase", "secret words")
+				f.until(func() bool { return f.phase == ready })
+			}
+			f.visit(route{page: "chats", id: "old"})
+			f.see("59 She glances over")
+			f.do(func() {
+				keys, err := f.Vault.Keys()
+				if err != nil || slices.Contains(keys, data.OldChatsKey) || f.list["old"].Shown != 60 {
+					t.Errorf("%v, %v, %+v", keys, err, f.list["old"])
+				}
+			})
+			f.quit()
+		}
+	}
 }

@@ -431,7 +431,7 @@ func (p *characterPage) drawActions(c *ui.Column) {
 	c.Heading(m("char_detail_continue_past_chat_heading"))
 	for _, chat := range chats {
 		r := c.Row(1)
-		about := a.messageCount(chat) + "  " + messageTime(a.conversation(chat).latest)
+		about := a.messageCount(chat) + "  " + messageTime(chat.LastActivity)
 		if a.row("character/chat/"+chat.ID, r, false) {
 			a.visit(route{page: "chats", id: chat.ID})
 		}

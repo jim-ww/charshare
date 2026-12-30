@@ -31,7 +31,7 @@ func (a *App) chooseChatPersona(chatID string) {
 	a.Forget("persona/")
 	a.dialogs = append(a.dialogs, &personaDialog{
 		app: a, selected: func() *data.Persona {
-			if chat := a.chats[chatID]; chat != nil {
+			if chat := a.list[chatID]; chat != nil {
 				return a.persona(string(chat.PersonaID))
 			}
 			return nil

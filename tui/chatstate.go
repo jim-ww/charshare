@@ -13,22 +13,28 @@ import (
 	"charshare/core/jsonx"
 )
 
-func (a *App) showChats(chats []*data.Chat) {
-	a.chats, a.chatOrder, a.groups = map[string]*data.Chat{}, nil, nil
-	clear(a.conversations)
+// showChats replaces the list. Chats that are kept are read again.
+func (a *App) showChats(chats []*data.ChatSummary) {
+	a.list, a.chatOrder, a.groups = map[string]*data.ChatSummary{}, nil, nil
 	for _, chat := range chats {
-		a.showChat(chat)
+		a.list[chat.ID], a.chatOrder = chat, append(a.chatOrder, chat.ID)
+		apply(&chat.ChatFields, a.unsaved[chat.ID])
+	}
+	for id := range a.chats {
+		if a.list[id] == nil {
+			a.unshowChat(id)
+		} else {
+			a.refreshChat(id)
+		}
 	}
 }
 
 // showChat keeps what is newer here than in the data.
 func (a *App) showChat(chat *data.Chat) {
-	if _, known := a.chats[chat.ID]; !known {
+	if a.list[chat.ID] == nil {
 		a.chatOrder = append(a.chatOrder, chat.ID)
 	}
-	if fields := a.unsaved[chat.ID]; fields != nil {
-		apply(&chat.ChatFields, fields)
-	}
+	apply(&chat.ChatFields, a.unsaved[chat.ID])
 	for i := range chat.Messages {
 		if text, ok := a.streaming[chat.Messages[i].ID]; ok {
 			chat.Messages[i].Content = text
@@ -40,14 +46,52 @@ func (a *App) showChat(chat *data.Chat) {
 
 func (a *App) unshowChat(id string) {
 	a.groups = nil
-	delete(a.chats, id)
-	delete(a.conversations, id)
+	delete(a.list, id)
+	a.forgetChat(id)
 	a.chatOrder = slices.DeleteFunc(a.chatOrder, func(other string) bool { return other == id })
 }
 
-// changeChat shows a change right away, and saves it in the background.
+func (a *App) forgetChat(id string) {
+	delete(a.chats, id)
+	delete(a.conversations, id)
+}
+
+// openTime is how long the last frame stays while a chat is read, which is
+// better than a short flash of nothing. Keys wait longer, as they are meant for
+// the chat.
+const openTime, openKeyTime = 100 * time.Millisecond, 3 * time.Second
+
+// openChat reads the messages of the chat that is shown now, and forgets those
+// of others.
+func (a *App) openChat(id string) {
+	for other := range a.chats {
+		if other != id && a.generating[other] == nil && a.savingChats[other] == 0 {
+			a.forgetChat(other)
+		}
+	}
+	delete(a.chatFailures, id)
+	if a.list[id] == nil || a.chats[id] != nil {
+		return
+	}
+	release := a.Hold(openTime, openKeyTime)
+	stored(a, func() (*data.Chat, error) { return a.Data.Chat(id) }, func(chat *data.Chat, err error) {
+		defer release()
+		switch r := a.route(); {
+		case a.list[id] == nil || a.chats[id] != nil: // deleted, or read by a change
+		case err != nil:
+			a.chatFailures[id] = err
+		case r.page == "chats" && r.id == id:
+			a.showChat(chat)
+			a.Focus(composerID) // which the page didn't have until now
+			a.editGoesOn(chat)
+		}
+	})
+}
+
+// changeChat saves a change in the background. If it's shown right away, that
+// doesn't have to wait for a slow disk.
 func (a *App) changeChat(id string, show func(*data.Chat), save func() (*data.Chat, error)) {
-	if chat := a.chats[id]; chat != nil {
+	if chat := a.chats[id]; chat != nil && show != nil {
 		show(chat)
 		a.changed(chat)
 	}
@@ -62,11 +106,26 @@ func (a *App) changeChat(id string, show func(*data.Chat), save func() (*data.Ch
 // readChat shows what a chat is like in the data, unless something newer is
 // still being saved.
 func (a *App) readChat(id string, read func() (*data.Chat, error), done func(error)) {
+	type result struct {
+		*data.Chat
+		summary *data.ChatSummary
+	}
 	a.savingChats[id]++
-	stored(a, read, func(chat *data.Chat, err error) {
+	stored(a, func() (result, error) {
+		chat, err := read()
+		if err != nil || chat == nil {
+			return result{}, err
+		}
+		return result{chat, chat.Summary()}, nil
+	}, func(r result, err error) {
 		a.chatSaved(id)
-		if err == nil && chat != nil && a.chats[id] != nil && a.savingChats[id] == 0 {
-			a.showChat(chat)
+		switch {
+		case err != nil || r.Chat == nil || a.list[id] == nil || a.savingChats[id] > 0:
+		case a.chats[id] != nil:
+			a.showChat(r.Chat)
+		default:
+			apply(&r.summary.ChatFields, a.unsaved[id])
+			a.list[id], a.groups = r.summary, nil
 		}
 		done(err)
 	})
@@ -84,12 +143,15 @@ func (a *App) refreshChat(id string) {
 
 // updateChat changes fields right away.
 func (a *App) updateChat(id string, fields map[string]any) {
-	if a.chats[id] == nil {
+	summary := a.list[id]
+	if summary == nil {
 		return
 	}
 	for name := range fields {
 		delete(a.unsaved[id], name)
 	}
+	apply(&summary.ChatFields, fields)
+	a.groups = nil
 	a.changeChat(id, func(chat *data.Chat) { apply(&chat.ChatFields, fields) }, func() (*data.Chat, error) { return a.Data.UpdateChat(id, encodeFields(fields)) })
 }
 
@@ -108,6 +170,9 @@ func (a *App) updateChatSoon(id, name string, value any) {
 		a.unsaved[id] = map[string]any{}
 	}
 	a.unsaved[id][name] = value
+	if summary := a.list[id]; summary != nil {
+		apply(&summary.ChatFields, map[string]any{name: value})
+	}
 	if a.unsavedTimer != nil {
 		a.unsavedTimer.Stop()
 	}
@@ -140,13 +205,14 @@ func (a *App) deleteChat(id string) {
 	if g := a.generating[id]; g != nil {
 		g.cancel()
 	}
-	chat := a.chats[id]
+	summary := a.list[id]
 	a.unshowChat(id)
 	stored(a, func() (struct{}, error) { return struct{}{}, a.Data.DeleteChat(id) }, func(_ struct{}, err error) {
 		if err != nil {
 			a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
-			if chat != nil {
-				a.showChat(chat)
+			if summary != nil && a.list[id] == nil {
+				a.list[id], a.groups = summary, nil
+				a.chatOrder = append(a.chatOrder, id)
 			}
 		}
 	})
@@ -157,9 +223,9 @@ func (a *App) deleteAllChats() {
 	for _, g := range a.generating {
 		g.cancel()
 	}
-	chats := make([]*data.Chat, 0, len(a.chatOrder))
+	chats := make([]*data.ChatSummary, 0, len(a.chatOrder))
 	for _, id := range a.chatOrder {
-		chats = append(chats, a.chats[id])
+		chats = append(chats, a.list[id])
 	}
 	a.showChats(nil)
 	if page := a.route().page; page == "chats" {
@@ -168,9 +234,7 @@ func (a *App) deleteAllChats() {
 	stored(a, func() (struct{}, error) { return struct{}{}, a.Data.DeleteAllChats() }, func(_ struct{}, err error) {
 		if err != nil {
 			a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
-			for _, chat := range chats {
-				a.showChat(chat)
-			}
+			a.showChats(chats)
 			return
 		}
 		a.notify(m("data_tab_delete_all_chats_done"), noticeSuccess, noticeTime)
@@ -179,6 +243,9 @@ func (a *App) deleteAllChats() {
 
 // createChat starts a chat, with messages to put into it, and goes there.
 func (a *App) createChat(c *data.Character, personaID string, history []data.Message) {
+	if len(history) == 0 && c.FirstMessage != "" {
+		history = []data.Message{{Role: data.RoleCharacter, Content: greeting(c)}}
+	}
 	stored(a, func() (chat *data.Chat, err error) {
 		err = a.Data.Batch(func(d *data.Data) (err error) {
 			chat, err = d.CreateChat(c.ID, c.Name, personaID)
@@ -234,7 +301,7 @@ func (a *App) importChat(characterID string) {
 	})
 }
 
-// answer is a message that the AI writes or goes on with.
+// aiReply is a message that the AI writes or goes on with.
 type aiReply struct {
 	id string // if it already exists
 	// begin shows what comes before a new one, and returns its parent.
@@ -317,7 +384,7 @@ func (a *App) reply(chatID string, r aiReply) {
 
 // chatsWith returns the chats with a character, most recent first. They must
 // not be changed.
-func (a *App) chatsWith(characterID string) []*data.Chat {
+func (a *App) chatsWith(characterID string) []*data.ChatSummary {
 	for _, group := range a.chatGroups() {
 		if group.characterID == characterID {
 			return group.chats

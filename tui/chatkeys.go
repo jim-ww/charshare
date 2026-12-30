@@ -159,7 +159,7 @@ func (p *chatPage) drawMessages(r ui.Rect, chat *data.Chat, character *data.Char
 		p.places = p.places[:0]
 		c.X, c.W = c.X+1, c.W-2
 		c.Gap(1)
-		in := bubbleContext{chat: chat, character: character, userName: a.chatUserName(chat)}
+		in := bubbleContext{chat: chat, character: character, userName: a.chatUserName(chat.PersonaID)}
 		if in.userName == "" {
 			in.userName = m("chat_bubble_default_user_name")
 		}
@@ -248,7 +248,7 @@ func (a *App) focusChats() {
 	if a.view.HideChats {
 		a.changeView(func(v *viewSettings) { v.HideChats = false })
 	}
-	chat := a.chats[r.id]
+	chat := a.list[r.id]
 	if r.page != "chats" || chat == nil || a.Screen().W < 90 {
 		a.visit(route{page: "chats"})
 		return
@@ -264,10 +264,10 @@ func (a *App) copyText(text string) {
 }
 
 // listed is the chat that the keyboard is on in the list, and its row.
-func (p *chatPage) listed() (chat *data.Chat, row string) {
+func (p *chatPage) listed() (chat *data.ChatSummary, row string) {
 	row = p.app.Current()
 	if id, ok := strings.CutPrefix(row, "chats/each/"); ok {
-		return p.app.chats[id], row
+		return p.app.list[id], row
 	}
 	if id, ok := strings.CutPrefix(row, "chats/"); ok {
 		for _, group := range p.app.chatGroups() {
@@ -279,10 +279,10 @@ func (p *chatPage) listed() (chat *data.Chat, row string) {
 	return nil, ""
 }
 
-func (a *App) anotherChat(chat *data.Chat) func() {
+func (a *App) anotherChat(characterID string, personaID data.Ref) func() {
 	return func() {
-		if c := a.character(chat.CharacterID); c != nil {
-			a.createChat(c, string(chat.PersonaID), nil)
+		if c := a.character(characterID); c != nil {
+			a.createChat(c, string(personaID), nil)
 		}
 	}
 }
@@ -314,7 +314,7 @@ func (p *chatPage) otherShortcuts() []shortcut {
 	if chat, row := p.listed(); chat != nil {
 		out := []shortcut{
 			{"Enter", m("tui_key_open"), func() { a.visit(route{page: "chats", id: chat.ID}) }, ""},
-			{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""},
+			{"n", m("chat_new_chat_button"), a.anotherChat(chat.CharacterID, chat.PersonaID), ""},
 			{"r", m("chat_sidebar_rename"), func() { a.renameChat(chat) }, ""},
 			{"m", m("tui_key_menu"), a.press(row + "/menu"), ""},
 			{"v", m("chat_sidebar_view_character"), func() { a.visit(route{page: "character", id: chat.CharacterID}) }, ""},
@@ -372,11 +372,11 @@ func (p *chatPage) otherShortcuts() []shortcut {
 		}
 		out = append(out,
 			shortcut{"y", m("tui_key_copy"), func() {
-				a.copyText(userMacro.ReplaceAllLiteralString(message.Content, orYou(a.chatUserName(chat))))
+				a.copyText(userMacro.ReplaceAllLiteralString(message.Content, orYou(a.chatUserName(chat.PersonaID))))
 			}, "ctrl+y"},
 			shortcut{"D", m("tui_key_delete"), a.press(id + "/delete"), "ctrl+shift+d"})
 	}
-	out = append(out, shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat), ""})
+	out = append(out, shortcut{"n", m("chat_new_chat_button"), a.anotherChat(chat.CharacterID, chat.PersonaID), ""})
 	if free && !a.unanswered(chat) {
 		out = append(out, shortcut{"a", m("tui_key_another"), a.press("chat/reply"), ""})
 	}

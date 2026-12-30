@@ -117,8 +117,10 @@ type UI struct {
 	modals, modalsBefore map[string]int // layers of open ones, in this frame and the last
 	images               imageDrawer
 
-	jobs chan func()
-	quit bool
+	jobs    chan func()
+	held    *hold
+	waiting []tcell.Event // for held to end
+	quit    bool
 }
 
 func New(screen tcell.Screen) *UI {
@@ -132,6 +134,26 @@ func New(screen tcell.Screen) *UI {
 // Do runs f before the next frame. It may be called from any goroutine, and
 // is how work in the background shows its results.
 func (u *UI) Do(f func()) { u.jobs <- f }
+
+// Hold keeps the last frame on the screen, for something that is about to be
+// ready. Input waits for it, so that it isn't lost. Both end when release is
+// called, or after the given times.
+func (u *UI) Hold(frame, input time.Duration) (release func()) {
+	h := &hold{frame: true}
+	u.held = h
+	end := func() {
+		if u.held == h {
+			u.held = nil
+		}
+	}
+	time.AfterFunc(frame, func() { u.Do(func() { h.frame = false }) })
+	time.AfterFunc(input, func() { u.Do(end) })
+	return end
+}
+
+type hold struct{ frame bool }
+
+func (u *UI) holdsFrame() bool { return u.held != nil && u.held.frame }
 
 func (u *UI) Quit() { u.quit = true }
 
@@ -179,11 +201,29 @@ func (u *UI) Run(draw func()) {
 			}
 		}
 		u.Frame(draw)
+		u.catchUp(draw)
 	}
 }
 
 // Handle passes on an event and draws the result.
 func (u *UI) Handle(event tcell.Event, draw func()) {
+	if _, resized := event.(*tcell.EventResize); !resized && (u.held != nil || len(u.waiting) > 0) {
+		u.waiting = append(u.waiting, event)
+		return
+	}
+	u.handle(event, draw)
+}
+
+// catchUp passes on what has waited, until something holds it again.
+func (u *UI) catchUp(draw func()) {
+	for u.held == nil && len(u.waiting) > 0 {
+		event := u.waiting[0]
+		u.waiting = u.waiting[1:]
+		u.handle(event, draw)
+	}
+}
+
+func (u *UI) handle(event tcell.Event, draw func()) {
 	u.in = input{}
 	switch event := event.(type) {
 	case *tcell.EventPaste:
@@ -244,6 +284,9 @@ func (u *UI) Handle(event tcell.Event, draw func()) {
 		u.screen.Sync()
 	}
 	u.frame(draw)
+	if u.holdsFrame() {
+		return
+	}
 	// Once more, as the event may have changed something drawn earlier.
 	u.in = input{}
 	u.Frame(draw)
@@ -252,9 +295,15 @@ func (u *UI) Handle(event tcell.Event, draw func()) {
 // Frame draws without any new input.
 func (u *UI) Frame(draw func()) {
 	u.in = input{}
+	if u.holdsFrame() {
+		return
+	}
 	for range 3 {
 		moved := u.focusMoved
 		u.frame(draw)
+		if u.holdsFrame() {
+			return
+		}
 		if moved { // scroll areas have reacted, which only shows now
 			u.focusMoved = false
 			u.frame(draw)

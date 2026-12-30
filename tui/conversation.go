@@ -75,9 +75,14 @@ func (a *App) conversation(chat *data.Chat) *conversation {
 
 // changed has to be called after changes to the messages of a chat.
 func (a *App) changed(chat *data.Chat) {
-	a.groups = nil
 	if known := a.conversations[chat.ID]; known != nil {
 		known.chat = nil
+	}
+	c := a.conversation(chat)
+	a.groups = nil
+	a.list[chat.ID] = &data.ChatSummary{
+		ID: chat.ID, CreatedAt: chat.CreatedAt, Backgrounds: chat.Backgrounds, ChatFields: chat.ChatFields,
+		Messages: len(chat.Messages), Shown: len(c.path), LastActivity: c.latest,
 	}
 }
 

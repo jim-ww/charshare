@@ -47,6 +47,23 @@ type disk struct {
 	mu      sync.Mutex
 	hold    chan struct{} // if set, writing waits until it's closed
 	failure error
+	read    error // instead of messages
+}
+
+func (d *disk) setRead(failure error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.read = failure
+}
+
+func (d *disk) Get(key string) ([]byte, error) {
+	d.mu.Lock()
+	failure := d.read
+	d.mu.Unlock()
+	if failure != nil && strings.HasPrefix(key, store.Prefix+"chat-") {
+		return nil, failure
+	}
+	return d.Store.Get(key)
 }
 
 func (d *disk) set(hold chan struct{}, failure error) {

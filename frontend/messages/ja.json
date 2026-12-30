@@ -165,6 +165,7 @@
 	"data_tab_erase_account": "バックアップがない場合、アカウント {name} は二度と戻せません。",
 	"data_tab_erase_word": "消去",
 	"data_tab_erase_type": "確認のため「{word}」と入力してください:",
+	"tui_converting": "チャットをこのバージョン用に変換しています。これは一度だけです…",
 	"tui_erase_done": "すべて消去しました。",
 	"data_tab_erase_failed": "データを消去できませんでした: {message}",
 	"data_tab_erase_incomplete": "データは消去しましたが、残っているものがあります: {message}",

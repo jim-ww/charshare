@@ -2,7 +2,6 @@ package tui
 
 import (
 	"cmp"
-	"context"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -40,12 +39,18 @@ func newChatPage(a *App, id string, pick bool) *chatPage {
 	a.Forget("chat/")
 	if id != "" {
 		a.Focus(composerID)
-		// An edit that was open when the user left goes on.
-		if chat := a.chats[id]; chat != nil && chat.EditingMessageID != "" {
-			a.Focus(editID)
+		if chat := a.chats[id]; chat != nil {
+			a.editGoesOn(chat)
 		}
 	}
 	return p
+}
+
+// editGoesOn is for one that was open when the user left the chat.
+func (a *App) editGoesOn(chat *data.Chat) {
+	if chat.EditingMessageID != "" {
+		a.Focus(editID)
+	}
 }
 
 // leave deletes the chat if it never became a conversation.
@@ -90,10 +95,20 @@ func (p *chatPage) draw(r ui.Rect) {
 			a.PrintLine(c.X+(c.W-lineWidth(line))/2, c.Y, line)
 			c.Y++
 		}
-	case chat == nil:
-		a.Print(main.X+2, main.Y+1, data.ErrChatNotFound.Error(), ui.Style{Color: a.Theme.Faint()})
-	default:
+	case chat != nil:
 		p.drawChat(main, chat)
+	case a.list[p.id] == nil:
+		a.Print(main.X+2, main.Y+1, data.ErrChatNotFound.Error(), ui.Style{Color: a.Theme.Faint()})
+	case a.chatFailures[p.id] != nil:
+		c := a.Column(ui.Rect{X: main.X + 2, Y: main.Y + 1, W: main.W - 4})
+		c.Error(a.chatFailures[p.id].Error())
+		c.Gap(1)
+		if c.Flow().Button("chat/retry", m("core_retry"), ui.Primary) {
+			a.openChat(p.id)
+		}
+	default:
+		a.Spinner(main.X+2, main.Y+1)
+		a.Print(main.X+4, main.Y+1, m("core_loading"), ui.Style{Color: a.Theme.Faint()})
 	}
 }
 
@@ -108,7 +123,7 @@ func lineWidth(line ui.Line) (width int) {
 
 type chatGroup struct {
 	characterID string
-	chats       []*data.Chat // most recent first
+	chats       []*data.ChatSummary // most recent first
 }
 
 // chatGroups must not be changed. It's worked out again after chats change.
@@ -123,7 +138,7 @@ func (a *App) groupChats() []chatGroup {
 	out := []chatGroup{}
 	at := map[string]int{}
 	for _, id := range a.chatOrder {
-		chat := a.chats[id]
+		chat := a.list[id]
 		i, known := at[chat.CharacterID]
 		if !known {
 			i = len(out)
@@ -132,7 +147,7 @@ func (a *App) groupChats() []chatGroup {
 		}
 		out[i].chats = append(out[i].chats, chat)
 	}
-	latest := func(x, y *data.Chat) int { return cmp.Compare(a.conversation(y).latest, a.conversation(x).latest) }
+	latest := func(x, y *data.ChatSummary) int { return cmp.Compare(y.LastActivity, x.LastActivity) }
 	for _, group := range out {
 		slices.SortStableFunc(group.chats, latest)
 	}
@@ -142,7 +157,7 @@ func (a *App) groupChats() []chatGroup {
 
 // shown is the chat that a group's row stands for: the open one, or the most
 // recent.
-func (p *chatPage) shown(group chatGroup) *data.Chat {
+func (p *chatPage) shown(group chatGroup) *data.ChatSummary {
 	for _, chat := range group.chats {
 		if chat.ID == p.id {
 			return chat
@@ -151,8 +166,8 @@ func (p *chatPage) shown(group chatGroup) *data.Chat {
 	return group.chats[0]
 }
 
-func (a *App) messageCount(chat *data.Chat) string {
-	count := len(a.conversation(chat).path)
+func (a *App) messageCount(chat *data.ChatSummary) string {
+	count := chat.Shown
 	if count == 1 {
 		return m("chat_message_count_one")
 	}
@@ -178,7 +193,7 @@ func (a *App) row(id string, r ui.Rect, selected bool) bool {
 func (p *chatPage) drawSidebar(r ui.Rect) {
 	a := p.app
 	list := r
-	if chat := a.chats[p.id]; chat != nil {
+	if chat := a.list[p.id]; chat != nil {
 		if c := a.character(chat.CharacterID); c != nil {
 			// A square, unless that leaves no space for the list.
 			height := min(int(float64(r.W-2)/a.CellRatio())+1, r.H/2)
@@ -195,7 +210,7 @@ func (p *chatPage) drawSidebar(r ui.Rect) {
 		groups, start := a.chatGroups(), ""
 		if len(groups) > 0 {
 			start = "chats/" + groups[0].characterID
-			if chat := a.chats[p.id]; chat != nil {
+			if chat := a.list[p.id]; chat != nil {
 				start = "chats/" + chat.CharacterID
 			} else {
 				a.Home(start)
@@ -290,7 +305,7 @@ func orUnknown(c *data.Character) string {
 	return c.Name
 }
 
-func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
+func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.ChatSummary) {
 	a := p.app
 	defer a.MouseOnly()()
 	a.Menu(id, r, "⋮", ui.Ghost, []ui.Item{
@@ -308,7 +323,7 @@ func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
 		{Label: m("tui_chat_import_file"), Do: func() { a.importChat(chat.CharacterID) }},
 		{Label: m("tui_chat_import_site"), Do: func() { a.importSiteChat(chat.CharacterID) }},
 		{Label: m("chat_sidebar_delete"), Do: func() {
-			about := m("tui_chat_delete_message", "name", chat.Name, "count", a.messageCount(chat), "date", time.UnixMilli(int64(a.conversation(chat).latest)).Format("Jan 2, 2006, 15:04"))
+			about := m("tui_chat_delete_message", "name", chat.Name, "count", a.messageCount(chat), "date", time.UnixMilli(int64(chat.LastActivity)).Format("Jan 2, 2006, 15:04"))
 			a.ask(m("chat_sidebar_delete_title"), about, m("chat_sidebar_delete_confirm"), true, func() {
 				if a.route().id == chat.ID {
 					a.visit(route{page: "chats"})
@@ -320,7 +335,7 @@ func (p *chatPage) chatMenu(id string, r ui.Rect, chat *data.Chat) {
 	a.Explain(id, m("chat_sidebar_more_options"))
 }
 
-func (a *App) renameChat(chat *data.Chat) {
+func (a *App) renameChat(chat *data.ChatSummary) {
 	a.prompt(m("chat_sidebar_rename_title"), m("chat_sidebar_rename_confirm"), func(values []string) {
 		if values[0] != chat.Name {
 			a.updateChat(chat.ID, map[string]any{"name": values[0]})
@@ -328,14 +343,14 @@ func (a *App) renameChat(chat *data.Chat) {
 	}, &promptField{value: chat.Name})
 }
 
-func (a *App) enlargeChatImage(chat *data.Chat, c *data.Character) {
+func (a *App) enlargeChatImage(chat *data.ChatSummary, c *data.Character) {
 	a.enlarge(viewer{
 		media: c.Media, name: c.Name, index: int(chat.ImageIndex),
 		change: func(index int) { a.updateChat(chat.ID, map[string]any{"image_index": index}) },
 	})
 }
 
-func (a *App) shareChat(chat *data.Chat) {
+func (a *App) shareChat(chat *data.ChatSummary) {
 	c := a.character(chat.CharacterID)
 	if c == nil {
 		return
@@ -344,13 +359,19 @@ func (a *App) shareChat(chat *data.Chat) {
 	if image := firstImage(c.Media); image != "" {
 		shared.CharacterImageURL = &image
 	}
-	if name := a.chatUserName(chat); name != "" {
+	if name := a.chatUserName(chat.PersonaID); name != "" {
 		shared.UserName = &name
 	}
-	for _, message := range a.conversation(chat).path {
-		shared.Messages = append(shared.Messages, share.Message{Role: string(message.Role), Content: message.Content, CreatedAt: int64(message.CreatedAt)})
-	}
-	fetched(a, func(context.Context) (string, error) { return share.Encode(shared) }, func(encoded string, err error) {
+	stored(a, func() (string, error) {
+		chat, err := a.Data.Chat(chat.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, message := range chat.ActivePath() {
+			shared.Messages = append(shared.Messages, share.Message{Role: string(message.Role), Content: message.Content, CreatedAt: int64(message.CreatedAt)})
+		}
+		return share.Encode(shared)
+	}, func(encoded string, err error) {
 		if err != nil {
 			a.notifyError(err)
 			return
@@ -361,8 +382,8 @@ func (a *App) shareChat(chat *data.Chat) {
 }
 
 // chatUserName is who the user plays as in a chat, or "".
-func (a *App) chatUserName(chat *data.Chat) string {
-	if p := a.persona(string(chat.PersonaID)); p != nil {
+func (a *App) chatUserName(personaID data.Ref) string {
+	if p := a.persona(string(personaID)); p != nil {
 		return a.personaName(p)
 	}
 	if a.account != nil && a.account.Profile != nil {
@@ -435,9 +456,9 @@ func (p *chatPage) drawHeader(r ui.Rect, chat *data.Chat, character *data.Charac
 		a.focusChats()
 	}
 	siblings := slices.Clone(a.chatsWith(chat.CharacterID))
-	slices.SortStableFunc(siblings, func(x, y *data.Chat) int { return cmp.Compare(x.CreatedAt, y.CreatedAt) })
+	slices.SortStableFunc(siblings, func(x, y *data.ChatSummary) int { return cmp.Compare(x.CreatedAt, y.CreatedAt) })
 	if len(siblings) > 1 {
-		at := slices.IndexFunc(siblings, func(c *data.Chat) bool { return c.ID == chat.ID })
+		at := slices.IndexFunc(siblings, func(c *data.ChatSummary) bool { return c.ID == chat.ID })
 		if left.Button("chat/back", m("chat_thread_switcher_back"), ui.Plain) {
 			a.visit(route{page: "character", id: chat.CharacterID})
 		}
@@ -481,16 +502,18 @@ func (p *chatPage) drawHeader(r ui.Rect, chat *data.Chat, character *data.Charac
 	a.Explain("chat/options", m("chat_settings_heading"))
 }
 
+func greeting(c *data.Character) string {
+	greetings := append([]string{c.FirstMessage}, c.AlternateGreetings...)
+	return greetings[rand.IntN(len(greetings))]
+}
+
 // greet starts an empty chat with one of the character's greetings.
 func (p *chatPage) greet(chat *data.Chat, c *data.Character) {
 	if p.greeting || chat.RootID != "" || c.FirstMessage == "" {
 		return
 	}
 	p.greeting = true
-	greetings := append([]string{c.FirstMessage}, c.AlternateGreetings...)
-	greeting, id := greetings[rand.IntN(len(greetings))], chat.ID
-	addMessage(chat, "", unsavedPrefix+"message/"+id, data.RoleCharacter, greeting)
-	p.app.changed(chat)
+	greeting, id := greeting(c), chat.ID
 	p.app.readChat(id, func() (*data.Chat, error) {
 		chat, err := p.app.Data.Chat(id)
 		if err != nil || chat.RootID != "" {
@@ -517,7 +540,7 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 	a.Explain("chat/settings/close", m("chat_settings_close"))
 	c.Gap(1)
 	c.Label(m("tui_chat_persona_label"))
-	if a.Button("chat/persona", c.Row(1), orYou(a.chatUserName(chat))+" ▾", ui.Plain) {
+	if a.Button("chat/persona", c.Row(1), orYou(a.chatUserName(chat.PersonaID))+" ▾", ui.Plain) {
 		a.chooseChatPersona(chat.ID)
 	}
 	c.Gap(1)
@@ -554,12 +577,7 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 			a.Image(ui.Rect{X: r.X + 1, Y: r.Y, W: r.W - 5, H: r.H}, picture.Picture, true, a.Theme.Base300)
 		}
 		if a.Button(id+"/delete", ui.Rect{X: r.X + r.W - 3, Y: r.Y, W: 3, H: 1}, "✕", ui.Danger) {
-			a.changeChat(chat.ID, func(chat *data.Chat) {
-				chat.Backgrounds = slices.DeleteFunc(slices.Clone(chat.Backgrounds), func(b string) bool { return b == url })
-				if string(chat.ActiveBackground) == url {
-					chat.ActiveBackground = ""
-				}
-			}, func() (*data.Chat, error) { return a.Data.RemoveBackground(chat.ID, url) })
+			a.changeChat(chat.ID, nil, func() (*data.Chat, error) { return a.Data.RemoveBackground(chat.ID, url) })
 		}
 		a.Explain(id+"/delete", m("chat_settings_background_delete"))
 	}
@@ -571,11 +589,7 @@ func (p *chatPage) drawSettings(c *ui.Column, chat *data.Chat) {
 	if (a.Button("chat/background/add", ui.Rect{X: r.X + r.W - add, Y: r.Y, W: add, H: 1}, m("chat_settings_background_add"), ui.Plain) || entered) && strings.TrimSpace(p.newURL) != "" {
 		if address := strings.TrimSpace(p.newURL); isImageAddress(address) {
 			p.newURL = ""
-			a.changeChat(chat.ID, func(chat *data.Chat) {
-				if !slices.Contains(chat.Backgrounds, address) {
-					chat.Backgrounds = append(chat.Backgrounds, address)
-				}
-			}, func() (*data.Chat, error) { return a.Data.AddBackground(chat.ID, address) })
+			a.changeChat(chat.ID, nil, func() (*data.Chat, error) { return a.Data.AddBackground(chat.ID, address) })
 		} else {
 			p.badURL = true
 		}

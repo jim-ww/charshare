@@ -178,7 +178,7 @@ func TestFailedReply(t *testing.T) {
 	f.see("broken")
 	f.expect(greeting + "|Hello")
 	f.do(func() {
-		if draft := f.chats[id].Draft; draft != "" {
+		if draft := f.list[id].Draft; draft != "" {
 			t.Errorf("%q is also still being written", draft)
 		}
 	})
@@ -202,7 +202,7 @@ func TestFailedReply(t *testing.T) {
 	f.do(func() { f.save(func() error { return f.Data.DeleteChat(id) }, nil) })
 	f.enter(composerID, "Bye")
 	f.see(data.ErrChatNotFound.Error())
-	f.until(func() bool { return f.chats[id].Draft == "Bye" })
+	f.until(func() bool { return f.list[id].Draft == "Bye" })
 }
 
 func TestAIProblems(t *testing.T) {
@@ -319,7 +319,7 @@ func TestStopReply(t *testing.T) {
 	f.enter(composerID, "Hello")
 	stopped(func() { f.write("More"); f.combo("s") })
 	f.do(func() {
-		if draft := f.chats[id].Draft; draft != "More" {
+		if draft := f.list[id].Draft; draft != "More" {
 			t.Errorf("the draft is %q", draft)
 		}
 	})
@@ -917,7 +917,7 @@ func TestBackup(t *testing.T) {
 	f.press("confirm/yes")
 	f.noticed(m("data_tab_delete_all_chats_done"))
 	f.do(func() {
-		if len(f.chats) > 0 {
+		if len(f.list) > 0 {
 			t.Error("there are still chats")
 		}
 	})
@@ -947,9 +947,9 @@ func TestBackup(t *testing.T) {
 	f.press("import/yes")
 	f.see(m("data_tab_imported_count", "category", m("data_category_personas_label"), "count", " (0)"))
 	f.do(func() {
-		if len(f.chats) > 0 || len(dialog().summaries) != len(categories)-2 { // nor the account, as it's the same
+		if len(f.list) > 0 || len(dialog().summaries) != len(categories)-2 { // nor the account, as it's the same
 
-			t.Errorf("%d chats, %+v", len(f.chats), dialog().summaries)
+			t.Errorf("%d chats, %+v", len(f.list), dialog().summaries)
 		}
 	})
 	f.press("import/close")
@@ -959,7 +959,7 @@ func TestBackup(t *testing.T) {
 		f.press("import/yes")
 	}
 	restore()
-	f.until(func() bool { return len(f.chats) == 1 && dialog().done })
+	f.until(func() bool { return len(f.list) == 1 && dialog().done })
 	f.do(func() {
 		if d := dialog(); d.failure != "" || len(d.summaries) != len(categories)-1 || len(f.personas) != 2 {
 			t.Errorf("got %+v and %d personas", d, len(f.personas))
@@ -970,7 +970,7 @@ func TestBackup(t *testing.T) {
 	// A chat that differs from the backup is only replaced if the user wants.
 	rename := func() {
 		f.do(func() { f.updateChat(f.chatOrder[0], map[string]any{"name": "New talk"}) })
-		f.until(func() bool { return f.chats[f.chatOrder[0]].Name == "New talk" })
+		f.until(func() bool { return f.list[f.chatOrder[0]].Name == "New talk" })
 	}
 	for _, test := range []struct{ button, name string }{{"confirm/no", "New talk"}, {"confirm/yes", "Old talk"}} {
 		rename()
@@ -978,7 +978,7 @@ func TestBackup(t *testing.T) {
 		f.see(m("import_conflict_title"))
 		f.press(test.button)
 		f.press("import/close")
-		f.until(func() bool { return len(f.chats) == 1 && f.chats[f.chatOrder[0]].Name == test.name })
+		f.until(func() bool { return len(f.list) == 1 && f.list[f.chatOrder[0]].Name == test.name })
 	}
 }
 
@@ -1190,8 +1190,8 @@ func TestErase(t *testing.T) {
 	f.press("erase/yes")
 	f.see(m("tui_network_heading")) // as at the first start
 	f.do(func() {
-		if len(f.own) > 0 || len(f.chats) > 0 || len(f.personas) != 1 || f.registered() || f.pubkey() == before || f.preferences.Provider.Model == "mine" {
-			t.Errorf("still has %d characters, %d chats, %+v", len(f.own), len(f.chats), f.account)
+		if len(f.own) > 0 || len(f.list) > 0 || len(f.personas) != 1 || f.registered() || f.pubkey() == before || f.preferences.Provider.Model == "mine" {
+			t.Errorf("still has %d characters, %d chats, %+v", len(f.own), len(f.list), f.account)
 		}
 		if status, err := f.Vault.Status(); err != nil || status.Encrypted {
 			t.Errorf("got %+v, %v", status, err)
@@ -1432,7 +1432,7 @@ func TestKeys(t *testing.T) {
 	f.see("Answer 1.")
 	f.until(func() bool { return len(f.generating) == 0 })
 	f.write("g") // typed, as the composer has the keyboard
-	f.until(func() bool { return f.chats[f.route().id].Draft == "g" })
+	f.until(func() bool { return f.list[f.route().id].Draft == "g" })
 	f.send(tcell.KeyBackspace, 0)
 	f.send(tcell.KeyEscape, 0)
 	f.write("R")
@@ -1605,12 +1605,12 @@ func TestChatKeys(t *testing.T) {
 	f.send(tcell.KeyRight, 0)
 	f.see("2/2")
 	f.combo("p")
-	f.until(func() bool { return f.chats[f.route().id].Draft == "Two" })
+	f.until(func() bool { return f.list[f.route().id].Draft == "Two" })
 	f.combo("p")
-	f.until(func() bool { return f.chats[f.route().id].Draft == "One" })
+	f.until(func() bool { return f.list[f.route().id].Draft == "One" })
 	f.combo("n")
 	f.combo("n")
-	f.until(func() bool { return f.chats[f.route().id].Draft == "" })
+	f.until(func() bool { return f.list[f.route().id].Draft == "" })
 
 	// Edit an earlier one.
 	f.combo("k")
@@ -1666,7 +1666,7 @@ func TestChatKeys(t *testing.T) {
 	f.write("draft")
 	f.combo("a") // selects all
 	f.write("x")
-	f.until(func() bool { return f.chats[f.route().id].Draft == "x" && f.menu == nil })
+	f.until(func() bool { return f.list[f.route().id].Draft == "x" && f.menu == nil })
 	f.combo("y") // nothing to redo, but not for the message either
 	f.do(func() {
 		if len(f.notices) > 0 {
@@ -1793,7 +1793,7 @@ func TestChatList(t *testing.T) {
 	f.send(tcell.KeyUp, 0)
 	f.send(tcell.KeyEnter, 0)
 	f.write("y")
-	f.until(func() bool { return len(f.chats) == 1 && f.Focused(row) && !f.Reachable("chats/each/"+ids[0]) })
+	f.until(func() bool { return len(f.list) == 1 && f.Focused(row) && !f.Reachable("chats/each/"+ids[0]) })
 }
 
 // TestNoticesCoverNothing compares the page with and without some.
@@ -1886,5 +1886,5 @@ func TestDeleteWithChats(t *testing.T) {
 	f.visit(route{page: "character", id: gone})
 	f.press("character/delete")
 	f.press("confirm/extra")
-	f.until(func() bool { return len(f.own) == 0 && len(f.chats) == 2 && len(f.chatsWith(kept)) == 2 })
+	f.until(func() bool { return len(f.own) == 0 && len(f.list) == 2 && len(f.chatsWith(kept)) == 2 })
 }

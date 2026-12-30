@@ -212,7 +212,7 @@ func (a *App) startRoute() route {
 		return route{page: "characters"}
 	}
 	r := route{page: page}
-	if a.view.Start == "" && a.chats[a.view.Chat] != nil {
+	if a.view.Start == "" && a.list[a.view.Chat] != nil {
 		r.id = a.view.Chat
 	}
 	return r
