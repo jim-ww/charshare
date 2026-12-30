@@ -52,6 +52,7 @@ func (t *Tty) release(images string) {
 // showFrame puts what was drawn on the screen.
 func (u *UI) showFrame() {
 	images := u.images.show()
+	u.images.visible = u.images.drawn
 	tty, _ := u.screen.Tty()
 	if t, ok := tty.(*Tty); ok {
 		t.hold()

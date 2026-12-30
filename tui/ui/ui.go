@@ -281,7 +281,7 @@ func (u *UI) frame(draw func()) {
 		u.menuKey, u.in.key = u.in.key, nil
 	}
 	u.images.wanted, u.images.animating = nil, false
-	u.images.pending = nil
+	u.images.pending, u.images.drawn = nil, map[*Picture]bool{}
 	u.images.since, u.images.sinceBefore = map[spot]time.Time{}, u.images.since
 	u.modals, u.modalsBefore = map[string]int{}, u.modals
 	u.focusGroups, u.group, u.groupStart = nil, "", map[string]string{}

@@ -160,11 +160,18 @@ type placement struct {
 	sixel string
 }
 
+type pending struct {
+	*rendered
+	picture *Picture
+}
+
 type imageDrawer struct {
-	wanted    []placement // sixels in this frame
-	shown     []placement // sixels on the screen
-	pending   []*rendered // what this frame would like to have
-	animating bool        // something needs a new frame soon
+	wanted    []placement       // sixels in this frame
+	shown     []placement       // sixels on the screen
+	pending   []pending         // what this frame would like to have
+	drawn     map[*Picture]bool // in this frame
+	visible   map[*Picture]bool // on the screen
+	animating bool              // something needs a new frame soon
 	workers   chan struct{}
 	// since is when each picture got to where it is, in this frame and the last.
 	since, sinceBefore map[spot]time.Time
@@ -187,37 +194,43 @@ func (d *imageDrawer) settled(p spot) bool {
 	return time.Since(since) >= settleTime
 }
 
-// patience is how long a frame waits for its pictures. Drawing it without them
-// first would make them blink.
-const patience = 80 * time.Millisecond
+// patience is how long a frame waits for pictures that are on the screen
+// already, but cut off differently now. Drawing it without them first would
+// make them blink. Others have less time, so that keys always react quickly.
+const patience, newPatience = 80 * time.Millisecond, 16 * time.Millisecond
 
 // wait reports whether there is anything new to draw.
 func (d *imageDrawer) wait() (news bool) {
-	if len(d.pending) == 0 {
-		return false
-	}
-	timeout := time.NewTimer(patience)
-	defer timeout.Stop()
-	for i, out := range d.pending {
-		if out.result == nil { // the same picture twice
+	start := time.Now()
+	for _, wanted := range d.pending {
+		if wanted.result == nil { // the same picture twice
 			continue
 		}
-		select {
-		case result := <-out.result:
-			*out, news = result, true
-		case <-timeout.C:
-			for _, out := range d.pending[i:] {
-				out.late = true
-			}
-			return news
+		limit := newPatience
+		if d.visible[wanted.picture] {
+			limit = patience
 		}
+		select {
+		case result := <-wanted.result:
+			*wanted.rendered, news = result, true
+			continue
+		default:
+		}
+		timeout := time.NewTimer(limit - time.Since(start))
+		select {
+		case result := <-wanted.result:
+			*wanted.rendered, news = result, true
+		case <-timeout.C:
+			wanted.late = true
+		}
+		timeout.Stop()
 	}
 	return news
 }
 
-func (d *imageDrawer) need(out *rendered) {
+func (d *imageDrawer) need(p *Picture, out *rendered) {
 	if !out.late {
-		d.pending = append(d.pending, out)
+		d.pending = append(d.pending, pending{out, p})
 	}
 }
 
@@ -314,7 +327,7 @@ func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 		out := u.render(p, s)
 		if out.sixel == "" {
 			u.Fill(r, background)
-			u.images.need(out)
+			u.images.need(p, out)
 			return
 		}
 		// The text below has a color that nothing else has. So it only
@@ -322,15 +335,17 @@ func (u *UI) Image(r Rect, p *Picture, cover bool, background Color) {
 		style := tcell.StyleDefault.Foreground(tcell.NewRGBColor(1, 2, 3)).Background(background.tcell())
 		u.screen.FillArea(visible.X, visible.Y, visible.W, visible.H, ' ', style)
 		u.images.wanted = append(u.images.wanted, placement{visible, out.sixel})
+		u.images.drawn[p] = true
 		return
 	}
 	s.cellW, s.cellH, s.top, s.rows, s.sixel = 1, 2, 0, r.H, false
 	out := u.render(p, s)
 	if out.pixels == nil {
 		u.Fill(r, background)
-		u.images.need(out)
+		u.images.need(p, out)
 		return
 	}
+	u.images.drawn[p] = true
 	at := func(x, y int) Color {
 		c := out.pixels.RGBAAt(x, y)
 		return Color{c.R, c.G, c.B}
