@@ -249,34 +249,37 @@ func BenchmarkChanges(b *testing.B) {
 	})
 	path := func() []data.Message { return f.chats[longChat].ActivePath() }
 	last := func() data.Message { return path()[len(path())-1] }
-	button := func(name string) func() {
-		return func() { f.Press("chat/message/" + last().ID + "/" + name) }
+	press := func(before data.Message, name string) {
+		f.Press("chat/message/" + before.ID + "/" + name)
+		f.Frame(f.draw)
 	}
-	enter := func() { f.Focus(composerID); f.in(tcell.KeyEnter) }
+	other := func(before data.Message) bool { return last().ID != before.ID }
 	for _, bench := range []struct {
 		name    string
 		prepare func()
-		change  func()
+		change  func(before data.Message)
 		shown   func(before data.Message) bool
 	}{
-		{"version", nil, func() {
-			if button("previous")(); last().Content != "Another version" {
-				button("next")()
+		{"version", nil, func(before data.Message) {
+			if before.Content == "Another version" {
+				press(before, "previous")
+			} else {
+				press(before, "next")
 			}
-			f.Frame(f.draw)
-		}, func(before data.Message) bool { return last().ID != before.ID }},
-		{"edit", func() { f.startEditing(f.chats[longChat], &path()[len(path())-1]) }, func() {
+		}, other},
+		{"edit", func() {
+			message := last()
+			f.startEditing(f.chats[longChat], &message)
 			f.chats[longChat].EditingDraft += "."
+		}, func(data.Message) {
 			f.Press("chat/edit/save")
 			f.Frame(f.draw)
 		}, func(before data.Message) bool { return last().Content != before.Content }},
-		{"send", func() { f.chats[longChat].Draft = "Hello" }, enter, func(before data.Message) bool {
-			all := path()
-			return len(all) > f.count && all[f.count].Content == "Hello"
-		}},
-		{"regenerate", nil, func() { button("again")(); f.Frame(f.draw) }, func(before data.Message) bool { return last().ID != before.ID }},
-		{"delete", nil, func() { button("delete")(); f.Frame(f.draw); f.Press("confirm/yes"); f.Frame(f.draw) },
-			func(before data.Message) bool { return last().ID != before.ID }},
+		{"send", func() { f.chats[longChat].Draft = "Hello"; f.Focus(composerID) },
+			func(data.Message) { f.Handle(tcell.NewEventKey(tcell.KeyEnter, "", 0), f.draw) },
+			func(data.Message) bool { all := path(); return len(all) > f.count && all[f.count].Content == "Hello" }},
+		{"regenerate", nil, func(before data.Message) { press(before, "again") }, other},
+		{"delete", func() { press(last(), "delete") }, func(data.Message) { f.Press("confirm/yes"); f.Frame(f.draw) }, other},
 	} {
 		b.Run(bench.name, func(b *testing.B) {
 			var blocked, shown time.Duration
@@ -294,7 +297,7 @@ func BenchmarkChanges(b *testing.B) {
 				f.do(func() {
 					before, f.count = last(), len(path())
 					start = time.Now()
-					bench.change()
+					bench.change(before)
 					blocked += time.Since(start)
 				})
 				f.until(func() bool { return bench.shown(before) })
@@ -305,5 +308,3 @@ func BenchmarkChanges(b *testing.B) {
 		})
 	}
 }
-
-func (f *fixture) in(key tcell.Key) { f.Handle(tcell.NewEventKey(key, "", 0), f.draw) }

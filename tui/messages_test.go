@@ -23,6 +23,7 @@ func content(messages []data.Message) string {
 
 // What is shown before saving has to be what is saved then.
 func TestShownLikeSaved(t *testing.T) {
+	a := &App{conversations: map[string]*conversation{}}
 	prepare(t, "", func(s *api.Services) {
 		random := rand.New(rand.NewPCG(1, 2))
 		check := func(err error) {
@@ -64,6 +65,16 @@ func TestShownLikeSaved(t *testing.T) {
 				check(err)
 				if got, want := content(shown.ActivePath()), content(saved.ActivePath()); got != want {
 					t.Fatalf("shows %q, saved %q", got, want)
+				}
+				a.changed(&shown)
+				if got, want := content(a.conversation(&shown).path), content(saved.ActivePath()); got != want {
+					t.Fatalf("shows %q, saved %q", got, want)
+				}
+				for _, message := range shown.Messages {
+					versions := len(a.conversation(&shown).versions[message.ParentID])
+					if want := len(saved.Siblings(message.ID)); max(versions, 1) != want {
+						t.Fatalf("%d versions instead of %d", versions, want)
+					}
 				}
 				if shown.RootID != saved.RootID || !maps.Equal(shown.ActiveChild, saved.ActiveChild) || content(shown.Messages) != content(saved.Messages) {
 					t.Fatalf("shows %+v, saved %+v", shown, *saved)

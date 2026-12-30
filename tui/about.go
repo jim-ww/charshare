@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"fmt"
 	"image"
@@ -21,7 +22,8 @@ var logo []byte
 // aboutPage has what is worth keeping of the web app's landing page.
 type aboutPage struct {
 	app      *App
-	logo     *ui.Picture
+	loading  bool
+	logo     *ui.Picture // nil until it's decoded
 	provider int
 	topic    int
 }
@@ -51,15 +53,22 @@ func (p *aboutPage) draw(r ui.Rect) {
 			return middle.Flow()
 		}
 
-		if p.logo == nil {
-			if decoded, _, err := image.Decode(bytes.NewReader(logo)); err == nil {
-				p.logo = ui.NewPicture(decoded)
-			}
+		if !p.loading {
+			p.loading = true
+			fetched(a, func(context.Context) (*ui.Picture, error) {
+				decoded, _, err := image.Decode(bytes.NewReader(logo))
+				if err != nil {
+					return nil, err
+				}
+				return ui.NewPicture(decoded), nil
+			}, func(picture *ui.Picture, _ error) { a.about.logo = picture })
 		}
 		c.Gap(1)
 		const logoHeight = 8
 		width := int(logoHeight * a.CellRatio())
-		a.Image(ui.Rect{X: c.X + (w-width)/2, Y: c.Y, W: width, H: logoHeight}, p.logo, false, a.Theme.Base100)
+		if p.logo != nil {
+			a.Image(ui.Rect{X: c.X + (w-width)/2, Y: c.Y, W: width, H: logoHeight}, p.logo, false, a.Theme.Base100)
+		}
 		c.Gap(logoHeight + 1)
 		center("Charshare", title)
 		center(m("landing_hero_title"), faint)

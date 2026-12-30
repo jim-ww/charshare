@@ -34,18 +34,35 @@ func (a *App) conversation(chat *data.Chat) *conversation {
 	if known != nil && known.chat == chat {
 		return known
 	}
-	c := &conversation{chat: chat, path: chat.ActivePath(), versions: map[data.Ref][]string{}, latest: chat.LastActivity()}
-	counts := make(map[data.Ref]int, len(chat.Messages))
+	c := &conversation{chat: chat, versions: map[data.Ref][]string{}, latest: chat.LastActivity()}
+	at := make(map[string]int, len(chat.Messages))
 	for i := range chat.Messages {
-		counts[chat.Messages[i].ParentID]++
+		at[chat.Messages[i].ID] = i
 	}
-	if len(counts) < len(chat.Messages) {
-		messages := slices.Clone(chat.Messages)
-		slices.SortStableFunc(messages, func(x, y data.Message) int { return cmp.Compare(x.CreatedAt, y.CreatedAt) })
-		for _, message := range messages {
-			if counts[message.ParentID] > 1 {
-				c.versions[message.ParentID] = append(c.versions[message.ParentID], message.ID)
+	// Like Chat.ActivePath, without copying all messages first.
+	c.path = make([]data.Message, 0, len(at))
+	shown := make([]bool, len(chat.Messages))
+	for id := string(chat.RootID); ; id = chat.ActiveChild[id] {
+		i, ok := at[id]
+		if !ok || shown[i] { // damaged data could loop
+			break
+		}
+		c.path, shown[i] = append(c.path, chat.Messages[i]), true
+	}
+	if len(c.path) < len(chat.Messages) {
+		counts := make(map[data.Ref]int, len(chat.Messages))
+		for i := range chat.Messages {
+			counts[chat.Messages[i].ParentID]++
+		}
+		var others []*data.Message
+		for i := range chat.Messages {
+			if message := &chat.Messages[i]; counts[message.ParentID] > 1 {
+				others = append(others, message)
 			}
+		}
+		slices.SortStableFunc(others, func(x, y *data.Message) int { return cmp.Compare(x.CreatedAt, y.CreatedAt) })
+		for _, message := range others {
+			c.versions[message.ParentID] = append(c.versions[message.ParentID], message.ID)
 		}
 	}
 	if known != nil {

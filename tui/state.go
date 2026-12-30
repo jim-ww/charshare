@@ -434,14 +434,26 @@ func (a *App) savedCharacter(id string) *data.SavedCharacter {
 }
 
 func (a *App) saveCharacter(c *data.Character, auto bool) {
+	before := a.savedCharacter(c.ID)
+	shown := &data.SavedCharacter{Character: c, Auto: auto && (before == nil || before.Auto)}
+	a.showSaved(shown)
 	stored(a, func() (*data.SavedCharacter, error) { return a.Data.SaveCharacter(c, auto) }, func(saved *data.SavedCharacter, err error) {
 		if err != nil {
 			a.notifyError(err)
-			return
+			saved = before
 		}
-		a.unshowSaved(c.ID)
-		a.saved = append(a.saved, saved)
+		if a.savedCharacter(c.ID) != shown {
+			return // changed again since
+		}
+		if a.unshowSaved(c.ID); saved != nil {
+			a.saved = append(a.saved, saved)
+		}
 	})
+}
+
+func (a *App) showSaved(saved *data.SavedCharacter) {
+	a.unshowSaved(saved.Character.ID)
+	a.saved = append(a.saved, saved)
 }
 
 func (a *App) unshowSaved(id string) {
@@ -456,7 +468,17 @@ func (a *App) toggleSaved(c *data.Character) {
 		return
 	}
 	remove := func() {
-		a.save(func() error { return a.Data.RemoveSavedCharacter(c.ID) }, func() { a.unshowSaved(c.ID) })
+		before := a.savedCharacter(c.ID)
+		a.unshowSaved(c.ID)
+		stored(a, func() (struct{}, error) { return struct{}{}, a.Data.RemoveSavedCharacter(c.ID) }, func(_ struct{}, err error) {
+			if err == nil {
+				return
+			}
+			a.notify(m("storage_save_failed", "message", err.Error()), noticeError, 0)
+			if before != nil && a.savedCharacter(c.ID) == nil {
+				a.showSaved(before)
+			}
+		})
 	}
 	if c.Deleted {
 		a.ask(m("char_detail_unsave_deleted_confirm_title"), m("char_detail_unsave_deleted_confirm_message"), m("char_card_unsave"), true, remove)

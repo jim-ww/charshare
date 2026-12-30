@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+	"context"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -337,16 +338,17 @@ func (a *App) shareChat(chat *data.Chat) {
 	if name := a.chatUserName(chat); name != "" {
 		shared.UserName = &name
 	}
-	for _, message := range chat.ActivePath() {
+	for _, message := range a.conversation(chat).path {
 		shared.Messages = append(shared.Messages, share.Message{Role: string(message.Role), Content: message.Content, CreatedAt: int64(message.CreatedAt)})
 	}
-	encoded, err := share.Encode(shared)
-	if err != nil {
-		a.notifyError(err)
-		return
-	}
-	a.Copy(webURL + "/shared?d=" + encoded)
-	a.notify(m("chat_sidebar_share_link_copied"), noticeSuccess, noticeTime)
+	fetched(a, func(context.Context) (string, error) { return share.Encode(shared) }, func(encoded string, err error) {
+		if err != nil {
+			a.notifyError(err)
+			return
+		}
+		a.Copy(webURL + "/shared?d=" + encoded)
+		a.notify(m("chat_sidebar_share_link_copied"), noticeSuccess, noticeTime)
+	})
 }
 
 // chatUserName is who the user plays as in a chat, or "".

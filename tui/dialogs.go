@@ -305,25 +305,32 @@ func (d *fileDialog) list(folder string) {
 	if folder == d.listed {
 		return
 	}
-	d.listed, d.failure = folder, ""
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		d.failure = err.Error()
-	}
-	d.entries = slices.DeleteFunc(entries, func(e os.DirEntry) bool {
-		if e.IsDir() || e.Type()&os.ModeSymlink != 0 {
-			return false
+	d.listed, d.failure, d.entries = folder, "", nil
+	fetched(d.app, func(context.Context) ([]os.DirEntry, error) {
+		entries, err := os.ReadDir(folder)
+		entries = slices.DeleteFunc(entries, func(e os.DirEntry) bool {
+			if e.IsDir() || e.Type()&os.ModeSymlink != 0 {
+				return false
+			}
+			return d.saving || !slices.Contains(d.extensions, strings.ToLower(filepath.Ext(e.Name())))
+		})
+		slices.SortStableFunc(entries, func(a, b os.DirEntry) int {
+			switch {
+			case a.IsDir() == b.IsDir():
+				return strings.Compare(strings.ToLower(a.Name()), strings.ToLower(b.Name()))
+			case a.IsDir():
+				return -1
+			}
+			return 1
+		})
+		return entries, err
+	}, func(entries []os.DirEntry, err error) {
+		if folder != d.listed {
+			return
 		}
-		return d.saving || !slices.Contains(d.extensions, strings.ToLower(filepath.Ext(e.Name())))
-	})
-	slices.SortStableFunc(d.entries, func(a, b os.DirEntry) int {
-		switch {
-		case a.IsDir() == b.IsDir():
-			return strings.Compare(strings.ToLower(a.Name()), strings.ToLower(b.Name()))
-		case a.IsDir():
-			return -1
+		if d.entries = entries; err != nil {
+			d.failure = err.Error()
 		}
-		return 1
 	})
 }
 
