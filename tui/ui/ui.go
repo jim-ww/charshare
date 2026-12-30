@@ -595,6 +595,9 @@ func (u *UI) Clicked(r Rect) bool {
 	return true
 }
 
+// Pressed reports whether there is a key that no widget has used.
+func (u *UI) Pressed() bool { return u.in.key != nil }
+
 // Key reports whether a key was just pressed that no widget has used. Letters
 // are given as themselves.
 func (u *UI) Key(key tcell.Key, mod tcell.ModMask) bool {

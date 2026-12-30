@@ -529,7 +529,7 @@ type characterLoad struct {
 const loadTimeout = 8 * time.Second
 
 func (a *App) needCharacter(id string) {
-	if !a.isOwn(id) && a.cache[id] == nil && a.loads[id] == nil {
+	if a.cache[id] == nil && a.loads[id] == nil && !a.isOwn(id) {
 		a.loadCharacter(id, loadTimeout)
 	}
 }

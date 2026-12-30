@@ -81,6 +81,9 @@ func (a *App) askToQuit() {
 
 // combos handles the keys that text fields don't get.
 func (a *App) combos() {
+	if !a.Pressed() {
+		return
+	}
 	page, everywhere := a.shortcuts()
 	for _, s := range append(page, everywhere...) {
 		if s.combo != "" && a.Combo(s.combo) {
@@ -105,7 +108,7 @@ func (a *App) keys() {
 	case a.phase == waiting && a.Rune("q", 0):
 		a.Quit()
 		return
-	case a.phase != ready:
+	case a.phase != ready || !a.Pressed():
 		return
 	}
 	page, everywhere := a.shortcuts()

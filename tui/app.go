@@ -447,6 +447,7 @@ func (a *App) refresh() {
 }
 
 func (a *App) draw() {
+	a.browser.list, a.browser.listed = nil, false
 	screen := a.Screen()
 	if screen.H < 5 || screen.W < 20 {
 		a.Print(0, 0, m("tui_too_small"), ui.Style{Color: a.Theme.BaseContent})

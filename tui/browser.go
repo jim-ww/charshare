@@ -54,6 +54,9 @@ type browser struct {
 	unnamed map[string]bool // authors whose names were asked for
 	naming  []string        // authors to ask for after drawing
 
+	list   []*data.Character // for shownResults
+	listed bool
+
 	slideCard  string // that the keyboard is on
 	slideStart time.Time
 }
@@ -251,6 +254,15 @@ func (b *browser) setTags(tags []string) {
 	b.search()
 }
 
+// shownResults is like results, which takes a while, but gives what was drawn
+// in this frame if that's possible.
+func (b *browser) shownResults() []*data.Character {
+	if !b.listed {
+		b.list, b.listed = b.results(), true
+	}
+	return b.list
+}
+
 func (b *browser) results() []*data.Character {
 	a, query := b.app, strings.TrimSpace(b.query)
 	wanted := b.wanted()
@@ -265,12 +277,16 @@ func (b *browser) results() []*data.Character {
 	if !alone(query) {
 		words := append(slices.Clone(b.tags), strings.Fields(strings.ToLower(query))...)
 		match := func(c *data.Character) {
-			if c != nil && social.Matches(c, words) {
+			if c != nil && (len(words) == 0 || social.Matches(c, words)) {
 				add(c)
 			}
 		}
+		mine := map[string]bool{}
+		for _, own := range a.own {
+			mine[own.ID] = own.Character != nil
+		}
 		for _, saved := range a.saved {
-			if own := a.ownCharacter(saved.Character.ID); own == nil || own.Character == nil {
+			if !mine[saved.Character.ID] {
 				match(saved.Character)
 			}
 		}
@@ -322,7 +338,7 @@ func (b *browser) results() []*data.Character {
 func (b *browser) shortcuts() []shortcut {
 	a := b.app
 	var out []shortcut
-	if c := b.current(b.results()); c != nil && !a.inNavBar() {
+	if c := b.current(b.shownResults()); c != nil && !a.inNavBar() {
 		id := "characters/card/" + c.ID
 		out = append(out, shortcut{"c", m("tui_key_chat"), func() { b.chat(c) }, ""})
 		if c.Author != a.pubkey() {
@@ -403,7 +419,8 @@ func (b *browser) draw(r ui.Rect) {
 	}
 	top.Line()
 
-	results := b.results()
+	b.list, b.listed = b.results(), true
+	results := b.list
 	if wanted := b.wanted(); wanted != b.selectedFor { // start at the top of other results
 		b.selected, b.at, b.selectedFor = "", 0, wanted
 		a.ScrollToStart("characters")
@@ -655,8 +672,12 @@ func (b *browser) drawCards(c *ui.Column, characters []*data.Character, viewHeig
 
 func (b *browser) drawCard(r ui.Rect, imageHeight int, c *data.Character, current bool) {
 	a, t, id := b.app, b.app.Theme, "characters/card/"+c.ID
-	// These are above the card's own area, so that they get clicks first.
-	save, others := b.actions(c)
+	// These are above the card's own area, so that they get clicks first. Keys
+	// can be about the current one while it's out of view.
+	var save, others []cardAction
+	if current || a.Visible(r, 0) {
+		save, others = b.actions(c)
+	}
 	defer func() {
 		for _, action := range save {
 			b.drawAction(r.X, r.Y, action)

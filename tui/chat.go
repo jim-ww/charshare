@@ -241,6 +241,9 @@ func (p *chatPage) drawGroup(c *ui.Column, group chatGroup) {
 	if a.row(id, ui.Rect{X: r.X, Y: r.Y, W: width, H: 2}, p.id == shown.ID && !expanded) || a.Focused(id) && a.Hit("right") {
 		a.visit(route{page: "chats", id: shown.ID})
 	}
+	if !expanded && !a.Visible(r, 5) && !a.Focused(id) { // keys can be about the one with the keyboard
+		return
+	}
 	if a.Visible(r, 5) {
 		a.avatar(r.X+1, r.Y, orUnknown(character), image)
 	}
