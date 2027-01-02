@@ -23,11 +23,14 @@ func newEngine() ai.Engine {
 }
 
 func (e browserEngine) Status(context.Context) (ai.EngineStatus, error) {
-	slow, err := await(e.js.Call("isSlow"))
+	status, err := await(e.js.Call("status"))
 	if err != nil {
 		return ai.EngineStatus{}, err
 	}
-	return ai.EngineStatus{Provider: data.Browser, State: ai.EngineReady, Slow: slow.Bool()}, nil
+	return ai.EngineStatus{
+		Provider: data.Browser, State: ai.EngineReady,
+		Slow: status.Get("slow").Bool(), Erasable: status.Get("erasable").Bool(),
+	}, nil
 }
 
 func (browserEngine) Install(context.Context, func(ai.Progress)) error { return nil }

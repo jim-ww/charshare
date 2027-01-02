@@ -164,3 +164,19 @@ func TestNeedsSetup(t *testing.T) {
 		t.Error("didn't find the AI")
 	}
 }
+
+func TestWorked(t *testing.T) {
+	f := newFixture(t, "ollama")
+	f.Fetch = func(context.Context, Request) (*Response, error) { return nil, errors.New("nothing there") }
+	f.Engine = &fakeEngine{provider: data.Ollama}
+	if err := f.Worked(); err != nil {
+		t.Fatal(err)
+	}
+	if must(f.NeedsSetup(t.Context())) {
+		t.Error("forgot that an AI has worked")
+	}
+	must(f.Data.SwitchProvider(data.Browser))
+	if !must(f.NeedsSetup(t.Context())) {
+		t.Error("found the AI of a browser outside of one")
+	}
+}

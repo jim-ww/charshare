@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -40,6 +41,8 @@ type EngineStatus struct {
 	Size     int64         `json:"size"` // of what Install downloads
 	// Slow is whether models run without a GPU, as far as that is known.
 	Slow bool `json:"slow"`
+	// Erasable is whether there is something for Erase to delete.
+	Erasable bool `json:"erasable"`
 }
 
 // Engine runs models on this device.
@@ -95,10 +98,16 @@ func isDefaultOllama(address string) bool {
 // NeedsSetup reports whether the user has yet to choose an AI.
 func (a *AI) NeedsSetup(ctx context.Context) (bool, error) {
 	p, err := a.Data.Preferences()
-	if err != nil || p.AIConfigured {
+	if err != nil {
 		return false, err
 	}
 	c := p.Provider
+	if c.Provider == data.Browser && !a.runs(ctx, data.Browser) { // from a backup of the web app
+		return true, nil
+	}
+	if p.AIConfigured {
+		return false, nil
+	}
 	switch c.Provider {
 	case data.OpenRouter, data.HuggingFace:
 		return c.APIKey == "" || !c.TOSAgreed, nil
@@ -109,14 +118,32 @@ func (a *AI) NeedsSetup(ctx context.Context) (bool, error) {
 			return false, nil
 		}
 		// Browsers may ask the user before a page can look for it.
-		if a.Engine == nil {
-			return true, nil
-		}
-		if status, err := a.Engine.Status(ctx); err != nil || status.Provider != data.Ollama {
+		if !a.runs(ctx, data.Ollama) {
 			return true, nil
 		}
 	}
 	return a.Check(ctx, c) != nil, nil
+}
+
+// runs reports whether the models of a provider can run on this device.
+func (a *AI) runs(ctx context.Context, provider data.Provider) bool {
+	if a.Engine == nil {
+		return false
+	}
+	status, err := a.Engine.Status(ctx)
+	return err == nil && status.Provider == provider
+}
+
+// Worked remembers that the user has an AI, unless that is known already.
+func (a *AI) Worked() error {
+	p, err := a.Data.Preferences()
+	if err != nil || p.AIConfigured {
+		return err
+	}
+	var patch jsonx.Map[jsontext.Value]
+	patch.Set("aiConfigured", jsontext.Value("true"))
+	_, err = a.Data.UpdatePreferences(patch)
+	return err
 }
 
 // ask sends a request to Ollama, or what answers like it.

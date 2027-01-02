@@ -120,6 +120,9 @@ func (o *Ollama) answers(ctx context.Context) bool {
 
 func (o *Ollama) Status(ctx context.Context) (ai.EngineStatus, error) {
 	status := ai.EngineStatus{Provider: data.Ollama, State: ai.EngineUnsupported}
+	if dir, err := ollamaDir(); err == nil {
+		status.Erasable = programIn(filepath.Join(dir, "program")) != ""
+	}
 	if o.answers(ctx) {
 		status.State = ai.EngineReady
 	} else if path, _ := o.find(); path != "" {

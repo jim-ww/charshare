@@ -259,6 +259,9 @@ func (a *AI) stream(ctx context.Context, chatID string, message data.Message, me
 		}
 		return err
 	}
+	if err == nil {
+		_ = a.Worked() // or else the user is offered to set one up again
+	}
 	_, err = a.Data.SetMessage(chatID, message.ID, with(added))
 	if errors.Is(err, data.ErrChatNotFound) {
 		return nil // deleted in the meantime

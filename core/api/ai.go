@@ -28,10 +28,9 @@ type aiProblem struct {
 	Message string     `json:"message"` // technical
 }
 
-// engineStatus is what the setup dialog starts with.
-type engineStatus struct {
-	ai.EngineStatus
-	Models []ai.Model `json:"models"` // to recommend
+type modelList struct {
+	Installed   []string   `json:"installed"`
+	Recommended []ai.Model `json:"recommended"`
 }
 
 type fieldInput struct {
@@ -108,28 +107,33 @@ func (c *Core) aiOperations() map[string]operation {
 		"ai.field": withAI(c, func(ctx context.Context, in fieldInput) (string, error) {
 			return c.AI.Field(ctx, in.Field, in.Card, in.Instructions)
 		}),
-		// Tries out the saved AI settings. null if they work.
-		"ai.check": withAI(c, func(ctx context.Context, _ nothing) (*aiProblem, error) {
-			preferences, err := c.Data.Preferences()
-			if err != nil {
-				return nil, err
+		// Tries out AI settings, the saved ones for null. Returns null if they
+		// work.
+		"ai.check": withAI(c, func(ctx context.Context, in *data.ProviderConfig) (*aiProblem, error) {
+			saved := in == nil
+			if saved {
+				preferences, err := c.Data.Preferences()
+				if err != nil {
+					return nil, err
+				}
+				in = &preferences.Provider
 			}
-			if err := c.AI.Check(ctx, preferences.Provider); err != nil {
+			if err := c.AI.Check(ctx, *in); err != nil {
 				return &aiProblem{ai.ProblemOf(err), err.Error()}, nil
+			}
+			if saved {
+				return nil, c.AI.Worked()
 			}
 			return nil, nil
 		}),
 		"ai.needsSetup": withAI(c, func(ctx context.Context, _ nothing) (bool, error) { return c.AI.NeedsSetup(ctx) }),
 		// null if models can't run on this device.
-		"ai.engine": wrapCall(func(ctx context.Context, _ nothing, _ func([]byte)) (*engineStatus, error) {
+		"ai.engine": wrapCall(func(ctx context.Context, _ nothing, _ func([]byte)) (*ai.EngineStatus, error) {
 			if c.platform.Engine == nil {
 				return nil, nil
 			}
 			status, err := c.platform.Engine.Status(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return &engineStatus{status, ai.Recommended(status.Provider)}, nil
+			return &status, err
 		}),
 		"ai.installEngine": withProgress(c, func(ctx context.Context, _ nothing, emit func(ai.Progress)) error {
 			if c.platform.Engine == nil {
@@ -151,7 +155,10 @@ func (c *Core) aiOperations() map[string]operation {
 		}),
 		// These take a provider, its address and a model, as they are used
 		// before the settings are saved.
-		"ai.models": withAI(c, func(ctx context.Context, in data.ProviderConfig) ([]string, error) { return c.AI.Models(ctx, in) }),
+		"ai.models": withAI(c, func(ctx context.Context, in data.ProviderConfig) (modelList, error) {
+			installed, err := c.AI.Models(ctx, in)
+			return modelList{installed, ai.Recommended(in.Provider)}, err
+		}),
 		"ai.downloadModel": withProgress(c, func(ctx context.Context, in data.ProviderConfig, emit func(ai.Progress)) error {
 			return c.AI.Download(ctx, in, emit)
 		}),
