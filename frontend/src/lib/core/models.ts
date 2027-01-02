@@ -5,6 +5,7 @@ import wasmUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url';
 import compatWasmUrl from '@wllama/wllama-compat/wasm/wllama.wasm?url';
 
 const HUGGING_FACE = 'https://huggingface.co';
+const MAX_WITHOUT_GPU = 4e9; // in bytes, more needs a page that is cross-origin isolated
 const MAX_DELAY = 2 ** 31 - 1; // of setTimeout
 
 /** The parts that the core sends, see ollamaRequest in core/ai/provider.go. */
@@ -215,6 +216,10 @@ async function load(model: Model, contextSize: number): Promise<Wllama> {
 	} catch (error) {
 		await engine.exit();
 		if (!gpu) throw error;
+		if (model.size > MAX_WITHOUT_GPU && !crossOriginIsolated) {
+			console.warn(error);
+			throw new Error('the graphics card could not load this model, probably because it has too little memory. Choose a smaller model', { cause: error });
+		}
 		// The GPU may have too little memory.
 		console.warn('The model runs without the GPU:', error);
 		engine = await newEngine();

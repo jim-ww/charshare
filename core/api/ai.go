@@ -157,7 +157,18 @@ func (c *Core) aiOperations() map[string]operation {
 		// before the settings are saved.
 		"ai.models": withAI(c, func(ctx context.Context, in data.ProviderConfig) (modelList, error) {
 			installed, err := c.AI.Models(ctx, in)
-			return modelList{installed, ai.Recommended(in.Provider)}, err
+			if err != nil {
+				return modelList{}, err
+			}
+			slow := false
+			if in.Provider == data.Browser && c.platform.Engine != nil {
+				status, err := c.platform.Engine.Status(ctx)
+				if err != nil {
+					return modelList{}, err
+				}
+				slow = status.Slow
+			}
+			return modelList{installed, ai.Recommended(in.Provider, slow)}, nil
 		}),
 		"ai.downloadModel": withProgress(c, func(ctx context.Context, in data.ProviderConfig, emit func(ai.Progress)) error {
 			return c.AI.Download(ctx, in, emit)

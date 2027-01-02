@@ -131,7 +131,7 @@ func TestAISetup(t *testing.T) {
 	f.unsee("Characters need an AI")
 	f.until(func() bool {
 		p := f.preferences
-		return p.AIConfigured && p.Provider.Model == ai.Recommended(data.Ollama)[1].Name
+		return p.AIConfigured && p.Provider.Model == ai.Recommended(data.Ollama, false)[1].Name
 	})
 	f.fill(composerID, "Hello")
 	f.send(tcell.KeyEnter, 0)

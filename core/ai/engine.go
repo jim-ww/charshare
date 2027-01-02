@@ -69,12 +69,16 @@ var (
 	llama1B  = Model{"hf.co/bartowski/Llama-3.2-1B-Instruct-GGUF:Q4_K_M", 807_694_464}
 )
 
-// Recommended returns a model that writes well, and a smaller one.
-func Recommended(provider data.Provider) []Model {
-	if provider == data.Browser {
+// Recommended returns a model that writes well, and smaller ones after it.
+// slow is whether there's no GPU, see EngineStatus.
+func Recommended(provider data.Provider, slow bool) []Model {
+	switch {
+	case provider != data.Browser:
+		return []Model{stheno8B, llama3B}
+	case slow: // where browsers can't load models of more than 4 GB
 		return []Model{llama3B, llama1B}
 	}
-	return []Model{stheno8B, llama3B}
+	return []Model{stheno8B, llama3B, llama1B}
 }
 
 // Starting returns a Fetch that starts Ollama when it's needed.

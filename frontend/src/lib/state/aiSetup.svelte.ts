@@ -19,7 +19,7 @@ export interface Engine {
 
 interface Models {
 	installed: string[];
-	/** The first one writes best, the other one is smaller. */
+	/** The first one writes best, the others are smaller and smaller. */
 	recommended: { name: string; size: number }[];
 }
 
@@ -200,7 +200,7 @@ export function getSuggestedModel(): string {
 	const choices = getModelChoices();
 	const present = choices.find(({ size, name }) => size === null && !/embed/i.test(name));
 	const weak = target.provider === 'browser' && (engine?.slow || matchMedia('(pointer: coarse)').matches);
-	return (present ?? choices[weak ? 1 : 0] ?? choices[0])?.name ?? '';
+	return (present ?? choices[weak ? models.recommended.length - 1 : 0])?.name ?? '';
 }
 
 /** Downloads a model if it isn't there, and uses it from then on. */

@@ -289,7 +289,7 @@ func (d *aiSetup) showModels(installed []string) {
 	}
 	d.models = nil
 	rest := slices.Clone(installed)
-	for i, model := range ai.Recommended(data.Ollama) {
+	for i, model := range ai.Recommended(data.Ollama, false) {
 		choice := modelChoice{model.Name, model.Size, m("ai_setup_model_best")}
 		if i > 0 {
 			choice.label = m("ai_setup_model_small")
