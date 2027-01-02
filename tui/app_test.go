@@ -409,6 +409,7 @@ func TestCharacterForm(t *testing.T) {
 	f.visit(route{page: "edit", id: id})
 	f.fill("form/name", "Robert")
 	f.press("form/submit")
+	f.until(func() bool { return f.route() == route{page: "character", id: id} })
 	f.see("Robert")
 
 	// Export and import it again.
