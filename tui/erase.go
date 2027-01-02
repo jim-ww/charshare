@@ -30,7 +30,7 @@ func (d *eraseDialog) draw() {
 	if a.Modal("erase", 72, max(a.ScrollHeight("erase/scroll"), 14)+2, func(c *ui.Column) {
 		c.Text(m("data_tab_erase_heading"), ui.Style{Color: a.Theme.Error, Bold: true})
 		c.Gap(1)
-		c.Label(m("data_tab_erase_body") + " " + m("tui_erase_same_data"))
+		c.Label(m("data_tab_erase_body") + " " + m("data_tab_erase_ai") + " " + m("tui_erase_same_data"))
 		c.Gap(1)
 		c.Label(m("data_tab_erase_stays"))
 		if a.registered() {
@@ -98,6 +98,9 @@ func (a *App) eraseEverything() {
 		if a.keychain.Off() {
 			left = errors.Join(left, a.keychain.Use(true)) // which is the default
 		}
+		if a.platform.Engine != nil {
+			left = errors.Join(left, a.platform.Engine.Erase())
+		}
 		return left, nil
 	}, func(left, err error) {
 		a.reset()
@@ -126,6 +129,7 @@ func (a *App) reset() {
 	a.list, a.chatFailures = map[string]*data.ChatSummary{}, map[string]error{}
 	a.chats, a.chatOrder, a.unsaved, a.streaming = map[string]*data.Chat{}, nil, map[string]map[string]any{}, map[string]string{}
 	a.generating, a.chatErrors, a.expandedChats, a.bubbles = map[string]*generation{}, map[string]*aiProblem{}, map[string]bool{}, map[bubbleKey]*bubble{}
+	a.setup, a.aiNeeded, a.aiNeed = newAISetup(a), false, aiNeed{}
 	a.conversations = map[string]*conversation{}
 	a.personas, a.own, a.saved = nil, nil, nil
 	a.cache, a.loads, a.names = map[string]*data.Character{}, map[string]*characterLoad{}, map[string]string{}

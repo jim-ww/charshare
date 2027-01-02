@@ -25,8 +25,9 @@ type aiProblem struct {
 	network  network.Settings
 }
 
-func (a *App) aiProblem(err error) *aiProblem {
-	p := a.preferences.Provider
+func (a *App) aiProblem(err error) *aiProblem { return a.aiProblemWith(a.preferences.Provider, err) }
+
+func (a *App) aiProblemWith(p data.ProviderConfig, err error) *aiProblem {
 	out := &aiProblem{details: err.Error(), blocked: network.IsBlocked(err), provider: p, network: a.network.Settings}
 	place := p.BaseURL
 	service := p.Provider == data.OpenRouter || p.Provider == data.HuggingFace
@@ -104,7 +105,14 @@ func (p *aiProblem) draw(a *App, c *ui.Column) {
 		c.Y++
 	}
 	flow := c.Flow()
-	if flow.Button("chat/problem/settings", p.settings(), ui.Primary) {
+	look := ui.Primary
+	if !p.blocked && !a.preferences.AIConfigured {
+		if flow.Button("chat/problem/setup", m("ai_setup_button"), look) {
+			a.openAISetup()
+		}
+		look = ui.Plain
+	}
+	if flow.Button("chat/problem/settings", p.settings(), look) {
 		p.open(a)
 	}
 	if p.command != "" && flow.Button("chat/problem/command", m("ai_copy_command"), ui.Plain) {

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"charshare/core/ai"
 	"charshare/core/data"
 	"charshare/core/jsonx"
 	"charshare/core/social"
@@ -28,6 +29,7 @@ type settings struct {
 	blocking   bool
 	blockError string
 	check      *aiCheck
+	engine     ai.EngineStatus
 
 	relays         string
 	ownRelays      string
@@ -84,6 +86,8 @@ func (s *settings) load() {
 	switch s.tab {
 	case "network":
 		s.loadOwnRelays()
+	case "ai":
+		s.loadEngine()
 	case "comments":
 		s.loadComments()
 	case "data":
@@ -478,6 +482,9 @@ func (s *settings) drawAI(c *ui.Column) {
 	a := s.app
 	p := a.preferences.Provider
 	providers := []data.Provider{data.Ollama, data.HuggingFace, data.OpenRouter, data.OpenAICompatible}
+	if p.Provider == data.Browser { // from a backup of the web app
+		providers = append(providers, p.Provider)
+	}
 	names := make([]string, len(providers))
 	for i, provider := range providers {
 		names[i] = m("ai_tab_provider_" + string(provider))
@@ -485,6 +492,7 @@ func (s *settings) drawAI(c *ui.Column) {
 	c.Faint(m("ai_tab_about"))
 	c.Faint(m("tui_saved_automatically"))
 	c.Gap(1)
+	s.drawSetup(c)
 	selected := slices.Index(providers, p.Provider)
 	c.Label(m("ai_tab_provider_label"))
 	r := c.Row(1)
@@ -514,14 +522,12 @@ func (s *settings) drawAI(c *ui.Column) {
 		text("apiKey", "ai_tab_huggingface_key_label", "ai_tab_stored_locally", "", p.APIKey, true)
 	case data.Ollama:
 		text("baseUrl", "ai_tab_ollama_url_label", "ai_tab_ollama_hint", "", p.BaseURL, false)
+	case data.Browser:
 	default:
 		text("baseUrl", "ai_tab_openai_compatible_url_label", "ai_tab_openai_compatible_url_hint", "https://api.example.com/v1", p.BaseURL, false)
 		text("apiKey", "ai_tab_openai_compatible_key_label", "ai_tab_openai_compatible_key_hint", "", p.APIKey, true)
 	}
 	text("model", "ai_tab_model_label", "", "", p.Model, false)
-	if p.Provider == data.Ollama {
-		s.drawSetup(c)
-	}
 	s.drawCheck(c)
 	c.Gap(1)
 	if p.Provider == data.Ollama {

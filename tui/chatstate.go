@@ -372,7 +372,9 @@ func (a *App) reply(chatID string, r aiReply) {
 				delete(a.streaming, message)
 				a.refreshChat(chatID)
 			}
-			if err != nil && !errors.Is(err, context.Canceled) {
+			if err == nil {
+				a.aiWorked()
+			} else if !errors.Is(err, context.Canceled) {
 				a.chatErrors[chatID] = a.aiProblem(err)
 			}
 			if r.done != nil {

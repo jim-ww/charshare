@@ -52,9 +52,21 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 	if c.tall {
 		field = max(r.H/2, 3)
 	}
-	height, failure := field+1, a.problemIn(chat.ID)
-	if failure != nil {
-		height += failure.height(t, width)
+	a.checkAI()
+	var notice interface {
+		height(t *ui.Theme, width int) int
+		draw(a *App, c *ui.Column)
+	}
+	if failure := a.problemIn(chat.ID); a.setup.downloading() {
+		notice = setupNotice{a.setup}
+	} else if failure != nil {
+		notice = failure
+	} else if a.aiNeeded {
+		notice = setupNotice{a.setup}
+	}
+	height := field + 1
+	if notice != nil {
+		height += notice.height(t, width)
 	}
 	top := r.Y + r.H - height
 
@@ -68,8 +80,8 @@ func (c *composer) draw(a *App, r ui.Rect, chat *data.Chat, character *data.Char
 	}
 
 	bar := top + field
-	if failure != nil {
-		failure.draw(a, a.Column(ui.Rect{X: x, Y: bar + 1, W: width}))
+	if notice != nil {
+		notice.draw(a, a.Column(ui.Rect{X: x, Y: bar + 1, W: width}))
 	}
 
 	defer a.MouseOnly()()

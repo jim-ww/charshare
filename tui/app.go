@@ -85,6 +85,9 @@ type App struct {
 	streaming     map[string]string // the text so far of messages being written
 	generating    map[string]*generation
 	chatErrors    map[string]*aiProblem
+	setup         *aiSetup
+	aiNeeded      bool            // the user has yet to choose an AI
+	aiNeed        aiNeed          // what aiNeeded is about
 	expandedChats map[string]bool // characters with all their chats shown
 	bubbles       map[bubbleKey]*bubble
 	conversations map[string]*conversation // by chat

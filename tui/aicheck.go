@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 
+	"charshare/core/ai"
 	"charshare/core/data"
 	"charshare/core/network"
 	"charshare/tui/ui"
@@ -42,8 +43,15 @@ func (s *settings) drawCheck(c *ui.Column) {
 	if s.button(c, "ai/test", label, enabled(ui.Plain, !check.running)) {
 		check.running, check.done = true, false
 		provider := a.preferences.Provider
-		fetched(a, func(ctx context.Context) (struct{}, error) { return struct{}{}, a.AI.Check(ctx, provider) }, func(_ struct{}, err error) {
-			check.running, check.done, check.err = false, true, err
+		fetched(a, func(ctx context.Context) (struct{}, error) {
+			if err := a.AI.Check(ctx, provider); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, a.AI.Worked()
+		}, func(_ struct{}, err error) {
+			if check.running, check.done, check.err = false, true, err; err == nil {
+				a.aiWorked()
+			}
 		})
 	}
 	if !check.done {
@@ -71,32 +79,29 @@ func (s *settings) drawCheck(c *ui.Column) {
 	}
 }
 
-// drawSetup says how to get an AI for people who don't have one.
+// drawSetup offers help, and to undo what it has done.
 func (s *settings) drawSetup(c *ui.Column) {
 	a := s.app
-	if s.check.about == a.aiTarget() && s.check.done && s.check.err == nil {
-		return // it works
+	c.Label(m("ai_setup_guide"))
+	flow := c.Flow()
+	if flow.Button("settings/ai/setup", m("ai_setup_button"), ui.Primary) {
+		a.openAISetup()
 	}
-	c.Label(m("ai_tab_setup_heading"))
-	c.Faint("1. " + m("ai_tab_setup_install"))
-	inside := &ui.Column{UI: a.UI, X: c.X + 3, Y: c.Y, W: c.W - 3}
-	if s.button(inside, "ai/ollama", m("ai_tab_setup_site"), ui.Plain) {
-		a.openURL("https://ollama.com/download")
+	if s.engine.Erasable && !a.setup.downloading() && flow.Button("settings/ai/erase", m("ai_tab_erase_engine")+"…", ui.Plain) {
+		a.ask(m("ai_tab_erase_engine"), m("ai_tab_erase_engine_confirm"), m("ai_tab_erase_engine"), true, a.eraseEngine)
 	}
-	c.Y = inside.Y
-	if command := pullCommand(a.preferences.Provider); command == "" {
-		c.Faint("2. " + m("ai_tab_setup_model"))
-	} else {
-		c.Faint("2. " + m("ai_tab_setup_pull"))
-		inside.Y = c.Y
-		flow := inside.Flow()
-		flow.Badge(command, a.Theme.BaseContent, a.Theme.Base300)
-		if flow.Button("settings/ai/pull", m("ai_copy_command"), ui.Plain) {
-			a.copyText(command)
-		}
-		flow.End()
-		c.Y = inside.Y
-	}
-	c.Faint("3. " + m("ai_tab_setup_test"))
+	flow.End()
 	c.Gap(1)
+}
+
+func (s *settings) loadEngine() {
+	a := s.app
+	if a.platform.Engine == nil {
+		return
+	}
+	fetched(a, a.platform.Engine.Status, func(status ai.EngineStatus, err error) {
+		if err == nil {
+			s.engine = status
+		}
+	})
 }
