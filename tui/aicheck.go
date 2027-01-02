@@ -82,9 +82,13 @@ func (s *settings) drawCheck(c *ui.Column) {
 // drawSetup offers help, and to undo what it has done.
 func (s *settings) drawSetup(c *ui.Column) {
 	a := s.app
-	c.Label(m("ai_setup_guide"))
+	guide, label, look := "ai_setup_change_guide", "ai_setup_change", ui.Plain
+	if a.aiNeeded {
+		guide, label, look = "ai_setup_guide", "ai_setup_button", ui.Primary
+	}
+	c.Label(m(guide))
 	flow := c.Flow()
-	if flow.Button("settings/ai/setup", m("ai_setup_button"), ui.Primary) {
+	if flow.Button("settings/ai/setup", m(label), look) {
 		a.openAISetup()
 	}
 	if s.engine.Erasable && !a.setup.downloading() && flow.Button("settings/ai/erase", m("ai_tab_erase_engine")+"…", ui.Plain) {

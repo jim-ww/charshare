@@ -9,7 +9,7 @@
 	import { untrack } from 'svelte';
 	import { describeAiError, describeFailedCheck, providerLabel, type AiProblem, type FailedCheck } from '$lib/ai/errors';
 	import { runAlongside } from '$lib/storage';
-	import { eraseEngine, getEngine, loadEngine, openAiSetup } from '$lib/state/aiSetup.svelte';
+	import { checkAiNeeded, eraseEngine, getEngine, isAiNeeded, loadEngine, openAiSetup } from '$lib/state/aiSetup.svelte';
 	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
 	import { notifyError } from '$lib/state/notifications.svelte';
 	import { externalLink, isWailsDesktop } from '$lib/wails';
@@ -94,9 +94,11 @@
 		if (testing !== controller) return;
 		testing = null;
 		result = { problem };
+		if (!problem) void checkAiNeeded();
 	}
 
 	void loadEngine().catch(console.error);
+	void checkAiNeeded();
 
 	async function handleEraseEngine() {
 		const sure = await confirmDialog({
@@ -137,8 +139,10 @@
 <div class="flex flex-col gap-3">
 	<p class="text-sm opacity-70">{m.ai_tab_about()}</p>
 	<div class="rounded-box bg-base-200 flex flex-wrap items-center gap-3 p-3 text-sm">
-		<p class="min-w-48 flex-1">{m.ai_setup_guide()}</p>
-		<button class="btn btn-sm btn-primary" type="button" onclick={openAiSetup}>{m.ai_setup_button()}</button>
+		<p class="min-w-48 flex-1">{isAiNeeded() ? m.ai_setup_guide() : m.ai_setup_change_guide()}</p>
+		<button class="btn btn-sm" class:btn-primary={isAiNeeded()} type="button" onclick={openAiSetup}>
+			{isAiNeeded() ? m.ai_setup_button() : m.ai_setup_change()}
+		</button>
 	</div>
 	<label class="form-control">
 		<span class="label-text">{m.ai_tab_provider_label()}</span>

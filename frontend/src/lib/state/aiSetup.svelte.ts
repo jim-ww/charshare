@@ -2,7 +2,7 @@
  *  the dialog (see AiSetupDialog.svelte) is closed. */
 import { describeAiError, describeFailedCheck, type AiProblem, type FailedCheck } from '$lib/ai/errors';
 import { dismissNotification, notify } from '$lib/state/notifications.svelte';
-import { getPreferences, switchProvider, updatePreferences, updateProviderConfig } from '$lib/state/preferences.svelte';
+import { getPreferences, reloadPreferences, switchProvider, updatePreferences, updateProviderConfig } from '$lib/state/preferences.svelte';
 import { keepPage, run, runAlongside, watch } from '$lib/storage';
 import type { ProviderConfig } from '$lib/types';
 import { isWailsDesktop } from '$lib/wails';
@@ -49,6 +49,7 @@ let models = $state.raw<Models>({ installed: [], recommended: [] });
 let job = $state<Job | null>(null);
 let problem = $state.raw<AiProblem | null>(null);
 let needed = $state(false);
+let latestCheck = 0;
 let notification = '';
 
 export const isAiSetupOpen = (): boolean => isOpen;
@@ -86,8 +87,13 @@ export function goBack(): void {
 }
 
 export async function checkAiNeeded(): Promise<void> {
+	const id = ++latestCheck;
 	try {
-		needed = await runAlongside<boolean>('ai.needsSetup', null);
+		const answer = await runAlongside<boolean>('ai.needsSetup', null);
+		if (id !== latestCheck) return;
+		needed = answer;
+		// The core may have noted that it found one.
+		if (!needed && !getPreferences().aiConfigured) await reloadPreferences();
 	} catch (error) {
 		console.error(error);
 	}
@@ -236,6 +242,7 @@ async function use(provider: ProviderConfig['provider'], settings: Partial<Provi
 	await switchProvider(provider);
 	await updateProviderConfig(settings);
 	await updatePreferences({ aiConfigured: true });
+	latestCheck++; // what is still being checked is outdated
 	needed = false;
 	goTo('done');
 }

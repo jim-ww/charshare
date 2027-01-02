@@ -88,6 +88,7 @@ func (s *settings) load() {
 		s.loadOwnRelays()
 	case "ai":
 		s.loadEngine()
+		s.app.askNeed(s.app.currentNeed())
 	case "comments":
 		s.loadComments()
 	case "data":

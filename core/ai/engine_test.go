@@ -165,6 +165,18 @@ func TestNeedsSetup(t *testing.T) {
 	}
 }
 
+func TestFoundAIIsRemembered(t *testing.T) {
+	f := newFixture(t, "ollama")
+	f.Engine = &fakeEngine{provider: data.Ollama}
+	f.Fetch = func(context.Context, Request) (*Response, error) { return answer("{}"), nil }
+	usual, _ := data.DefaultPreferences().ProviderConfigs.Get(string(data.Ollama))
+	f.set(t, "baseUrl", `"`+usual.BaseURL+`"`)
+	f.set(t, "model", `"`+usual.Model+`"`)
+	if must(f.NeedsSetup(t.Context())) || !must(f.Data.Preferences()).AIConfigured {
+		t.Error("forgot the AI that was found")
+	}
+}
+
 func TestWorked(t *testing.T) {
 	f := newFixture(t, "ollama")
 	f.Fetch = func(context.Context, Request) (*Response, error) { return nil, errors.New("nothing there") }

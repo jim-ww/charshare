@@ -99,7 +99,8 @@ func isDefaultOllama(address string) bool {
 	return strings.HasPrefix(address, "http://localhost:11434/") || strings.HasPrefix(address, "http://127.0.0.1:11434/")
 }
 
-// NeedsSetup reports whether the user has yet to choose an AI.
+// NeedsSetup reports whether the user has yet to choose an AI. One that it finds
+// on this device counts as chosen from then on.
 func (a *AI) NeedsSetup(ctx context.Context) (bool, error) {
 	p, err := a.Data.Preferences()
 	if err != nil {
@@ -126,7 +127,10 @@ func (a *AI) NeedsSetup(ctx context.Context) (bool, error) {
 			return true, nil
 		}
 	}
-	return a.Check(ctx, c) != nil, nil
+	if a.Check(ctx, c) != nil {
+		return true, nil
+	}
+	return false, a.Worked()
 }
 
 // runs reports whether the models of a provider can run on this device.

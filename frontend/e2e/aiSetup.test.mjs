@@ -74,6 +74,23 @@ inEachBrowser((t) => {
 		assert.deepEqual(t.errors, []);
 	});
 
+	it('does not offer to set up an AI that was found to work', async () => {
+		await t.context.route('http://localhost:11434/**', (route) =>
+			route.request().method() === 'OPTIONS' ? route.fulfill({ status: 204, headers }) : route.fulfill({ headers, body: '{}' })
+		);
+		await open();
+		await button(/^With an online service/).click();
+		await button('Use another service').click();
+		const settings = t.page.locator('dialog[open]');
+		await settings.getByRole('button', { name: 'Set up AI' }).waitFor();
+		await settings.getByRole('button', { name: /^Test/ }).click();
+		await settings.getByRole('button', { name: 'Change AI' }).waitFor();
+		assert.equal(await settings.getByRole('button', { name: 'Set up AI' }).count(), 0);
+		await t.page.keyboard.press('Escape');
+		await card().waitFor({ state: 'detached' });
+		assert.deepEqual(t.errors, []);
+	});
+
 	it('runs the AI in the browser, and says when that fails', async () => {
 		await open();
 		await button(/^On my own device/).click();

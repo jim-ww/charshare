@@ -138,6 +138,8 @@ func TestAISetup(t *testing.T) {
 	f.see("Ahoy")
 
 	f.settings("ai")
+	f.see(m("ai_setup_change"))
+	f.unsee(m("ai_setup_button"))
 	f.press("settings/ai/erase")
 	f.press("confirm/yes")
 	f.until(func() bool { return e.is() == ai.EngineMissing && !f.preferences.AIConfigured })
@@ -146,6 +148,7 @@ func TestAISetup(t *testing.T) {
 func TestAISetupOffline(t *testing.T) {
 	f, _ := startWithEngine(t, network.Offline, ai.EngineStopped)
 	f.settings("ai")
+	f.see(m("ai_setup_button"))
 	f.press("settings/ai/setup")
 	f.press("aisetup/local")
 	f.press("aisetup/no")

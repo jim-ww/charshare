@@ -814,6 +814,8 @@
 	"ai_setup_terms_open": "Read the terms",
 	"ai_setup_other": "Use another service",
 	"ai_setup_guide": "Not sure what to enter here? Charshare can guide you.",
+	"ai_setup_change_guide": "Want to use a different AI? Charshare can guide you.",
+	"ai_setup_change": "Change AI",
 	"tui_ai_setup_blocked": "The network setting \"{mode}\" keeps Charshare from downloading. Choose \"Download only\" or \"Full access\" in the network settings, then come back.",
 	"ai_tab_provider_browser": "This browser",
 	"ai_tab_browser_model_hint": "Runs in this browser. Names look like hf.co/user/repository:Q4_K_M, from huggingface.co.",

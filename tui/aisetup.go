@@ -641,17 +641,38 @@ type aiNeed struct {
 	agreed, worked bool
 }
 
+func (a *App) currentNeed() aiNeed {
+	return aiNeed{a.aiTarget(), a.preferences.Provider.TOSAgreed, a.preferences.AIConfigured}
+}
+
 // checkAI finds out whether the user has yet to choose an AI, but not while
 // they are changing the settings.
 func (a *App) checkAI() {
-	need := aiNeed{a.aiTarget(), a.preferences.Provider.TOSAgreed, a.preferences.AIConfigured}
+	need := a.currentNeed()
 	if need == a.aiNeed || a.menu != nil || len(a.dialogs) > 0 || a.preferenceEdits > 0 {
 		return
 	}
+	a.askNeed(need)
+}
+
+func (a *App) askNeed(need aiNeed) {
 	a.aiNeed = need
-	fetched(a, a.AI.NeedsSetup, func(needed bool, err error) {
-		if need == a.aiNeed && err == nil {
-			a.aiNeeded = needed
+	type answer struct{ needed, worked bool }
+	fetched(a, func(ctx context.Context) (out answer, err error) {
+		if out.needed, err = a.AI.NeedsSetup(ctx); err != nil {
+			return out, err
+		}
+		p, err := a.Data.Preferences()
+		if err == nil {
+			out.worked = p.AIConfigured // noted by the core if it found one
+		}
+		return out, err
+	}, func(out answer, err error) {
+		if need != a.aiNeed || err != nil {
+			return
+		}
+		if a.aiNeeded = out.needed; out.worked && !out.needed {
+			a.aiWorked()
 		}
 	})
 }

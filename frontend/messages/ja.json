@@ -184,6 +184,8 @@
 	"ai_setup_terms_open": "規約を読む",
 	"ai_setup_other": "別のサービスを使う",
 	"ai_setup_guide": "何を入力すればよいかわからないときは、Charshareが案内します。",
+	"ai_setup_change_guide": "別のAIを使いたいときは、Charshareが案内します。",
+	"ai_setup_change": "AIを変更",
 	"ai_tab_provider_browser": "このブラウザ",
 	"ai_tab_browser_model_hint": "このブラウザの中で動きます。名前はhuggingface.coのもので、hf.co/user/repository:Q4_K_Mのような形です。",
 	"ai_tab_erase_engine": "ダウンロードしたAIを削除",
