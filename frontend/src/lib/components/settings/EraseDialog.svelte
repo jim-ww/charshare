@@ -22,7 +22,7 @@
 	});
 
 	const message = $derived(
-		[m.data_tab_erase_body(), m.data_tab_erase_models(), ...(isWailsDesktop() ? [m.data_tab_erase_terminal()] : [])].join(' ')
+		[m.data_tab_erase_body(), m.data_tab_erase_models(), m.data_tab_erase_ai(), ...(isWailsDesktop() ? [m.data_tab_erase_terminal()] : [])].join(' ')
 	);
 	const confirmed = $derived(typed.trim().toLowerCase() === m.data_tab_erase_word().toLowerCase());
 

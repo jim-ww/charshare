@@ -87,11 +87,19 @@ export interface OpenAiCompatibleProviderConfig extends CommonProviderConfig {
   apiKey: string; // stored locally only, never published — may be left empty
 }
 
+// Models that run inside the web app, see lib/core/models.ts.
+export interface BrowserProviderConfig extends CommonProviderConfig {
+  provider: 'browser';
+  // e.g. "hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M", a GGUF file on Hugging Face
+  keep_alive_minutes: number; // as for Ollama
+}
+
 export type ProviderConfig =
   | OpenRouterProviderConfig
   | OllamaProviderConfig
   | HuggingFaceProviderConfig
-  | OpenAiCompatibleProviderConfig; // union grows as more providers are added
+  | OpenAiCompatibleProviderConfig
+  | BrowserProviderConfig; // union grows as more providers are added
 
 // Per-provider saved settings, so switching providers doesn't clobber the other's config.
 export type ProviderConfigMap = {
@@ -124,6 +132,7 @@ export interface Preferences {
   personaSelections: Record<string, string>; // characterId -> personaId, remembers the last mask used per character
   provider: ProviderConfig; // the currently active provider's config
   providerConfigs: ProviderConfigMap; // last-saved config per provider
+  aiConfigured: boolean; // an AI has worked or the user has set one up
   defaultBackground: string; // applied to newly-created chats when non-empty
   chatOpacity: number; // 0-100, applied to message bubbles and composer over the chat background
   showNsfw: boolean; // include NSFW characters in Browse results, other than your own

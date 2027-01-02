@@ -14,6 +14,9 @@
 	import { getChatGenerationError } from "$lib/state/chatGenerationError.svelte";
 	import { isChatGenerating, runChatGeneration, stopChatGeneration } from "$lib/state/chatGeneration.svelte";
 	import { m } from '$lib/paraglide/messages.js';
+	import AiSetupProgress from "$lib/components/AiSetupProgress.svelte";
+	import { checkAiNeeded, getSetupJob, isAiNeeded, openAiSetup } from "$lib/state/aiSetup.svelte";
+	import { isSettingsOpen } from "$lib/state/settingsModal.svelte";
 	import AiErrorMessage from "$lib/components/AiErrorMessage.svelte";
 	import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
 	import { startMicRecording, type MicRecording } from "$lib/audio/recordMic";
@@ -79,6 +82,17 @@
 
 	// Also has failures of the actions at each message, see ChatBubble.
 	const problem = $derived(getChatGenerationError(chat.id));
+
+	const settingUp = $derived((getSetupJob()?.kind ?? "other") !== "other");
+	const provider = $derived(getPreferences().provider.provider);
+	const aiConfigured = $derived(getPreferences().aiConfigured);
+
+	// Not while the user is still changing the settings.
+	$effect(() => {
+		void provider;
+		void aiConfigured;
+		if (!isSettingsOpen()) untrack(() => void checkAiNeeded());
+	});
 
 	// Live "context usage" readout — the system prompt, full history, and the
 	// not-yet-sent draft, against the active provider's configured
@@ -341,8 +355,18 @@
 	class="flex flex-col gap-2 p-3"
 	onsubmit={handleSend}
 >
-	{#if problem}
+	{#if settingUp}
+		<div class="rounded-box bg-base-200 flex flex-wrap items-center gap-3 p-3">
+			<div class="min-w-48 flex-1"><AiSetupProgress /></div>
+			<button class="btn btn-sm" type="button" onclick={openAiSetup}>{m.ai_setup_show()}</button>
+		</div>
+	{:else if problem}
 		<AiErrorMessage {problem} />
+	{:else if isAiNeeded()}
+		<div class="rounded-box bg-base-200 flex flex-wrap items-center gap-3 p-3 text-sm">
+			<p class="min-w-48 flex-1">{m.ai_setup_card()}</p>
+			<button class="btn btn-sm btn-primary" type="button" onclick={openAiSetup}>{m.ai_setup_button()}</button>
+		</div>
 	{/if}
 	{#if unanswered}
 		<div class="flex flex-wrap items-center gap-2 text-sm">

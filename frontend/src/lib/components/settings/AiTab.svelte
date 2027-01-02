@@ -7,30 +7,27 @@
 	} from '$lib/state/preferences.svelte';
 	import type { ProviderConfig } from '$lib/types';
 	import { untrack } from 'svelte';
-	import { describeAiError, describeFailedCheck, type AiProblem, type FailedCheck } from '$lib/ai/errors';
+	import { describeAiError, describeFailedCheck, providerLabel, type AiProblem, type FailedCheck } from '$lib/ai/errors';
 	import { runAlongside } from '$lib/storage';
-	import OllamaSetup from './OllamaSetup.svelte';
-	import { externalLink } from '$lib/wails';
+	import { eraseEngine, getEngine, loadEngine, openAiSetup } from '$lib/state/aiSetup.svelte';
+	import { confirmDialog } from '$lib/state/confirmDialog.svelte';
+	import { notifyError } from '$lib/state/notifications.svelte';
+	import { externalLink, isWailsDesktop } from '$lib/wails';
 	import { m } from '$lib/paraglide/messages.js';
 
 	const preferences = $derived(getPreferences());
 	const provider = $derived(preferences.provider);
-	// Ollama talks to a server the user runs themselves — no third-party ToS applies.
-	const needsTosAgreement = $derived(provider.provider !== 'ollama' && !provider.tosAgreed);
-	const providerLabel = $derived(
-		{
-			openrouter: m.ai_tab_provider_openrouter(),
-			ollama: m.ai_tab_provider_ollama(),
-			huggingface: m.ai_tab_provider_huggingface(),
-			openai_compatible: m.ai_tab_provider_openai_compatible()
-		}[provider.provider]
-	);
+	// No third-party ToS applies to what users run themselves.
+	const isOwn = $derived(provider.provider === 'ollama' || provider.provider === 'browser');
+	const needsTosAgreement = $derived(!isOwn && !provider.tosAgreed);
+	const label = $derived(providerLabel(provider.provider));
 
 	const terms = $derived(
 		{
 			openrouter: 'https://openrouter.ai/terms',
 			huggingface: 'https://huggingface.co/terms-of-service',
 			ollama: undefined,
+			browser: undefined,
 			openai_compatible: undefined
 		}[provider.provider]
 	);
@@ -50,7 +47,7 @@
 		{ key: 'temperature', label: m.ai_tab_temperature_label, hint: m.ai_tab_temperature_hint, step: 0.1 },
 		{ key: 'max_tokens', label: m.ai_tab_max_tokens_label, hint: m.ai_tab_max_tokens_hint },
 		{ key: 'context_size', label: m.ai_tab_context_size_label, hint: m.ai_tab_context_size_hint },
-		{ key: 'top_k', label: m.ai_tab_top_k_label, hint: m.ai_tab_top_k_hint, providers: ['ollama'] },
+		{ key: 'top_k', label: m.ai_tab_top_k_label, hint: m.ai_tab_top_k_hint, providers: ['ollama', 'browser'] },
 		{ key: 'top_p', label: m.ai_tab_top_p_label, hint: m.ai_tab_top_p_hint, step: 0.1 },
 		{ key: 'min_p', label: m.ai_tab_min_p_label, hint: m.ai_tab_min_p_hint, step: 0.01, min: 0, max: 1 },
 		{
@@ -58,7 +55,7 @@
 			label: m.ai_tab_repetition_penalty_label,
 			hint: m.ai_tab_repetition_penalty_hint,
 			step: 0.1,
-			providers: ['ollama', 'openrouter']
+			providers: ['ollama', 'browser', 'openrouter']
 		},
 		{
 			key: 'frequency_penalty',
@@ -99,6 +96,18 @@
 		result = { problem };
 	}
 
+	void loadEngine().catch(console.error);
+
+	async function handleEraseEngine() {
+		const sure = await confirmDialog({
+			title: m.ai_tab_erase_engine(),
+			message: m.ai_tab_erase_engine_confirm(),
+			confirmLabel: m.ai_tab_erase_engine(),
+			danger: true
+		});
+		if (sure) await eraseEngine().catch(notifyError);
+	}
+
 	type KeysOf<T> = T extends unknown ? keyof T : never;
 	type AnyProviderKey = KeysOf<ProviderConfig>;
 
@@ -110,8 +119,27 @@
 	}
 </script>
 
+{#snippet keepAlive(minutes: number)}
+	<label class="form-control">
+		<span class="label-text">{m.ai_tab_ollama_keep_alive_label()}</span>
+		<input
+			class="input input-bordered w-full"
+			type="number"
+			min="0"
+			step="1"
+			value={minutes}
+			oninput={(e) => update('keep_alive_minutes', Number(e.currentTarget.value))}
+		/>
+		<span class="text-sm opacity-70">{m.ai_tab_ollama_keep_alive_hint()}</span>
+	</label>
+{/snippet}
+
 <div class="flex flex-col gap-3">
 	<p class="text-sm opacity-70">{m.ai_tab_about()}</p>
+	<div class="rounded-box bg-base-200 flex flex-wrap items-center gap-3 p-3 text-sm">
+		<p class="min-w-48 flex-1">{m.ai_setup_guide()}</p>
+		<button class="btn btn-sm btn-primary" type="button" onclick={openAiSetup}>{m.ai_setup_button()}</button>
+	</div>
 	<label class="form-control">
 		<span class="label-text">{m.ai_tab_provider_label()}</span>
 		<select
@@ -119,6 +147,9 @@
 			value={provider.provider}
 			onchange={(e) => switchProvider(e.currentTarget.value as ProviderConfig['provider'])}
 		>
+			{#if !isWailsDesktop() || provider.provider === 'browser'}
+				<option value="browser">{m.ai_tab_provider_browser()}</option>
+			{/if}
 			<option value="ollama">{m.ai_tab_provider_ollama()}</option>
 			<option value="huggingface">{m.ai_tab_provider_huggingface()}</option>
 			<option value="openrouter">{m.ai_tab_provider_openrouter()}</option>
@@ -132,14 +163,14 @@
 				<div class="rounded-box bg-base-200 flex max-w-sm flex-col items-center gap-3 p-4 text-center text-sm shadow-lg">
 					{#if terms}
 						<p>
-							{m.ai_tab_sent_to_company({ provider: providerLabel })}
+							{m.ai_tab_sent_to_company({ provider: label })}
 							<a class="link break-all" href={terms} target="_blank" rel="noreferrer" use:externalLink>{terms}</a>
 						</p>
 					{:else}
 						<p>{m.ai_tab_sent_to_server()}</p>
 					{/if}
 					<button class="btn btn-primary" type="button" onclick={() => update('tosAgreed', true)}>
-						{terms ? m.ai_tab_tos_agree_button({ provider: providerLabel }) : m.ai_tab_understood()}
+						{terms ? m.ai_tab_tos_agree_button({ provider: label }) : m.ai_tab_understood()}
 					</button>
 				</div>
 			</div>
@@ -174,20 +205,9 @@
 				{m.ai_tab_ollama_hint()}
 			</span>
 		</label>
-		<label class="form-control">
-			<span class="label-text">{m.ai_tab_ollama_keep_alive_label()}</span>
-			<input
-				class="input input-bordered w-full"
-				type="number"
-				min="0"
-				step="1"
-				value={provider.keep_alive_minutes}
-				oninput={(e) => update('keep_alive_minutes', Number(e.currentTarget.value))}
-			/>
-			<span class="text-sm opacity-70">
-				{m.ai_tab_ollama_keep_alive_hint()}
-			</span>
-		</label>
+		{@render keepAlive(provider.keep_alive_minutes)}
+	{:else if provider.provider === 'browser'}
+		{@render keepAlive(provider.keep_alive_minutes)}
 	{:else if provider.provider === 'huggingface'}
 		<label class="form-control">
 			<span class="label-text">{m.ai_tab_huggingface_key_label()}</span>
@@ -229,6 +249,9 @@
 			value={provider.model}
 			oninput={(e) => update('model', e.currentTarget.value)}
 		/>
+		{#if provider.provider === 'browser'}
+			<span class="text-sm opacity-70">{m.ai_tab_browser_model_hint()}</span>
+		{/if}
 	</label>
 
 	<label class="label cursor-pointer justify-start gap-3">
@@ -243,10 +266,6 @@
 			<span class="block whitespace-normal text-sm opacity-70">{m.ai_tab_disable_thinking_hint()}</span>
 		</span>
 	</label>
-
-	{#if provider.provider === 'ollama' && !(result && !result.problem)}
-		<OllamaSetup model={provider.model} />
-	{/if}
 
 	<div class="flex flex-col items-start gap-2">
 		<button class="btn btn-sm" type="button" disabled={testing !== null} onclick={handleTest}>
@@ -264,6 +283,10 @@
 			<p class="text-success text-sm">{m.ai_tab_test_ok()}</p>
 		{/if}
 	</div>
+
+	{#if isOwn && getEngine()?.erasable}
+		<button class="btn btn-sm self-start" type="button" onclick={handleEraseEngine}>{m.ai_tab_erase_engine()}</button>
+	{/if}
 
 	<div class="collapse-arrow bg-base-200 collapse">
 		<input type="checkbox" />

@@ -61,7 +61,7 @@ export async function runAlongside<T, E = never>(
 		});
 	});
 	last = Promise.race([begun, result.catch(() => {})]);
-	return onEvent ? trackUnsaved(result) : result;
+	return onEvent ? keepPage(result) : result;
 }
 
 /** Runs an operation that reports progress until canceled or done, without
@@ -76,7 +76,7 @@ function warnBeforeLeaving(event: BeforeUnloadEvent): void {
 }
 
 /** Asks before leaving the page until the operation is done. */
-async function trackUnsaved<T>(operation: Promise<T>): Promise<T> {
+export async function keepPage<T>(operation: Promise<T>): Promise<T> {
 	if (erasing) return operation;
 	if (unsaved++ === 0) globalThis.addEventListener?.('beforeunload', warnBeforeLeaving);
 	try {
@@ -90,7 +90,7 @@ async function trackUnsaved<T>(operation: Promise<T>): Promise<T> {
  *  get lost, as opposed to ones that report their own errors. */
 export async function save<T>(operation: string, input: unknown = null): Promise<T> {
 	try {
-		const result = await trackUnsaved(run<T>(operation, input));
+		const result = await keepPage(run<T>(operation, input));
 		warned = false;
 		return result;
 	} catch (error) {

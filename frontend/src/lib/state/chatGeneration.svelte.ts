@@ -1,5 +1,5 @@
 import { describeAiError } from '$lib/ai/errors';
-import { getPreferences } from '$lib/state/preferences.svelte';
+import { getPreferences, reloadPreferences } from '$lib/state/preferences.svelte';
 import { setChatGenerationError } from '$lib/state/chatGenerationError.svelte';
 import type { ChatId } from '$lib/types';
 
@@ -43,6 +43,7 @@ export async function runChatGeneration(chatId: ChatId, request: (signal: AbortS
 	setChatGenerationError(chatId, null);
 	try {
 		await request(signal);
+		if (!getPreferences().aiConfigured) void reloadPreferences().catch(console.error); // the core has noted that it works
 		return true;
 	} catch (error) {
 		if (!(error instanceof DOMException && error.name === 'AbortError')) {

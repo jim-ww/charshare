@@ -121,5 +121,8 @@ describe('errors of the core', () => {
 		expect(describeFailedCheck(check, ollama, site).message).toContain('OLLAMA_ORIGINS=https://example.com');
 		expect(describeFailedCheck(check, custom('http://192.168.0.2:8080'), site).message).toContain('https://');
 		expect(describeFailedCheck(check, custom(''), site).message).toContain('Enter its address');
+		const saved = { ...DEFAULT_PREFERENCES.providerConfigs.openrouter, apiKey: 'k' };
+		const refused: FailedCheck = { problem: 'unauthorized', message: 'OpenRouter request failed: 401 no' };
+		expect(describeFailedCheck(refused, saved, site).message).toContain('accept the API key');
 	});
 });

@@ -282,7 +282,7 @@ interface FetchOptions {
 
 export const coreModels = {
 	/** Without a GPU, models take very long to answer. */
-	isSlow: async () => !(await hasGpu()),
+	status: async () => ({ slow: !(await hasGpu()), erasable: (await downloaded()).length > 0 }),
 
 	async fetch(address: string, { body, signal }: FetchOptions): Promise<Response> {
 		const request = body ? JSON.parse(body) : {};

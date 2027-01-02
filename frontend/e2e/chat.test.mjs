@@ -101,11 +101,8 @@ inEachBrowser((t) => {
 		const address = `http://127.0.0.1:${model.address().port}`;
 		await t.page.getByLabel('Ollama server URL').fill(address);
 		await t.page.getByLabel('Model', { exact: true }).fill('llama3.2');
-		await t.page.getByText('ollama pull llama3.2', { exact: true }).waitFor();
-		assert.equal(await t.page.getByText(/OLLAMA_ORIGINS/).count(), 0); // not needed for local pages
 		await button('Test connection').click();
 		await seen('It works');
-		assert.equal(await t.page.getByText("If you don't have Ollama yet").count(), 0);
 		model.closeAllConnections();
 		await new Promise((resolve) => model.close(resolve));
 		await t.page.getByLabel('Ollama server URL').fill(`${address}/`);

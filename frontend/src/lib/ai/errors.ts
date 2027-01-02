@@ -11,6 +11,10 @@ export interface AiProblem {
 	settings: boolean;
 }
 
+/** Whether the user chooses the server. The core keeps an address, which is
+ *  empty, for the other providers as well. */
+const hasAddress = (provider: ProviderConfig) => provider.provider === 'ollama' || provider.provider === 'openai_compatible';
+
 function address(provider: ProviderConfig): string {
 	return 'baseUrl' in provider ? provider.baseUrl.trim() : '';
 }
@@ -20,7 +24,8 @@ export function providerLabel(provider: ProviderConfig['provider']): string {
 		openrouter: m.ai_tab_provider_openrouter,
 		ollama: m.ai_tab_provider_ollama,
 		huggingface: m.ai_tab_provider_huggingface,
-		openai_compatible: m.ai_tab_provider_openai_compatible
+		openai_compatible: m.ai_tab_provider_openai_compatible,
+		browser: m.ai_tab_provider_browser
 	}[provider]();
 }
 
@@ -31,8 +36,9 @@ function providerName(provider: ProviderConfig): string {
 const isLocal = (url: string): boolean => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(url);
 
 function describeUnreachable(provider: ProviderConfig, page: URL | null): string {
+	if (provider.provider === 'browser') return m.ai_error_refused({ provider: providerName(provider) });
 	const url = address(provider);
-	if (!url && provider.provider !== 'ollama' && provider.provider !== 'openai_compatible') {
+	if (!hasAddress(provider)) {
 		return m.ai_error_unreachable_service({ provider: providerName(provider) });
 	}
 	if (!page) return m.ai_error_unreachable({ address: url });
@@ -52,9 +58,10 @@ function describeStatus(status: number, body: string, provider: ProviderConfig):
 		const command = provider.provider === 'ollama' ? pullCommand(provider.model) : null;
 		return command ? `${message} ${m.ai_error_model_install({ command })}` : message;
 	}
-	// There is no key to enter for Ollama.
-	if ((status === 401 || status === 403) && provider.provider !== 'ollama') {
-		return 'apiKey' in provider && !provider.apiKey.trim() ? m.ai_error_no_key({ provider: name }) : m.ai_error_key({ provider: name });
+	// There is no key to enter for these.
+	const keyless = provider.provider === 'ollama' || provider.provider === 'browser';
+	if ((status === 401 || status === 403) && !keyless) {
+		return !provider.apiKey.trim() ? m.ai_error_no_key({ provider: name }) : m.ai_error_key({ provider: name });
 	}
 	if (status === 402) return m.ai_error_credit({ provider: name });
 	if (status === 404) return m.ai_error_not_found({ provider: name });
@@ -73,7 +80,7 @@ const currentPage = () => (isWailsDesktop() || typeof location === 'undefined' ?
 /** Explains why testing the AI settings failed. */
 export function describeFailedCheck({ problem, message }: FailedCheck, provider: ProviderConfig, page = currentPage()): AiProblem {
 	const explained = (text: string): AiProblem => ({ message: text, details: message, settings: true });
-	if ('baseUrl' in provider && !address(provider)) return explained(m.ai_error_no_address());
+	if (hasAddress(provider) && !address(provider)) return explained(m.ai_error_no_address());
 	if (problem === 'unreachable') return explained(describeUnreachable(provider, page));
 	if (problem === 'address') return explained(m.ai_error_not_found({ provider: providerName(provider) }));
 	const known = describeAiError(new Error(message), provider, page);

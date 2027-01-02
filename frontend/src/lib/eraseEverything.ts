@@ -1,4 +1,5 @@
 import { resolve } from '$app/paths';
+import { callCore } from '$lib/core';
 import { clearMediaBackup } from '$lib/db/mediaBackup';
 import { cookieName, localStorageKey } from '$lib/paraglide/runtime';
 import { erase } from '$lib/storage';
@@ -11,6 +12,7 @@ export async function eraseEverything(): Promise<string[]> {
 	await erase();
 	const rest = await Promise.allSettled([
 		clearMediaBackup(),
+		callCore('ai.eraseEngine', null),
 		'caches' in globalThis && caches.delete('transformers-cache'), // voices and speech recognition
 		isWailsDesktop() && eraseRest()
 	]);

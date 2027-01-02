@@ -11,6 +11,8 @@
 	import { initCharacters } from '$lib/state/characters.svelte';
 	import { initSavedCharacters } from '$lib/state/savedCharacters.svelte';
 	import { initChats } from '$lib/state/chats.svelte';
+	import AiSetupDialog from '$lib/components/AiSetupDialog.svelte';
+	import { isAiSetupOpen } from '$lib/state/aiSetup.svelte';
 	import NavBar from '$lib/components/NavBar.svelte';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
 	import ImageViewerOverlay from '$lib/components/ImageViewerOverlay.svelte';
@@ -145,6 +147,7 @@
 	{@render children()}
 	{#if phase === 'ready'}
 		<SettingsModal />
+		{#if isAiSetupOpen()}<AiSetupDialog />{/if}
 		<ImageViewerOverlay />
 		<NotificationStack />
 		<GlobalConfirmDialog />
