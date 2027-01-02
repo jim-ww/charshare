@@ -24,6 +24,7 @@ type Message struct {
 }
 
 type Request struct {
+	Method string // POST if empty
 	URL    string
 	Header map[string]string
 	Body   []byte
@@ -34,7 +35,7 @@ type Response struct {
 	Body   io.ReadCloser
 }
 
-// Fetch sends a POST request. The body must be readable while it arrives, and
+// Fetch sends a request. The body must be readable while it arrives, and
 // fail once ctx is canceled.
 type Fetch func(ctx context.Context, r Request) (*Response, error)
 
@@ -103,10 +104,25 @@ type chunk struct {
 	DoneReason string `json:"done_reason"`
 }
 
+func baseURL(c data.ProviderConfig) string {
+	return strings.TrimSuffix(jsonx.TrimSpace(c.BaseURL), "/")
+}
+
+// ollamaAPI returns where a provider takes requests like those to Ollama, if it
+// does.
+func ollamaAPI(c data.ProviderConfig) (name, base string, ok bool) {
+	switch c.Provider {
+	case data.Ollama:
+		return "Ollama", baseURL(c), true
+	case data.Browser:
+		return "The AI in this browser", BrowserScheme, true
+	}
+	return "", "", false
+}
+
 func buildRequest(c data.ProviderConfig, messages []Message) (name string, r Request, err error) {
 	r.Header = map[string]string{"Content-Type": "application/json"}
-	base := strings.TrimSuffix(jsonx.TrimSpace(c.BaseURL), "/")
-	if c.Provider == data.Ollama {
+	if name, base, ok := ollamaAPI(c); ok {
 		body := ollamaRequest{
 			Model: c.Model, Messages: messages, Stream: true,
 			KeepAlive: strconv.FormatFloat(c.KeepAliveMinutes, 'f', -1, 64) + "m",
@@ -120,7 +136,7 @@ func buildRequest(c data.ProviderConfig, messages []Message) (name string, r Req
 		}
 		r.URL = base + "/api/chat"
 		r.Body, err = jsonx.Marshal(body)
-		return "Ollama", r, err
+		return name, r, err
 	}
 
 	body := openAIRequest{
@@ -137,7 +153,7 @@ func buildRequest(c data.ProviderConfig, messages []Message) (name string, r Req
 	case data.HuggingFace:
 		name, r.URL = "Hugging Face", "https://router.huggingface.co/v1/chat/completions"
 	case data.OpenAICompatible:
-		name, r.URL = "OpenAI-compatible", base+"/chat/completions"
+		name, r.URL = "OpenAI-compatible", baseURL(c)+"/chat/completions"
 	default:
 		return "", r, fmt.Errorf("unknown AI provider %q", c.Provider)
 	}

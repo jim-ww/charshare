@@ -2,11 +2,18 @@ package api
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"charshare/core/ai"
+	"charshare/core/data"
 	"charshare/core/jsonx"
 	"charshare/core/tokens"
 )
+
+const progressInterval = 200 * time.Millisecond
+
+var errNoEngine = errors.New("AI models can't run on this device")
 
 type replyInput struct {
 	ChatID    string       `json:"chatId"`
@@ -19,6 +26,12 @@ type replyInput struct {
 type aiProblem struct {
 	Problem ai.Problem `json:"problem"`
 	Message string     `json:"message"` // technical
+}
+
+// engineStatus is what the setup dialog starts with.
+type engineStatus struct {
+	ai.EngineStatus
+	Models []ai.Model `json:"models"` // to recommend
 }
 
 type fieldInput struct {
@@ -46,6 +59,26 @@ func (c *Core) streamReply(f func(context.Context, replyInput, func(ai.Event)) e
 		}
 		return nothing{}, f(ctx, in, func(event ai.Event) {
 			if out, err := jsonx.Marshal(event); err == nil {
+				emit(out)
+			}
+		})
+	})
+}
+
+// withProgress is like withAI, for downloads. It doesn't report more often than
+// people can read.
+func withProgress[In any](c *Core, f func(context.Context, In, func(ai.Progress)) error) operation {
+	return wrapCall(func(ctx context.Context, in In, emit func([]byte)) (nothing, error) {
+		if err := c.open(); err != nil {
+			return nothing{}, err
+		}
+		var last time.Time
+		return nothing{}, f(ctx, in, func(p ai.Progress) {
+			if p.Done < p.Total && time.Since(last) < progressInterval {
+				return
+			}
+			last = time.Now()
+			if out, err := jsonx.Marshal(p); err == nil {
 				emit(out)
 			}
 		})
@@ -85,6 +118,45 @@ func (c *Core) aiOperations() map[string]operation {
 				return &aiProblem{ai.ProblemOf(err), err.Error()}, nil
 			}
 			return nil, nil
+		}),
+		"ai.needsSetup": withAI(c, func(ctx context.Context, _ nothing) (bool, error) { return c.AI.NeedsSetup(ctx) }),
+		// null if models can't run on this device.
+		"ai.engine": wrapCall(func(ctx context.Context, _ nothing, _ func([]byte)) (*engineStatus, error) {
+			if c.platform.Engine == nil {
+				return nil, nil
+			}
+			status, err := c.platform.Engine.Status(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &engineStatus{status, ai.Recommended(status.Provider)}, nil
+		}),
+		"ai.installEngine": withProgress(c, func(ctx context.Context, _ nothing, emit func(ai.Progress)) error {
+			if c.platform.Engine == nil {
+				return errNoEngine
+			}
+			return c.platform.Engine.Install(ctx, emit)
+		}),
+		"ai.startEngine": withAI(c, func(ctx context.Context, _ nothing) (nothing, error) {
+			if c.platform.Engine == nil {
+				return nothing{}, errNoEngine
+			}
+			return nothing{}, c.platform.Engine.Start(ctx)
+		}),
+		"ai.eraseEngine": wrap(func(nothing) (nothing, error) {
+			if c.platform.Engine == nil {
+				return nothing{}, nil
+			}
+			return nothing{}, c.platform.Engine.Erase()
+		}),
+		// These take a provider, its address and a model, as they are used
+		// before the settings are saved.
+		"ai.models": withAI(c, func(ctx context.Context, in data.ProviderConfig) ([]string, error) { return c.AI.Models(ctx, in) }),
+		"ai.downloadModel": withProgress(c, func(ctx context.Context, in data.ProviderConfig, emit func(ai.Progress)) error {
+			return c.AI.Download(ctx, in, emit)
+		}),
+		"ai.deleteModel": withAI(c, func(ctx context.Context, in data.ProviderConfig) (nothing, error) {
+			return nothing{}, c.AI.DeleteModel(ctx, in)
 		}),
 		"ai.chatTokens": withStore(c, func(in replyInput) (int, error) {
 			chat, err := c.Data.Chat(in.ChatID)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"charshare/core/data"
+	"charshare/core/network"
 	"charshare/core/tokens"
 )
 
@@ -47,8 +48,10 @@ type Event struct {
 }
 
 type AI struct {
-	Data  *data.Data
-	Fetch Fetch
+	Data    *data.Data
+	Fetch   Fetch
+	Engine  Engine          // nil if there is none
+	Network *network.Policy // nil allows everything
 }
 
 // section wraps text in a tag, or returns nothing if it's empty.

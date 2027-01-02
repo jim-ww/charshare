@@ -335,7 +335,7 @@ func parse(s string) object {
 func TestPreferences(t *testing.T) {
 	d := newData(t)
 	p := must(d.Preferences())
-	if p.Theme != "dracula" || p.Provider.Provider != Ollama || p.ProviderConfigs.Len() != 4 || len(p.Relays) != 4 || *p.MicSilenceTimeout != 1500 {
+	if p.Theme != "dracula" || p.Provider.Provider != Ollama || p.ProviderConfigs.Len() != 5 || len(p.Relays) != 4 || *p.MicSilenceTimeout != 1500 {
 		t.Errorf("got %+v", p)
 	}
 	must(d.UpdatePreferences(parse(`{"nostrRelays":[],"personaSelections":{"a":"1","b":"2"},"micSilenceTimeoutMs":null}`)))
@@ -381,7 +381,7 @@ func TestOldAndDamagedPreferences(t *testing.T) {
 	}
 	ollama, _ := p.ProviderConfigs.Get("ollama")
 	hugging, _ := p.ProviderConfigs.Get("huggingface")
-	if ollama.Model != "m" || ollama.KeepAliveMinutes != 10 || !ollama.TOSAgreed || hugging.Model == "" || p.ProviderConfigs.Len() != 5 {
+	if ollama.Model != "m" || ollama.KeepAliveMinutes != 10 || !ollama.TOSAgreed || hugging.Model == "" || p.ProviderConfigs.Len() != 6 {
 		t.Errorf("got %+v, %+v", ollama, hugging)
 	}
 	stored := d.stored(preferencesKey)
@@ -397,7 +397,7 @@ func TestImportPreferences(t *testing.T) {
 	must(d.UpdateProvider(parse(`{"model":"mine"}`)))
 	p := must(d.ImportPreferences(parse(`{"theme":"silk","provider":{},"providerConfigs":{"openrouter":{"provider":"openrouter","apiKey":"k"}}}`)))
 	c, _ := p.ProviderConfigs.Get("openrouter")
-	if p.Theme != "silk" || p.Provider.Model != "mine" || c.APIKey != "k" || p.ProviderConfigs.Len() != 4 {
+	if p.Theme != "silk" || p.Provider.Model != "mine" || c.APIKey != "k" || p.ProviderConfigs.Len() != 5 {
 		t.Errorf("got %+v", p)
 	}
 }

@@ -4,6 +4,7 @@ package ai
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"net/http"
 )
@@ -11,7 +12,7 @@ import (
 // HTTPFetch sends requests with a regular HTTP client.
 func HTTPFetch(client *http.Client) Fetch {
 	return func(ctx context.Context, r Request) (*Response, error) {
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.URL, bytes.NewReader(r.Body))
+		request, err := http.NewRequestWithContext(ctx, cmp.Or(r.Method, http.MethodPost), r.URL, bytes.NewReader(r.Body))
 		if err != nil {
 			return nil, err
 		}

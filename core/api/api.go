@@ -52,6 +52,7 @@ type Platform struct {
 	KDF       vault.KDF
 	GCM       vault.GCM // nil for Go's own
 	FetchAI   ai.Fetch
+	Engine    ai.Engine // nil if models can't run on this device
 	DialRelay nostr.Dial
 	Network   *network.Policy
 }
@@ -86,7 +87,7 @@ func Open(platform Platform) (*Services, error) {
 	client := social.New(d, pool)
 	return &Services{
 		Vault: v, Data: d, Social: client,
-		AI:     &ai.AI{Data: d, Fetch: platform.FetchAI},
+		AI:     &ai.AI{Data: d, Fetch: ai.Starting(platform.Engine, platform.FetchAI), Engine: platform.Engine, Network: policy},
 		Backup: &backup.Backup{Data: d, Social: client},
 	}, nil
 }

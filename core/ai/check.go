@@ -60,7 +60,7 @@ func (a *AI) Check(ctx context.Context, c data.ProviderConfig) error {
 	if err != nil {
 		return err
 	}
-	if c.Provider == data.Ollama {
+	if _, _, ok := ollamaAPI(c); ok {
 		r.URL = strings.TrimSuffix(r.URL, "/chat") + "/show"
 		if r.Body, err = jsonx.Marshal(map[string]string{"model": c.Model}); err != nil {
 			return err
@@ -84,7 +84,7 @@ func (a *AI) Check(ctx context.Context, c data.ProviderConfig) error {
 		answer := &StatusError{name, response.Status, string(bytes.TrimSpace(body))}
 		return &CheckError{ProblemOf(answer), answer}
 	}
-	if c.Provider == data.Ollama {
+	if _, _, ok := ollamaAPI(c); ok {
 		body, err := io.ReadAll(response.Body)
 		if err != nil {
 			return unreachable(err)

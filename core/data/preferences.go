@@ -16,20 +16,24 @@ const (
 	Ollama           Provider = "ollama"
 	HuggingFace      Provider = "huggingface"
 	OpenAICompatible Provider = "openai_compatible"
+	// Browser runs models inside the web app. Requests to it look like those to
+	// Ollama.
+	Browser Provider = "browser"
 )
 
-var providers = []Provider{OpenRouter, Ollama, HuggingFace, OpenAICompatible}
+var providers = []Provider{OpenRouter, Ollama, HuggingFace, OpenAICompatible, Browser}
 
 type ProviderConfig struct {
 	Provider Provider `json:"provider"`
 	APIKey   string   `json:"apiKey"`  // unused by Ollama
 	BaseURL  string   `json:"baseUrl"` // Ollama and OpenAI-compatible only
 	Model    string   `json:"model"`
-	// TOSAgreed allows sending data to the provider. Ollama doesn't need it.
+	// TOSAgreed allows sending data to the provider. Not needed for those that
+	// the user runs.
 	TOSAgreed bool `json:"tosAgreed"`
 	Sampling
 	DisableThinking  bool    `json:"disable_thinking"`
-	KeepAliveMinutes float64 `json:"keep_alive_minutes"` // Ollama only
+	KeepAliveMinutes float64 `json:"keep_alive_minutes"` // Ollama and Browser only
 
 	Unknown jsontext.Value `json:",embed"`
 }
@@ -61,6 +65,11 @@ func defaultProvider(provider Provider) ProviderConfig {
 		c.Model, c.BaseURL = "hf.co/bartowski/L3-8B-Stheno-v3.2-GGUF:Q4_K_M", "http://localhost:11434"
 		c.TOSAgreed, c.KeepAliveMinutes = true, 10
 		c.Temperature, c.ContextSize, c.TopK, c.TopP, c.MinP, c.RepetitionPenalty = 1.15, 4096, 50, 0.9, 0.075, 1.1
+	case Browser:
+		c.Model = "hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M"
+		c.TOSAgreed, c.KeepAliveMinutes = true, 10
+		c.ContextSize, c.TopP, c.MinP, c.RepetitionPenalty = 4096, 0.95, 0.05, 1.1
+		c.RequestTimeout = 600 // as it may run without a GPU
 	}
 	return c
 }
@@ -76,16 +85,18 @@ type Preferences struct {
 	PersonaSelections map[string]string          `json:"personaSelections"`
 	Provider          ProviderConfig             `json:"provider"`
 	ProviderConfigs   jsonx.Map[*ProviderConfig] `json:"providerConfigs"`
-	DefaultBackground string                     `json:"defaultBackground"` // for new chats
-	ChatOpacity       float64                    `json:"chatOpacity"`       // percent
-	ShowNSFW          bool                       `json:"showNsfw"`
-	WhisperConsent    bool                       `json:"whisperConsentGiven"`
-	WhisperModelSize  string                     `json:"whisperModelSize"`
-	MicSilenceTimeout *float64                   `json:"micSilenceTimeoutMs"` // nil never stops
-	TTSConsent        bool                       `json:"ttsConsentGiven"`
-	VoicevoxBaseURL   string                     `json:"voicevoxBaseUrl"`
-	AutoReadAloud     bool                       `json:"autoReadAloud"`
-	DisableSlideshows bool                       `json:"disableSlideshows"`
+	// AIConfigured is set once the AI has worked or the user has set it up.
+	AIConfigured      bool     `json:"aiConfigured"`
+	DefaultBackground string   `json:"defaultBackground"` // for new chats
+	ChatOpacity       float64  `json:"chatOpacity"`       // percent
+	ShowNSFW          bool     `json:"showNsfw"`
+	WhisperConsent    bool     `json:"whisperConsentGiven"`
+	WhisperModelSize  string   `json:"whisperModelSize"`
+	MicSilenceTimeout *float64 `json:"micSilenceTimeoutMs"` // nil never stops
+	TTSConsent        bool     `json:"ttsConsentGiven"`
+	VoicevoxBaseURL   string   `json:"voicevoxBaseUrl"`
+	AutoReadAloud     bool     `json:"autoReadAloud"`
+	DisableSlideshows bool     `json:"disableSlideshows"`
 
 	Unknown jsontext.Value `json:",embed"`
 }
