@@ -118,7 +118,7 @@
         # The Go core as WASM, which the web build loads (see `make wasm`).
         coreWasm = pkgs.buildGo127Module {
           pname = "charshare-core-wasm";
-          version = "0.3.0";
+          version = "0.3.1";
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
@@ -147,7 +147,7 @@
 
         frontendDist = pkgs.stdenv.mkDerivation (finalAttrs: {
           pname = "charshare-frontend";
-          version = "0.3.0";
+          version = "0.3.1";
           src = ./frontend;
 
           nativeBuildInputs = [
@@ -190,7 +190,7 @@
       {
         packages.default = pkgs.buildGo127Module {
           pname = "charshare";
-          version = "0.3.0";
+          version = "0.3.1";
           src = ./.;
 
           inherit vendorHash;
@@ -273,7 +273,7 @@
         # The same app for the terminal, which needs none of the above.
         packages.tui = pkgs.buildGo127Module {
           pname = "charshare-tui";
-          version = "0.3.0";
+          version = "0.3.1";
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
