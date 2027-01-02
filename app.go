@@ -7,6 +7,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"charshare/core/ai"
 	"charshare/core/api"
 )
 
@@ -14,6 +15,7 @@ import (
 type App struct {
 	app         *application.App
 	core        *api.Core
+	engine      ai.Engine
 	coreEvents  coreEvents
 	proxyImport proxyImport
 	mediaProxy  mediaProxyServer
@@ -21,7 +23,8 @@ type App struct {
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{core: newCore()}
+	platform := newPlatform()
+	return &App{core: api.New(platform), engine: platform.Engine}
 }
 
 // consoleForwardPayload mirrors the {level, message} object emitted by

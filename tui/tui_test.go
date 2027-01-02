@@ -88,6 +88,7 @@ func (d *disk) Write(b store.Batch) error {
 // testPlatform also returns a function that closes the data folder.
 func testPlatform(relays nostrtest.Network) (api.Platform, func()) {
 	platform := native.Platform(network.NewPolicy(network.Settings{Mode: network.Offline}))
+	platform.Engine = nil // as it would run the Ollama of this computer
 	open, closeStore := platform.OpenStore, func() {}
 	platform.OpenStore = func() (store.Store, error) {
 		s, err := open()

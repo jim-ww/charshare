@@ -55,7 +55,9 @@ func run(link string, images bool) error {
 	screen.EnableMouse(tcell.MouseButtonEvents | tcell.MouseDragEvents)
 	screen.EnablePaste()
 
-	app := tui.New(screen, native.Platform(network.NewPolicy(network.Settings{Mode: network.Offline})), tui.Keychain{
+	platform := native.Platform(network.NewPolicy(network.Settings{Mode: network.Offline}))
+	defer platform.Engine.Stop()
+	app := tui.New(screen, platform, tui.Keychain{
 		Save: native.SavePassphrase, Saved: native.SavedPassphrase, Forget: native.ForgetPassphrase,
 		Off: native.KeychainOff, Use: native.UseKeychain,
 	})

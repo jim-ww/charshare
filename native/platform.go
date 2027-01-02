@@ -11,7 +11,7 @@ import (
 )
 
 // Platform keeps data in the user's data folder, and connects to where policy
-// allows.
+// allows. Its engine has to be stopped in the end.
 func Platform(policy *network.Policy) api.Platform {
 	return api.Platform{
 		OpenStore: func() (store.Store, error) {
@@ -23,6 +23,7 @@ func Platform(policy *network.Policy) api.Platform {
 		},
 		KDF:       vault.NativeKDF,
 		FetchAI:   ai.HTTPFetch(policy.Client(network.AI)),
+		Engine:    NewOllama(policy),
 		DialRelay: nostr.NativeDial(policy.Client(network.Read)),
 		Network:   policy,
 	}

@@ -113,7 +113,7 @@
         };
 
         # Shared by all Go builds, which use the same go.mod.
-        vendorHash = "sha256-x/0cnUlByMkvD7lMkT8tvznf4dKL7HujF17oVitDgok=";
+        vendorHash = "sha256-L/P/FQ+RNT8Dy6xmtuan5JEHGEBfvNzfudGODQfClSw=";
 
         # The Go core as WASM, which the web build loads (see `make wasm`).
         coreWasm = pkgs.buildGo127Module {

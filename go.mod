@@ -7,6 +7,7 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/coder/websocket v1.8.14
 	github.com/gdamore/tcell/v3 v3.6.0
+	github.com/klauspost/compress v1.21.0
 	github.com/mattn/go-sixel v0.0.14
 	github.com/soniakeys/quant v1.0.0
 	github.com/wailsapp/wails/v3 v3.0.0-alpha2.117

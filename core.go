@@ -8,8 +8,8 @@ import (
 	"charshare/native"
 )
 
-func newCore() *api.Core {
-	return api.New(native.Platform(network.NewPolicy(network.Settings{Mode: network.Full})))
+func newPlatform() api.Platform {
+	return native.Platform(network.NewPolicy(network.Settings{Mode: network.Full}))
 }
 
 // coreEvent tells the frontend that a CoreCall, whose ID it carries, has

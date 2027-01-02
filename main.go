@@ -37,6 +37,7 @@ func main() {
 		OnShutdown: func() {
 			app.proxyImport.server.Stop()
 			app.mediaProxy.Stop()
+			app.engine.Stop()
 		},
 	})
 
