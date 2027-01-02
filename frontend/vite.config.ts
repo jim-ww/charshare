@@ -66,6 +66,9 @@ export default defineConfig({
 		// library's documented Vite setup.
 		exclude: ['@huggingface/transformers']
 	},
+	worker: {
+		format: 'es' // so that the core's worker can load what runs models later
+	},
 	build: {
 		rollupOptions: {
 			// The Wails v3 runtime is served at this fixed path by the desktop

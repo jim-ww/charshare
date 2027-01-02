@@ -17,6 +17,7 @@ func main() {
 		OpenStore: func() (store.Store, error) { return browserStore{js.Global().Get("coreStorage")}, nil },
 		KDF:       vault.NativeKDF,
 		FetchAI:   browserFetch,
+		Engine:    newEngine(),
 		DialRelay: browserDial,
 		Network:   network.NewPolicy(network.Settings{Mode: network.Full}),
 	}

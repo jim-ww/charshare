@@ -1,4 +1,5 @@
 import { gunzipSync } from 'fflate';
+import { coreModels } from './models';
 import { browserStorage, coreCrypto, type CoreStorage } from './platform';
 import './gen/wasm_exec.js';
 import wasmUrl from './gen/core.wasm.gz?url';
@@ -13,6 +14,7 @@ const scope = globalThis as unknown as {
 	coreReady(): void;
 	coreStorage: CoreStorage;
 	coreCrypto: typeof coreCrypto;
+	coreModels: typeof coreModels;
 };
 
 const DOWNLOAD_ATTEMPTS = 3;
@@ -64,6 +66,7 @@ async function start(): Promise<void> {
 	const instance = await load(go.importObject);
 	scope.coreStorage = browserStorage();
 	scope.coreCrypto = coreCrypto;
+	scope.coreModels = coreModels;
 	scope.coreEvent = (id, event) => postMessage({ type: 'event', id: Number(id), event });
 	scope.coreReply = (id, output, error) => postMessage({ type: 'result', id: Number(id), output, error });
 	scope.coreReady = () => {

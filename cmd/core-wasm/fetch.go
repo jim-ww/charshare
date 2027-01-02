@@ -3,8 +3,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"io"
+	"strings"
 	"syscall/js"
 
 	"charshare/core/ai"
@@ -22,11 +25,20 @@ func browserFetch(ctx context.Context, r ai.Request) (*ai.Response, error) {
 		headers.Set(name, value)
 	}
 	options := global.Get("Object").New()
-	options.Set("method", "POST")
+	options.Set("method", cmp.Or(r.Method, "POST"))
 	options.Set("headers", headers)
-	options.Set("body", string(r.Body))
+	if len(r.Body) > 0 { // which GET requests mustn't have
+		options.Set("body", string(r.Body))
+	}
 	options.Set("signal", controller.Get("signal"))
-	response, err := await(global.Call("fetch", r.URL, options))
+	answering := global
+	if strings.HasPrefix(r.URL, ai.BrowserScheme) {
+		if answering = global.Get("coreModels"); !answering.Truthy() {
+			stop()
+			return nil, errors.New("models can't run here")
+		}
+	}
+	response, err := await(answering.Call("fetch", r.URL, options))
 	if err != nil {
 		stop()
 		return nil, err

@@ -6,7 +6,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
-		"build:desktop": "vite build && rm dist/_app/immutable/workers/assets/core.wasm-*.gz",
+		"build:desktop": "vite build && rm dist/_app/immutable/workers/assets/core.wasm-*.gz dist/_app/immutable/workers/assets/wllama-*.wasm",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
@@ -38,6 +38,8 @@
 	},
 	"dependencies": {
 		"@huggingface/transformers": "^4.2.0",
+		"@wllama/wllama": "4.1.0",
+		"@wllama/wllama-compat": "4.1.0",
 		"fflate": "^0.8.3",
 		"idb-keyval": "^6.2.6",
 		"soundtouchjs": "^0.3.0"
