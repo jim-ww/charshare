@@ -220,6 +220,13 @@ func (q *queue) wait() {
 	}
 }
 
+// settled returns a function that waits for the changes made until now.
+func (a *App) settled() (wait func()) {
+	done := make(chan struct{})
+	a.changes.add(func() { close(done) })
+	return func() { <-done }
+}
+
 // stored reads or changes saved data in the background, one call at a time.
 func stored[T any](a *App, work func() (T, error), done func(T, error)) {
 	a.changes.add(func() {

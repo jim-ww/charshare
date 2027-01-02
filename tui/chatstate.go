@@ -201,9 +201,11 @@ func (a *App) reply(chatID string, run func(ctx context.Context, emit func(ai.Ev
 		})
 	}
 	message, original := "", ""
+	settled := a.settled() // the settings may have just changed
 	a.replies.Add(1)
 	go func() {
 		defer a.replies.Done()
+		settled()
 		err := run(ctx, func(e ai.Event) {
 			a.Do(func() {
 				a.streaming[e.MessageID] = e.Content

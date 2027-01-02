@@ -376,7 +376,11 @@ func (p *formPage) write(field string, done func(string)) {
 		FirstMessage: f.FirstMessage, AlternateGreetings: slices.Clone(f.AlternateGreetings), ExampleDialogues: slices.Clone(f.ExampleDialogues),
 	}
 	instructions := w.instructions
-	fetched(a, func(ctx context.Context) (string, error) { return a.AI.Field(ctx, field, about, instructions) }, func(text string, err error) {
+	settled := a.settled()
+	fetched(a, func(ctx context.Context) (string, error) {
+		settled()
+		return a.AI.Field(ctx, field, about, instructions)
+	}, func(text string, err error) {
 		if w.busy = false; err != nil {
 			w.failure = a.aiProblem(err).text
 			return

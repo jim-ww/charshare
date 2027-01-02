@@ -260,6 +260,40 @@ func TestAIProblems(t *testing.T) {
 	f.see("Answer")
 }
 
+// TestReplyWhileSaving asks for a reply before a change of the settings is
+// saved.
+func TestReplyWhileSaving(t *testing.T) {
+	var id string
+	server := newFakeAI(t)
+	prepare(t, network.Offline, func(s *api.Services) {
+		server.use(t, s)
+		chat, err := s.Data.CreateChat(addCharacter(t, s, "Aria").ID, "Aria", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = chat.ID
+	})
+	f := start(t, nil)
+	f.visit(route{page: "chats", id: id})
+	f.see("I'm Aria.")
+	f.do(func() { f.setProvider("baseUrl", "http://localhost:1") })
+	f.until(func() bool { return f.preferenceEdits == 0 })
+	hold := make(chan struct{})
+	f.do(func() {
+		f.changes.add(func() { <-hold })
+		f.setProvider("baseUrl", server.URL+"/v1")
+	})
+	f.tap("chat/reply")
+	time.AfterFunc(50*time.Millisecond, func() { close(hold) })
+	f.until(func() bool { return f.generating[id] == nil })
+	f.do(func() {
+		if p := f.problemIn(id); p != nil {
+			t.Errorf("got %+v", p)
+		}
+	})
+	f.see("Answer")
+}
+
 func TestStopReply(t *testing.T) {
 	var id string
 	server := newFakeAI(t)

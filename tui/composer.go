@@ -213,7 +213,11 @@ func (c *composer) generate(a *App, chat *data.Chat, character *data.Character) 
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.generating[id] = &generation{cancel: cancel, draft: true}
 	delete(a.chatErrors, id)
-	fetched(a, func(context.Context) (string, error) { return a.AI.Draft(ctx, id, prompt(character)) }, func(text string, err error) {
+	settled := a.settled()
+	fetched(a, func(context.Context) (string, error) {
+		settled()
+		return a.AI.Draft(ctx, id, prompt(character))
+	}, func(text string, err error) {
 		stopped := ctx.Err() != nil
 		cancel()
 		delete(a.generating, id)
