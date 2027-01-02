@@ -25,7 +25,7 @@ charshare lets you create, publish, and chat with AI characters — without sign
 - **No backend.** charshare ships as a static site (deployable from any CDN) or a desktop binary. There is no server of ours in the loop.
 - **Peer-to-peer.** Anything you publish travels over [Nostr](https://nostr.com), an open relay-based protocol, through relays anyone can run — including you.
 - **You own your identity.** Users and characters are identified by a public key, not a username/password pair. Every event is signed client-side per the Nostr protocol (secp256k1); nothing you publish can be forged or reassigned by anyone else, including a relay operator.
-- **Bring your own AI.** Configure OpenRouter, Hugging Face, or a self-hosted Ollama instance. Your key, your requests, straight from your device to the provider you chose.
+- **Bring your own AI.** Let Charshare set up a free one on your device, with Ollama in the desktop and terminal apps or right in the browser on the web. Or configure OpenRouter, Hugging Face, or a self-hosted Ollama instance. Your key, your requests, straight from your device to the provider you chose.
 - **Free as in freedom.** AGPLv3. Run it, read it, modify it, fork it, self-host a relay.
 
 ## Features
